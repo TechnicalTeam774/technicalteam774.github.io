@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; font-src 'self'; img-src 'self' data: blob: https://*.googleusercontent.com; connect-src 'self' https://sheets.googleapis.com https://www.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; base-uri 'self'; form-action 'none'">
+<meta name="robots" content="noindex,nofollow">
+<title>IDH Settlement</title>
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<link rel="stylesheet" href="css/app.css">
+<script src="js/theme.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap top-in">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
+        <defs><linearGradient id="idhMark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--mark-top)"/><stop offset="1" style="stop-color:var(--mark-bottom)"/></linearGradient></defs>
+        <rect width="64" height="64" rx="14" fill="url(#idhMark)"/>
+        <rect x="13" y="16.5" width="38" height="12" rx="3.2" style="fill:var(--mark-bm)"/>
+        <rect x="13" y="35.5" width="38" height="12" rx="3.2" style="fill:var(--mark-bd)"/>
+        <rect x="31.2" y="35.5" width="1.6" height="12" style="fill:var(--mark-bottom)" opacity=".45"/>
+      </svg>
+      <div><h1>IDH Settlement</h1><p>Almokhtabar &amp; Alborg · BM sheet = Finance breakdown</p></div>
+    </div>
+    <span class="sp"></span>
+    <button class="chip-btn" id="acct" type="button" data-act="account"><span class="dot"></span><span id="acctText">Team records</span></button>
+    <button class="icon-btn" id="theme" type="button" data-act="theme" title="Light / dark" aria-label="Switch light or dark"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.25" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.75a7.25 7.25 0 0 1 0 14.5z" fill="currentColor"/></svg></button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card">
+    <h2>Files</h2>
+    <p class="sub">The BM sheet and the breakdown you prepared — or the Almokhtabar and Alborg settlement files to build both. Excel or CSV.</p>
+    <label class="drop" id="drop">
+      <input id="pick" type="file" multiple accept=".xlsx,.xls,.csv">
+      <b>Drop files here or click to choose</b>
+      <span>BM sheet (yellow) · Breakdown · elmokhtabr / elborg settlement files</span>
+    </label>
+    <div class="files" id="files"></div>
+    <div class="meta-row" id="meta" hidden>
+      <label>Payout date <input type="date" id="payout"></label>
+      <span id="payoutFrom"></span>
+      <span class="src" id="srcBm"></span>
+      <span class="src" id="srcBd"></span>
+      <span class="sp"></span>
+      <button class="btn sm" type="button" data-act="clear">Clear files</button>
+    </div>
+  </section>
+
+  <section class="card" id="result" hidden>
+    <div class="verdict" id="verdict"></div>
+    <div class="tbl"><table id="cmp"></table></div>
+    <ul class="issues" id="issues" hidden></ul>
+    <div class="actions">
+      <button class="btn bm" type="button" data-act="dl-bm" disabled><span class="sw"></span>BM sheet (.xlsx)</button>
+      <button class="btn" type="button" data-act="dl-bd" disabled>Breakdown (.xlsx)</button>
+      <button class="btn" type="button" data-act="copy-bd" disabled>Copy breakdown</button>
+      <span class="sp"></span>
+      <span id="saveState" class="note"></span>
+      <button class="btn primary" type="button" data-act="save" id="saveBtn" disabled>Save to team records</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Team records <span class="grow"></span>
+      <select id="month" aria-label="Month" hidden></select>
+      <button class="btn sm" type="button" data-act="copy-lines" id="cLines" hidden>Copy lines</button>
+      <button class="btn sm" type="button" data-act="copy-amounts" id="cAmts" hidden>Copy amounts</button>
+      <button class="btn sm" type="button" data-act="refresh" id="refresh" hidden>Refresh</button>
+    </h2>
+    <p class="sub" id="recSub">Saved in a Google Sheet your team shares. Nothing is saved on GitHub.</p>
+    <div id="records"></div>
+  </section>
+</main>
+
+<div class="modal" id="setup" hidden>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+    <h2 id="setupTitle">Team records</h2>
+    <p class="sub">Each save goes to a Google Sheet the team shares (tabs <b>Records</b> and <b>Lines</b>). Everyone signs in with their own work Google account; access is whatever the sheet is shared with.</p>
+    <label class="field"><span>Google client ID — the same one Event Settlement uses</span><input id="cfClient" type="text" autocomplete="off" spellcheck="false"></label>
+    <label class="field"><span>Records sheet — link or ID</span><input id="cfSheet" type="text" autocomplete="off" spellcheck="false" placeholder="https://docs.google.com/spreadsheets/d/…"></label>
+    <div class="or">or</div>
+    <button class="btn" type="button" data-act="create-sheet">Create a new records sheet in my Drive</button>
+    <div id="setupMsg"></div>
+    <div class="actions">
+      <button class="btn primary" type="button" data-act="setup-save">Save</button>
+      <button class="btn" type="button" data-act="setup-close">Cancel</button>
+      <span class="sp"></span>
+      <button class="btn sm" type="button" data-act="team-link" id="cfLink">Copy team link</button>
+      <button class="btn sm" type="button" data-act="setup-reset">Disconnect</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<a href="../tools/" id="suiteNav" title="كل أدوات العمليات المالية"><svg width="11" height="11" viewBox="0 0 12 12" fill="#fff" aria-hidden="true"><rect width="5" height="5" rx="1"/><rect x="7" width="5" height="5" rx="1"/><rect y="7" width="5" height="5" rx="1"/><rect x="7" y="7" width="5" height="5" rx="1"/></svg>كل الأدوات</a>
+
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/sheets.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

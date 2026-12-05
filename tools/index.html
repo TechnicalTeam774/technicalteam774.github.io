@@ -142,7 +142,7 @@ iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(
   <div class="bar">
     <button class="burger" id="burger" type="button" aria-label="الأدوات">☰</button>
     <h1 id="barName">كل الأدوات</h1>
-    <span class="sub" id="barSub">سبع أدوات، كل واحدة في مكانها</span>
+    <span class="sub" id="barSub">تمن أدوات، كل واحدة في مكانها</span>
     <span class="sp"></span>
     <a class="out" id="barOut" href="#" target="_blank" rel="noopener" hidden>فتح في تاب لوحده</a>
   </div>
@@ -172,6 +172,8 @@ const TOOLS=[
    d:'تجهيز دفعات التحويل اليومية على حسابات الأهلي وبنك مصر، وفصل اللي محتاج موافقة.'},
   {id:'event-settlement', n:'Event Settlement', a:'تسوية الإيفنتات',
    d:'حساب مستحقات كل فيندور في الإيفنت على مستوى الـ TID، وتجهيز ملف الدفع.'},
+  {id:'idh-settlement', n:'IDH Settlement', a:'تسوية IDH',
+   d:'بتطابق شيت بنك مصر بتاع المختبر والبرج مع البريك داون للفاينانس، وتطلّع الاتنين بنفس الشكل، وتحفظ كل يوم في شيت جوجل مشترك للتيم.'},
   {id:'ipn-splitter', n:'IPN Splitter', a:'تقسيم الـ IPN',
    d:'تقسيم ملفات الـ IPN وتجهيزها بالشكل اللي السيستم بيقبله.'}]}
 ];
@@ -196,7 +198,7 @@ function go(id){
  if(!t){
   cur=null;
   $('home').hidden=false; $('frameWrap').hidden=true; $('frame').removeAttribute('src');
-  $('barName').textContent='كل الأدوات'; $('barSub').textContent='سبع أدوات، كل واحدة في مكانها';
+  $('barName').textContent='كل الأدوات'; $('barSub').textContent='تمن أدوات، كل واحدة في مكانها';
   $('barOut').hidden=true; document.title='أدوات العمليات المالية';
   return;}
  $('home').hidden=true; $('frameWrap').hidden=false;
