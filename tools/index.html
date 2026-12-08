@@ -2,221 +2,1106 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>أدوات العمليات المالية</title>
-<meta name="description" content="لوحة أدوات المطابقة والتسوية — Financial Operations">
-<meta name="theme-color" content="#13201B">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%230C7A58'/%3E%3Cg fill='%23fff'%3E%3Crect x='7.5' y='9' width='2.8' height='22' rx='1.4'/%3E%3Crect x='13' y='9' width='1.6' height='22' rx='.8'/%3E%3Crect x='17.3' y='9' width='3.4' height='22' rx='1.7'/%3E%3Crect x='23.4' y='9' width='1.6' height='22' rx='.8'/%3E%3Crect x='27.8' y='9' width='2.8' height='22' rx='1.4'/%3E%3C/g%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Kashier · Financial Ops</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B3B2C'/%3E%3Cpath d='M9 22V10h3v5l4.3-5h3.9l-4.9 5.5L20.5 22h-3.9l-3.5-4.6-1.1 1.2V22z' fill='%233FC694'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
-:root{
-  --paper:#F1F4F2; --card:#FFFFFF; --sunk:#F7F9F8;
-  --ink:#13201B; --ink2:#54635C; --mute:#54635C; --faint:#86938C;
-  --rule:#DBE2DE; --focus:#0C7A58; --rail:300px;
+/* ============================ shell ============================ */
+html,body{height:100%}
+body{overflow:hidden}
+.p-app{display:grid;grid-template-columns:252px minmax(0,1fr);height:100vh}
+.p-rail{background:var(--k-rail);border-inline-end:1px solid var(--k-line);display:flex;flex-direction:column;min-height:0}
+.p-brand{display:flex;align-items:center;gap:11px;padding:18px 18px 16px}
+.p-mark{width:36px;height:36px;border-radius:10px;background:linear-gradient(160deg,#0C7A58,#0B3B2C);display:grid;place-items:center;flex:none;box-shadow:0 6px 14px -8px rgba(11,59,44,.8)}
+.p-mark svg{width:20px;height:20px}
+.p-brand b{display:block;font-size:14px;letter-spacing:-.01em}
+.p-brand small{display:block;font-size:11px;color:var(--k-ink-faint)}
+.p-nav{flex:1;overflow-y:auto;padding:4px 10px 12px}
+.p-grp{font-size:10.5px;font-weight:600;color:var(--k-ink-faint);padding:14px 10px 6px;letter-spacing:.06em;text-transform:uppercase}
+:root[dir="rtl"] .p-grp{letter-spacing:0}
+.p-item{display:flex;align-items:center;gap:11px;width:100%;border:0;background:none;cursor:pointer;color:var(--k-ink-dim);
+  font:500 13px var(--k-font);padding:8px 10px;border-radius:var(--k-r-sm);text-align:start;text-decoration:none;min-height:38px}
+.p-item svg{width:18px;height:18px;flex:none;stroke:currentColor}
+.p-item:hover{background:var(--k-surface-3);color:var(--k-ink)}
+.p-item.on{background:var(--k-accent-soft);color:var(--k-accent-ink);font-weight:600}
+.p-item .p-sub{display:block;font-size:11px;color:var(--k-ink-faint);font-weight:400;line-height:1.3}
+.p-item.on .p-sub{color:inherit;opacity:.75}
+.p-foot{border-top:1px solid var(--k-line);padding:12px 14px;display:flex;align-items:center;gap:10px}
+.p-foot .p-u{min-width:0;flex:1}
+.p-foot .p-u b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p-foot .p-u small{display:block;font-size:11px;color:var(--k-ink-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:start}
+.p-main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.p-top{display:flex;align-items:center;gap:12px;padding:12px 22px;border-bottom:1px solid var(--k-line);background:var(--k-surface);min-height:62px}
+.p-top h1{font-size:17px}
+.p-top .p-crumb{font-size:11.5px;color:var(--k-ink-faint)}
+.p-burger{display:none}
+.k-btn svg,.p-sync svg{stroke:currentColor;fill:none}
+.p-scrim{display:none;position:fixed;inset:0;background:rgba(9,15,12,.4);z-index:35}
+.p-sync{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--k-ink-dim);border:1px solid var(--k-line);border-radius:999px;padding:4px 11px;background:var(--k-surface-2);cursor:pointer;font-family:inherit;min-height:32px}
+.p-body{flex:1;overflow:auto;min-height:0}
+.p-view{display:none}.p-view.on{display:block}
+.p-pad{padding:22px;max-width:1440px;margin:0 auto}
+#vTool.on{display:flex;height:100%}
+#frame{border:0;width:100%;height:100%;flex:1;background:var(--k-bg)}
+.p-load{position:absolute;inset:0;display:grid;place-items:center;color:var(--k-ink-faint);font-size:13px;background:var(--k-bg)}
+.p-load.gone{display:none}
+
+/* ========================== overview ========================== */
+.p-hello{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.p-hello h2{font-size:22px;letter-spacing:-.02em}
+.p-hello p{color:var(--k-ink-dim);font-size:13px;margin-top:3px}
+.p-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:18px}
+.p-kpi{background:var(--k-surface);border:1px solid var(--k-line);border-radius:var(--k-r-lg);padding:16px 18px;box-shadow:var(--k-shadow);min-width:0}
+.p-kpi .lbl{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--k-ink-dim);font-weight:500}
+.p-kpi .lbl i{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--k-accent-soft);color:var(--k-accent-ink);flex:none}
+.p-kpi .lbl i svg{width:15px;height:15px;stroke:currentColor}
+.p-kpi .v{font-family:var(--k-font-num);font-size:24px;font-weight:600;margin-top:10px;letter-spacing:-.02em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;unicode-bidi:plaintext}
+.p-kpi .v.txt{font-family:var(--k-font);font-size:20px;letter-spacing:0}
+.p-kpi .m{font-size:11.5px;color:var(--k-ink-faint);margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p-kpi.hero{background:linear-gradient(150deg,#0B3B2C,#0C7A58);border-color:transparent;color:#fff}
+.p-kpi.hero .lbl{color:rgba(255,255,255,.78)}
+.p-kpi.hero .lbl i{background:rgba(255,255,255,.14);color:#fff}
+.p-kpi.hero .m{color:rgba(255,255,255,.72)}
+.p-cols{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:start}
+.p-sec-h{display:flex;align-items:center;gap:10px;margin:2px 0 12px}
+.p-sec-h h3{font-size:14px}
+.p-quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:22px}
+.p-q{position:relative;display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:var(--k-r-lg);background:var(--k-surface);border:1px solid var(--k-line);box-shadow:var(--k-shadow);cursor:pointer;text-align:start;font:inherit;color:inherit;min-width:0;transition:border-color .12s,transform .12s}
+.p-q:hover{border-color:var(--k-accent);transform:translateY(-1px)}
+.p-q .ic{width:40px;height:40px;border-radius:11px;display:grid;place-items:center;background:var(--k-accent-soft);color:var(--k-accent-ink)}
+.p-q .ic svg{width:21px;height:21px;stroke:currentColor}
+.p-q b{font-size:14px;display:block}
+.p-q small{display:block;font-size:11.5px;color:var(--k-ink-faint);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p-q .st{font-size:12px;color:var(--k-ink-dim);font-variant-numeric:tabular-nums;line-height:1.45;margin-top:auto}
+.nw{white-space:nowrap}
+.p-pin{position:absolute;top:10px;inset-inline-end:10px;border:0;background:none;cursor:pointer;color:var(--k-ink-faint);padding:4px;border-radius:6px;line-height:0}
+.p-pin svg{width:16px;height:16px}
+.p-pin.on{color:#D4A017}
+.p-pin:hover{background:var(--k-surface-3)}
+.p-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:22px}
+.p-t{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:var(--k-r-lg);background:var(--k-surface);border:1px solid var(--k-line);cursor:pointer;text-align:start;font:inherit;color:inherit;min-width:0}
+.p-t:hover{border-color:var(--k-line-strong);background:var(--k-surface-2)}
+.p-t .ic{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;background:var(--k-surface-3);color:var(--k-ink-dim);flex:none}
+.p-t .ic svg{width:19px;height:19px;stroke:currentColor}
+.p-t .tx{min-width:0;flex:1}
+.p-t b{font-size:13.5px}
+.p-t small{display:block;font-size:11.5px;color:var(--k-ink-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p-t .when{font-size:11px;color:var(--k-ink-faint);white-space:nowrap}
+.p-t .go{color:var(--k-ink-faint);flex:none}
+:root[dir="rtl"] .p-t .go{transform:scaleX(-1)}
+.p-feed{display:flex;flex-direction:column}
+.p-f{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 11px;padding:12px 16px;border-bottom:1px solid var(--k-line)}
+.p-f:last-child{border-bottom:0}
+.p-f .dot{margin-top:6px}
+.p-f b{font-size:12.5px;font-weight:600}
+.p-f .d{font-size:12px;color:var(--k-ink-dim);grid-column:2;word-break:break-word;unicode-bidi:plaintext}
+.p-f .w{font-size:11px;color:var(--k-ink-faint);grid-column:2;unicode-bidi:plaintext}
+.p-today{padding:16px}
+.p-today .amt{font-family:var(--k-font-num);font-size:22px;font-weight:600;margin:8px 0 4px;unicode-bidi:plaintext}
+
+/* =========================== gate =========================== */
+.p-gate{position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);background:var(--k-bg);z-index:50}
+.p-gate-art{background:linear-gradient(160deg,#0B3B2C 0%,#0C7A58 62%,#3FC694 140%);color:#fff;padding:48px;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
+.p-gate-art::before,.p-gate-art::after{content:"";position:absolute;border-radius:50%;background:rgba(255,255,255,.06)}
+.p-gate-art::before{width:520px;height:520px;inset-inline-end:-180px;top:-160px}
+.p-gate-art::after{width:340px;height:340px;inset-inline-start:-120px;bottom:-140px}
+.p-gate-art h2{font-size:30px;letter-spacing:-.02em;line-height:1.25;max-width:460px;position:relative}
+.p-gate-art p{opacity:.8;max-width:430px;margin-top:12px;font-size:14px;position:relative}
+.p-gate-list{display:grid;gap:12px;position:relative;font-size:13px}
+.p-gate-list div{display:flex;gap:10px;align-items:center;opacity:.92}
+.p-gate-list svg{width:18px;height:18px;flex:none}
+.p-gate-form{display:grid;place-items:center;padding:32px}
+.p-gate-card{width:min(400px,100%);display:grid;gap:18px}
+.p-gate-card h1{font-size:22px}
+.p-gbtn{display:flex;align-items:center;justify-content:center;gap:11px;width:100%;min-height:46px;border-radius:var(--k-r);border:1px solid var(--k-line-strong);background:var(--k-surface);color:var(--k-ink);font:600 14px var(--k-font);cursor:pointer;box-shadow:var(--k-shadow)}
+.p-gbtn:hover{background:var(--k-surface-3)}
+.p-gbtn svg{width:19px;height:19px}
+.p-gbtn:disabled{opacity:.5;cursor:wait}
+.p-err{display:none}
+.p-err.on{display:block}
+
+/* ========================= responsive ========================= */
+@media (max-width:1180px){ .p-kpis{grid-template-columns:repeat(2,minmax(0,1fr))} .p-quick{grid-template-columns:repeat(2,minmax(0,1fr))} .p-cols{grid-template-columns:minmax(0,1fr)} }
+@media (max-width:980px){
+  .p-app{grid-template-columns:minmax(0,1fr)}
+  .p-rail{position:fixed;inset-block:0;inset-inline-start:0;width:272px;z-index:40;transform:translateX(-105%);transition:transform .18s;box-shadow:var(--k-shadow-lg)}
+  :root[dir="rtl"] .p-rail{transform:translateX(105%)}
+  .p-app.nav-open .p-rail{transform:none}
+  .p-burger{display:inline-flex}
+  .p-app.nav-open .p-scrim{display:block}
+  .p-tools{grid-template-columns:minmax(0,1fr)}
+  .p-gate{grid-template-columns:minmax(0,1fr)}
+  .p-gate-art{display:none}
 }
-@media(prefers-color-scheme:dark){:root{
-  --paper:#0D1512; --card:#141E1A; --sunk:#19251F;
-  --ink:#E3ECE7; --ink2:#C2CFDC; --mute:#97A8A0; --faint:#6E7F77;
-  --rule:#26332D; --focus:#3FC694;
-}}
-*{box-sizing:border-box}
-html,body{margin:0;padding:0;height:100%}
-body{
-  background:var(--paper); color:var(--ink); overflow:hidden;
-  font-family:'IBM Plex Sans Arabic','IBM Plex Sans',system-ui,sans-serif;
-  font-size:14px; line-height:1.6; -webkit-font-smoothing:antialiased;
-  display:grid; grid-template-columns:var(--rail) 1fr; height:100vh;
-}
-:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-
-/* ------------------------------------------------ rail */
-.rail{background:var(--ink);color:#DCE6F0;display:flex;flex-direction:column;overflow:hidden}
-.rhead{padding:18px 18px 15px;border-bottom:1px solid rgba(255,255,255,.09)}
-.rbrand{display:flex;align-items:center;gap:10px}
-.rbrand svg{width:28px;height:28px;flex:none}
-.rbrand b{font-size:14.5px;font-weight:600;letter-spacing:-.01em;display:block}
-.rbrand span{font-size:11.5px;color:#8FA2B5;display:block;margin-top:1px}
-
-.scrim{position:fixed;inset:0;background:rgba(10,16,22,.45);z-index:50;display:none}
-.rnav{flex:1;overflow:auto;padding:14px 10px 18px}
-.grp{font-size:11px;color:#7E93A8;font-weight:600;padding:10px 9px 6px}
-a.item{
-  display:block;text-decoration:none;color:#C7D4E1;border-radius:7px;
-  padding:9px 11px;margin-bottom:2px;transition:background .12s,color .12s;
-  border-right:2px solid transparent;
-}
-a.item:hover{background:rgba(255,255,255,.06);color:#fff}
-a.item.on{background:var(--card);color:var(--ink);border-right-color:var(--focus)}
-a.item .n{display:block;font-size:13.5px;font-weight:600;font-family:'IBM Plex Sans',sans-serif;letter-spacing:-.01em}
-a.item .a{display:block;font-size:12px;color:#8FA2B5;margin-top:1px}
-a.item.on .a{color:var(--mute)}
-
-.rfoot{padding:12px 16px 15px;border-top:1px solid rgba(255,255,255,.09);font-size:11.5px;color:#7E93A8}
-.rfoot a{color:#9FB2C4}
-
-/* ------------------------------------------------ stage */
-.stage{display:flex;flex-direction:column;min-width:0;background:var(--paper)}
-.bar{display:none;align-items:center;gap:12px;padding:9px 16px;
-  border-bottom:1px solid var(--rule);background:var(--card);flex-wrap:wrap}
-@media(max-width:900px){.bar{display:flex}}
-/* on a wide screen the only thing worth floating over the tool is the way out of it */
-.popout{
-  position:absolute;left:14px;bottom:14px;z-index:5;text-decoration:none;
-  background:var(--ink);color:#fff;border-radius:999px;padding:8px 13px;
-  font-size:12px;font-weight:500;opacity:.82;transition:opacity .12s;
-  box-shadow:0 3px 14px -5px rgba(0,0,0,.5);
-}
-.popout:hover{opacity:1}
-@media(max-width:900px){.popout{display:none}}
-.bar .burger{display:none;background:transparent;border:1px solid var(--rule);color:var(--ink);
-  border-radius:6px;padding:5px 9px;font:inherit;font-size:13px;cursor:pointer}
-.bar h1{margin:0;font-size:14.5px;font-weight:600;font-family:'IBM Plex Sans',sans-serif}
-.bar .sub{font-size:12.5px;color:var(--mute);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bar .sp{margin-right:auto}
-.bar a.out{
-  text-decoration:none;color:var(--ink);border:1px solid var(--rule);border-radius:6px;
-  padding:5px 11px;font-size:12.5px;font-weight:500;background:var(--card);white-space:nowrap}
-.bar a.out:hover{border-color:var(--focus)}
-
-.frameWrap{flex:1;position:relative;min-height:0}
-iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--paper)}
-.load{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-  color:var(--mute);font-size:13px;background:var(--paper)}
-.load.gone{display:none}
-
-/* ------------------------------------------------ home */
-.home{flex:1;overflow:auto;padding:28px 26px 50px}
-.home h2{margin:0 0 5px;font-size:19px;font-weight:600;letter-spacing:-.01em}
-.home .lede{margin:0 0 24px;font-size:13.5px;color:var(--mute);max-width:66ch}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(286px,1fr));gap:12px}
-.card{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:15px 16px 16px;
-  text-decoration:none;color:inherit;display:block;transition:border-color .14s}
-.card:hover{border-color:var(--focus)}
-.card .t{display:flex;align-items:center;gap:9px}
-.card .t b{font-size:14.5px;font-weight:600;font-family:'IBM Plex Sans',sans-serif;letter-spacing:-.01em}
-.card .t span{font-size:12.5px;color:var(--ink2);font-weight:500}
-.card p{margin:6px 0 0;font-size:12.5px;color:var(--mute);line-height:1.6}
-.ghead{margin:26px 0 12px;font-size:12.5px;color:var(--faint);font-weight:600}
-.ghead:first-of-type{margin-top:0}
-.privacy{margin-top:28px;border:1px solid var(--rule);border-radius:8px;background:var(--card);padding:14px 16px}
-.privacy b{font-size:13px}
-.privacy p{margin:4px 0 0;font-size:12.5px;color:var(--mute);max-width:74ch}
-
-/* ------------------------------------------------ small screens */
-@media(max-width:900px){
-  body{grid-template-columns:1fr}
-  .rail{position:fixed;inset-inline-start:0;top:0;bottom:0;width:272px;z-index:60;
-    transform:translateX(100%);transition:transform .18s}
-  [dir=rtl] .rail{transform:translateX(100%)}
-  body.railopen .rail{transform:none}
-  .bar .burger{display:block}
-  body.railopen .scrim{display:block}
+@media (max-width:560px){
+  .p-pad{padding:14px}
+  .p-top{padding:10px 12px;gap:8px}
+  .p-top .p-crumb,#syncTxt{display:none}
+  .p-sync{padding:4px 11px;gap:0}
+  .p-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .p-kpi{padding:13px 14px}
+  .p-kpi.hero,.p-kpi:nth-child(4){grid-column:1/-1}
+  .p-kpi .v{font-size:20px;margin-top:8px}
+  .p-kpi .v.txt{font-size:17px}
+  .p-quick{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .p-q{padding:13px;gap:10px}
+  .p-hello h2{font-size:19px}
 }
 </style>
 </head>
 <body>
 
-<nav class="rail" id="rail">
-  <div class="rhead">
-    <div class="rbrand">
-      <svg viewBox="0 0 40 40" aria-hidden="true">
-        <rect width="40" height="40" rx="9" fill="#FFFFFF"/>
-        <g fill="#13201B">
-          <rect x="7.5" y="9" width="2.8" height="22" rx="1.4"/><rect x="13" y="9" width="1.6" height="22" rx=".8"/>
-          <rect x="17.3" y="9" width="3.4" height="22" rx="1.7"/><rect x="23.4" y="9" width="1.6" height="22" rx=".8"/>
-          <rect x="27.8" y="9" width="2.8" height="22" rx="1.4"/>
-        </g>
-      </svg>
-      <span><b>العمليات المالية</b><span>Kashier · Financial Operations</span></span>
+<!-- ============================ icons ============================ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-bank" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10 12 4l9 6"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20h18"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7a2 2 0 0 1 2-2h11v4"/><rect x="4" y="7" width="16" height="12" rx="2"/><path d="M16 13h2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></symbol>
+    <symbol id="i-lab" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M7.5 15h9"/></symbol>
+    <symbol id="i-axis" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17 12 4l8 13"/><path d="M7.5 12h9"/><path d="M4 20h16"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></symbol>
+    <symbol id="i-safe" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.5 3.4 7.9 8 9 4.6-1.1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5M5 12h11"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24" stroke-width="1.6" stroke-linejoin="round"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></symbol>
+    <symbol id="i-sync" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.6-4.5L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5L20 16"/><path d="M20 20v-4h-4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 20a6.5 6.5 0 0 0-3-5.5"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="i-g" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></symbol>
+  </defs>
+</svg>
+
+<!-- ============================ gate ============================ -->
+<section class="p-gate k" id="gate" hidden>
+  <div class="p-gate-art">
+    <div class="p-brand" style="padding:0">
+      <div class="p-mark"><svg viewBox="0 0 32 32"><path d="M9 22V10h3v5l4.3-5h3.9l-4.9 5.5L20.5 22h-3.9l-3.5-4.6-1.1 1.2V22z" fill="#3FC694"/></svg></div>
+      <div><b>Kashier</b><small style="color:rgba(255,255,255,.7)">Financial Operations</small></div>
+    </div>
+    <div>
+      <h2 data-t="g_h">كل أدوات العمليات المالية في لوحة واحدة</h2>
+      <p data-t="g_p">مطابقات بنك مصر والمحافظ، التسويات والتحويلات، وسجل لكل اللي اتعمل — بإيميل كاشير.</p>
+    </div>
+    <div class="p-gate-list">
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><use href="#i-check"/></svg><span data-t="g_1">دخول بحساب Google بتاع كاشير بس</span></div>
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><use href="#i-check"/></svg><span data-t="g_2">كل عملية بتتسجل باسم اللي عملها</span></div>
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><use href="#i-check"/></svg><span data-t="g_3">نسخ احتياطية تلقائية للداتا</span></div>
     </div>
   </div>
-  <div class="rnav" id="rnav"></div>
-  <div class="rfoot">الداتا بتفضل في متصفحك. <a href="https://github.com/TechnicalTeam774/technicalteam774.github.io" target="_blank" rel="noopener">الكود</a></div>
-</nav>
-<div class="scrim" id="scrim"></div>
-
-<section class="stage">
-  <div class="bar">
-    <button class="burger" id="burger" type="button" aria-label="الأدوات">☰</button>
-    <h1 id="barName">كل الأدوات</h1>
-    <span class="sub" id="barSub">تمن أدوات، كل واحدة في مكانها</span>
-    <span class="sp"></span>
-    <a class="out" id="barOut" href="#" target="_blank" rel="noopener" hidden>فتح في تاب لوحده</a>
-  </div>
-
-  <div class="home" id="home"></div>
-
-  <div class="frameWrap" id="frameWrap" hidden>
-    <iframe id="frame" title="الأداة المفتوحة"></iframe>
-    <div class="load" id="load">بيفتح …</div>
-    <a class="popout" id="popout" href="#" target="_blank" rel="noopener">فتح في تاب لوحده</a>
+  <div class="p-gate-form">
+    <div class="p-gate-card">
+      <div>
+        <div class="k-eyebrow" data-t="g_eyebrow">تسجيل الدخول</div>
+        <h1 style="margin-top:6px" data-t="g_title">ادخل بإيميل كاشير</h1>
+        <p class="k-dim" style="margin-top:6px;font-size:13px"><span data-t="g_only">مسموح لحسابات</span> <b class="k-num" id="gDomain">@kashier.io</b></p>
+      </div>
+      <div id="gNoClient" class="k-card" hidden><div class="k-card-b" style="display:grid;gap:10px">
+        <div class="k-sm k-dim" data-t="g_client_help">محتاجين Google client ID مرة واحدة بس — نفس اللي بتستخدمه Event Settlement و IDH.</div>
+        <input id="gClient" class="k-num" placeholder="xxxxxxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false" dir="ltr">
+        <button class="k-btn k-btn-primary" type="button" id="gClientSave" data-t="save">حفظ</button>
+      </div></div>
+      <button class="p-gbtn" type="button" id="gSignIn"><svg><use href="#i-g"/></svg><span data-t="g_btn">الدخول بحساب Google</span></button>
+      <div class="k-note bad p-err" id="gErr" role="alert"></div>
+      <div class="k-sm k-faint" data-t="g_note">بيانات الأدوات بتفضل على جهازك وفي شيت الفريق على Google — مش على GitHub.</div>
+    </div>
   </div>
 </section>
 
+<!-- ============================ app ============================ -->
+<div class="p-app k" id="app" hidden>
+  <div class="p-scrim" id="scrim"></div>
+  <aside class="p-rail" id="rail">
+    <div class="p-brand">
+      <div class="p-mark"><svg viewBox="0 0 32 32"><path d="M9 22V10h3v5l4.3-5h3.9l-4.9 5.5L20.5 22h-3.9l-3.5-4.6-1.1 1.2V22z" fill="#3FC694"/></svg></div>
+      <div><b>Financial Ops</b><small>Kashier</small></div>
+    </div>
+    <nav class="p-nav" id="nav" aria-label="Tools"></nav>
+    <div class="p-foot">
+      <span class="k-avatar" id="uAv">?</span>
+      <div class="p-u"><b id="uName">—</b><small id="uMail">—</small></div>
+      <button class="k-btn k-btn-ghost k-btn-sm" type="button" id="signOut" title="Sign out" aria-label="Sign out"><svg><use href="#i-out"/></svg></button>
+    </div>
+  </aside>
+
+  <main class="p-main">
+    <header class="p-top">
+      <button class="k-btn k-btn-ghost k-btn-sm p-burger" type="button" id="burger" aria-label="Menu"><svg><use href="#i-menu"/></svg></button>
+      <div style="min-width:0">
+        <div class="p-crumb" id="crumb">Kashier · Financial Ops</div>
+        <h1 id="title">—</h1>
+      </div>
+      <span class="k-spacer"></span>
+      <a class="k-btn k-btn-sm" id="openTab" href="#" target="_blank" rel="noopener" hidden><svg><use href="#i-ext"/></svg><span data-t="newtab">تبويب جديد</span></a>
+      <button class="p-sync" type="button" id="sync"><span class="k-dot" id="syncDot"></span><span id="syncTxt">—</span></button>
+      <div class="k-row" id="toggles"></div>
+    </header>
+
+    <div class="p-body" id="body">
+      <!-- ============ overview ============ -->
+      <section class="p-view" id="vOverview"><div class="p-pad">
+        <div class="p-hello">
+          <div><h2 id="hello">—</h2><p id="today">—</p></div>
+          <span class="k-spacer"></span>
+          <div id="retired"></div>
+        </div>
+        <div class="p-kpis" id="kpis"></div>
+        <div class="p-cols">
+          <div>
+            <div class="p-sec-h"><h3 data-t="quick">الأكثر استخدامًا</h3><span class="k-sm k-faint" data-t="quick_hint">— النجمة بتثبّت الأداة هنا</span></div>
+            <div class="p-quick" id="quick"></div>
+            <div class="p-sec-h"><h3 data-t="g_recon">المطابقات</h3></div>
+            <div class="p-tools" id="tRecon"></div>
+            <div class="p-sec-h"><h3 data-t="g_pay">التسويات والتحويلات</h3></div>
+            <div class="p-tools" id="tPay"></div>
+          </div>
+          <div style="display:grid;gap:18px">
+            <div class="k-card" id="axToday"></div>
+            <div class="k-card">
+              <div class="k-card-h"><h3 data-t="recent">آخر النشاط</h3><span class="k-spacer"></span><a href="#activity" class="k-btn k-btn-ghost k-btn-sm" data-t="all">الكل</a></div>
+              <div class="p-feed" id="feed"></div>
+            </div>
+          </div>
+        </div>
+      </div></section>
+
+      <!-- ============ tool ============ -->
+      <section class="p-view" id="vTool" style="position:relative">
+        <div class="p-load" id="load" data-t="loading">جارٍ التحميل…</div>
+        <iframe id="frame" title="Tool"></iframe>
+      </section>
+
+      <!-- ============ activity ============ -->
+      <section class="p-view" id="vActivity"><div class="p-pad">
+        <div class="k-card" style="margin-bottom:14px"><div class="k-card-b">
+          <div class="k-filters">
+            <div class="k-field"><label for="aTool" data-t="tool">الأداة</label><select id="aTool"></select></div>
+            <div class="k-field"><label for="aUser" data-t="user">المستخدم</label><select id="aUser"></select></div>
+            <div class="k-field"><label for="aFrom" data-t="from">من</label><input type="date" id="aFrom"></div>
+            <div class="k-field"><label for="aTo" data-t="to">إلى</label><input type="date" id="aTo"></div>
+            <div class="k-field"><label for="aQ" data-t="find">بحث</label><input type="search" id="aQ"></div>
+          </div>
+        </div></div>
+        <div class="k-card">
+          <div class="k-card-h"><h3 id="aCount">—</h3><span class="k-spacer"></span>
+            <button class="k-btn k-btn-sm" type="button" id="aCsv">CSV</button>
+            <button class="k-btn k-btn-sm k-btn-primary" type="button" id="aXlsx">Excel</button></div>
+          <div class="k-tablewrap" id="aTable"></div>
+          <div style="padding:12px;text-align:center" id="aMoreWrap" hidden><button class="k-btn k-btn-sm" type="button" id="aMore" data-t="more">عرض المزيد</button></div>
+        </div>
+      </div></section>
+
+      <!-- ============ backups ============ -->
+      <section class="p-view" id="vBackups"><div class="p-pad">
+        <div class="k-stats" id="bStats" style="margin-bottom:14px"></div>
+        <div class="k-card" style="margin-bottom:14px"><div class="k-card-b" style="display:grid;gap:12px">
+          <div class="k-note" data-t="b_help">النسخة الاحتياطية بتشيل داتا أدوات البوابة بس المحفوظة في المتصفح ده (localStorage)، ومبتلمسش داتا أي أبلكيشن تاني على نفس الموقع. بتتعمل تلقائي أول مرة تدخل كل يوم. مكتبة كشوف RRN Check محفوظة جوه الأداة نفسها.</div>
+          <div class="k-row">
+            <button class="k-btn k-btn-primary" type="button" id="bNow"><svg><use href="#i-safe"/></svg><span data-t="b_now">نسخة احتياطية دلوقتي</span></button>
+            <button class="k-btn" type="button" id="bCloud" hidden><svg><use href="#i-sync"/></svg><span data-t="b_cloud">رفع نسخة لشيت الفريق</span></button>
+            <label class="k-btn" style="cursor:pointer"><span data-t="b_file">استرجاع من ملف</span><input type="file" id="bFile" accept=".json,application/json" hidden></label>
+          </div>
+        </div></div>
+        <div class="k-card"><div class="k-tablewrap" id="bTable"></div></div>
+      </div></section>
+
+      <!-- ============ settings ============ -->
+      <section class="p-view" id="vSettings"><div class="p-pad" style="max-width:860px">
+        <div class="k-card" style="margin-bottom:14px">
+          <div class="k-card-h"><h3 data-t="s_team">شيت الفريق</h3><span class="k-spacer"></span><span id="sSheetState"></span></div>
+          <div class="k-card-b" style="display:grid;gap:14px">
+            <div class="k-sm k-dim" data-t="s_team_help">كل نشاط بيتسجل في Google Sheet مشترك (تابات Activity و Backups)، بحساب كل واحد. اللي يقدر يشوفه هو اللي الشيت متشير معاه.</div>
+            <div class="k-field"><label for="sSheet" data-t="s_sheet">لينك الشيت أو الـ ID</label><input id="sSheet" dir="ltr" placeholder="https://docs.google.com/spreadsheets/d/…" autocomplete="off" spellcheck="false"></div>
+            <div class="k-row">
+              <button class="k-btn k-btn-primary" type="button" id="sSheetSave" data-t="save">حفظ</button>
+              <button class="k-btn" type="button" id="sSheetNew" data-t="s_new">عمل شيت جديد في الـ Drive</button>
+              <span class="k-spacer"></span>
+              <button class="k-btn k-btn-sm" type="button" id="sLink" data-t="s_link">نسخ لينك الفريق</button>
+            </div>
+          </div>
+        </div>
+        <div class="k-card" style="margin-bottom:14px">
+          <div class="k-card-h"><h3 data-t="s_google">الدخول</h3></div>
+          <div class="k-card-b" style="display:grid;gap:14px">
+            <div class="k-filters">
+              <div class="k-field"><label for="sClient">Google client ID</label><input id="sClient" dir="ltr" class="k-num" autocomplete="off" spellcheck="false"></div>
+              <div class="k-field"><label for="sDomain" data-t="s_domain">الدومين المسموح</label><input id="sDomain" dir="ltr" class="k-num" autocomplete="off"></div>
+            </div>
+            <div class="k-row"><button class="k-btn k-btn-primary" type="button" id="sGoogleSave" data-t="save">حفظ</button></div>
+          </div>
+        </div>
+        <div class="k-card"><div class="k-card-b k-row">
+          <div><b data-t="s_out">تسجيل الخروج</b><div class="k-sm k-faint" id="sWho"></div></div>
+          <span class="k-spacer"></span>
+          <button class="k-btn k-btn-danger" type="button" id="sOut" data-t="s_out">تسجيل الخروج</button>
+        </div></div>
+      </div></section>
+    </div>
+  </main>
+</div>
+
+<script src="../sheet.js"></script>
 <script>
-const TOOLS=[
- {g:'المطابقة والتسوية', items:[
-  {id:'rrn-check', n:'RRN Check', a:'مطابقة الـ RRN',
-   d:'بتاخد ملف الفلاجز وتقولك إيه اللي البنك لسه عليه فلوس فيه وإيه اللي اتسوّى. بتطابق على الـ RRN الأول، المرجع الوحيد اللي مابيتكررش.'},
-  {id:'recondesk', n:'ReconDesk', a:'مطابقة كشوف البنك',
-   d:'مقارنة التسويات بين كشف البنك وكشف التاجر على مستوى الحساب، وإظهار الفروقات.'},
-  {id:'wallet-reconciliation', n:'Wallet Reconciliation', a:'مطابقة المحافظ',
-   d:'مطابقة حركات محافظ أورنج وإتصالات مع اللي عندنا.'},
-  {id:'midlink', n:'MIDLink', a:'ربط الميدات',
-   d:'بتملا الـ Merchant ID واسم التاجر ورقم المعاملة في شيت شركة التقسيط أو كشف البنك، بمطابقة كل خلية على مفاتيح تصدير البورتال.'}]},
- {g:'التسويات والمدفوعات', items:[
-  {id:'morning-settlement', n:'Morning Settlement', a:'تسوية الصبح',
-   d:'تجهيز دفعات التحويل اليومية على حسابات الأهلي وبنك مصر، وفصل اللي محتاج موافقة.'},
-  {id:'event-settlement', n:'Event Settlement', a:'تسوية الإيفنتات',
-   d:'حساب مستحقات كل فيندور في الإيفنت على مستوى الـ TID، وتجهيز ملف الدفع.'},
-  {id:'idh-settlement', n:'IDH Settlement', a:'تسوية IDH',
-   d:'بتطابق شيت بنك مصر بتاع المختبر والبرج مع البريك داون للفاينانس، وتطلّع الاتنين بنفس الشكل، وتحفظ كل يوم في شيت جوجل مشترك للتيم.'},
-  {id:'ipn-splitter', n:'IPN Splitter', a:'تقسيم الـ IPN',
-   d:'تقسيم ملفات الـ IPN وتجهيزها بالشكل اللي السيستم بيقبله.'}]}
-];
-const ALL={}; TOOLS.forEach(g=>g.items.forEach(t=>ALL[t.id]=t));
-const $=id=>document.getElementById(id);
+/* =====================================================================
+   Kashier Financial Ops — the portal
+   · Sign-in with a Kashier Google account (Google Identity Services,
+     token model — the same Google client Event Settlement and IDH use).
+   · One dashboard over every tool; the tools run unchanged in a frame.
+   · Every change a tool saves is recorded (who, when, what) and, once a
+     team sheet is connected, appended to it. Daily local backups.
+   Nothing here is stored on GitHub: records live in the browser and in
+   the team's Google Sheet, which Google sharing protects.
+   ===================================================================== */
+(function () {
+'use strict';
+var $ = function (id) { return document.getElementById(id); };
+var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+var lsGet = function (k, f) { try { var s = localStorage.getItem(k); return s === null ? f : JSON.parse(s); } catch (e) { return f; } };
+var lsSet = function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+var ico = function (id) { return '<svg><use href="#i-' + id + '"/></svg>'; };
 
-$('rnav').innerHTML='<a class="item" href="#" data-id=""><span class="n">كل الأدوات</span><span class="a">الصفحة الرئيسية</span></a>'+
- TOOLS.map(g=>'<div class="grp">'+g.g+'</div>'+g.items.map(t=>
-  '<a class="item" href="#'+t.id+'" data-id="'+t.id+'"><span class="n">'+t.n+'</span><span class="a">'+t.a+'</span></a>').join('')).join('');
-
-$('home').innerHTML='<h2>أدوات العمليات المالية</h2>'+
- '<p class="lede">كل أداة بتشتغل جوه متصفحك. اختار واحدة من الجنب وهتفتح هنا في مكانها.</p>'+
- TOOLS.map(g=>'<div class="ghead">'+g.g+'</div><div class="cards">'+g.items.map(t=>
-  '<a class="card" href="#'+t.id+'"><div class="t"><b>'+t.n+'</b><span>'+t.a+'</span></div><p>'+t.d+'</p></a>').join('')+'</div>').join('')+
- '<div class="privacy"><b>الداتا بتفضل عندك</b><p>مفيش سيرفر ورا الأدوات دي. كل ملف بيتقري جوه متصفحك وبيتخزن في نفس المتصفح، فلو فتحتها من جهاز تاني هتلاقيها فاضية. الكود مفتوح على GitHub، الداتا لأ.</p></div>';
-
-let cur=null;
-function go(id){
- const t=ALL[id];
- document.querySelectorAll('.item').forEach(a=>a.classList.toggle('on',a.dataset.id===(t?id:'')));
- document.body.classList.remove('railopen');
- if(!t){
-  cur=null;
-  $('home').hidden=false; $('frameWrap').hidden=true; $('frame').removeAttribute('src');
-  $('barName').textContent='كل الأدوات'; $('barSub').textContent='تمن أدوات، كل واحدة في مكانها';
-  $('barOut').hidden=true; document.title='أدوات العمليات المالية';
-  return;}
- $('home').hidden=true; $('frameWrap').hidden=false;
- $('barName').textContent=t.n; $('barSub').textContent=t.a;
- $('barOut').href='../'+id+'/'; $('barOut').hidden=false; $('popout').href='../'+id+'/';
- document.title=t.n+' — أدوات العمليات المالية';
- if(cur!==id){ $('load').classList.remove('gone'); $('frame').src='../'+id+'/'; cur=id; }
-}
-$('frame').addEventListener('load',()=>{
- $('load').classList.add('gone');
- /* the tool keeps its own back-link for when it is opened on its own */
- try{ const d=$('frame').contentDocument, n=d&&d.getElementById('suiteNav');
-      if(n) n.style.display='none'; }catch(e){}
+/* ------------------------------ text ------------------------------ */
+KFO.addDict('ar', {
+  g_h: 'كل أدوات العمليات المالية في لوحة واحدة', g_p: 'مطابقات بنك مصر والمحافظ، التسويات والتحويلات، وسجل لكل اللي اتعمل — بإيميل كاشير.',
+  g_1: 'دخول بحساب Google بتاع كاشير بس', g_2: 'كل عملية بتتسجل باسم اللي عملها', g_3: 'نسخ احتياطية تلقائية للداتا',
+  g_eyebrow: 'تسجيل الدخول', g_title: 'ادخل بإيميل كاشير', g_only: 'مسموح لحسابات', g_btn: 'الدخول بحساب Google',
+  g_client_help: 'محتاجين Google client ID مرة واحدة بس — نفس اللي بتستخدمه Event Settlement و IDH.',
+  g_note: 'بيانات الأدوات بتفضل على جهازك وفي شيت الفريق على Google — مش على GitHub.',
+  save: 'حفظ', newtab: 'تبويب جديد', quick: 'الأكثر استخدامًا', quick_hint: '— النجمة بتثبّت الأداة هنا',
+  g_recon: 'المطابقات', g_pay: 'التسويات والتحويلات', g_rec: 'السجلات', recent: 'آخر النشاط', all: 'الكل', loading: 'جارٍ التحميل…',
+  tool: 'الأداة', user: 'المستخدم', from: 'من', to: 'إلى', find: 'بحث', more: 'عرض المزيد',
+  b_help: 'النسخة الاحتياطية بتشيل داتا أدوات البوابة بس المحفوظة في المتصفح ده (localStorage)، ومبتلمسش داتا أي أبلكيشن تاني على نفس الموقع. بتتعمل تلقائي أول مرة تدخل كل يوم. مكتبة كشوف RRN Check محفوظة جوه الأداة نفسها.',
+  b_now: 'نسخة احتياطية دلوقتي', b_cloud: 'رفع نسخة لشيت الفريق', b_file: 'استرجاع من ملف',
+  s_team: 'شيت الفريق', s_team_help: 'كل نشاط بيتسجل في Google Sheet مشترك (تابات Activity و Backups)، بحساب كل واحد. اللي يقدر يشوفه هو اللي الشيت متشير معاه.',
+  s_sheet: 'لينك الشيت أو الـ ID', s_new: 'عمل شيت جديد في الـ Drive', s_link: 'نسخ لينك الفريق', s_google: 'الدخول', s_domain: 'الدومين المسموح', s_out: 'تسجيل الخروج',
+  v_overview: 'الرئيسية', v_activity: 'سجل النشاط', v_backups: 'النسخ الاحتياطية', v_settings: 'الإعدادات'
 });
-addEventListener('hashchange',()=>go(location.hash.slice(1)));
-$('burger').onclick=()=>document.body.classList.toggle('railopen');
-$('scrim').onclick=()=>document.body.classList.remove('railopen');
-go(location.hash.slice(1));
+KFO.addDict('en', {
+  g_h: 'Every Financial Ops tool on one dashboard', g_p: 'Banque Misr and wallet reconciliations, settlements and transfers, and a record of everything done — with your Kashier account.',
+  g_1: 'Kashier Google accounts only', g_2: 'Every change is recorded under who made it', g_3: 'Automatic daily backups',
+  g_eyebrow: 'Sign in', g_title: 'Sign in with your Kashier email', g_only: 'Allowed accounts', g_btn: 'Sign in with Google',
+  g_client_help: 'A Google client ID is needed once — the same one Event Settlement and IDH use.',
+  g_note: 'Tool data stays in this browser and in the team Google Sheet — never on GitHub.',
+  save: 'Save', newtab: 'New tab', quick: 'Most used', quick_hint: '— the star pins a tool here',
+  g_recon: 'Reconciliation', g_pay: 'Settlements & transfers', g_rec: 'Records', recent: 'Latest activity', all: 'All', loading: 'Loading…',
+  tool: 'Tool', user: 'User', from: 'From', to: 'To', find: 'Search', more: 'Show more',
+  b_help: 'A backup holds the suite tools’ data saved in this browser (localStorage) and never touches other apps on this site. One is taken automatically on your first visit each day. RRN Check keeps its statement library inside the tool itself.',
+  b_now: 'Back up now', b_cloud: 'Upload a backup to the team sheet', b_file: 'Restore from file',
+  s_team: 'Team sheet', s_team_help: 'Every action is appended to a shared Google Sheet (tabs Activity and Backups) with each person’s own account. Who can read it is whoever the sheet is shared with.',
+  s_sheet: 'Sheet link or ID', s_new: 'Create a new sheet in my Drive', s_link: 'Copy team link', s_google: 'Sign-in', s_domain: 'Allowed domain', s_out: 'Sign out',
+  v_overview: 'Overview', v_activity: 'Activity log', v_backups: 'Backups', v_settings: 'Settings'
+});
+var AR = function () { return KFO.lang === 'ar'; };
+var L = function (ar, en) { return AR() ? ar : en; };
+
+/* ------------------------------ tools ------------------------------ */
+/* Morning Settlement is retired; its AxisPay part is its own tool now. */
+var TOOLS = [
+  { id: 'recondesk', g: 'recon', icon: 'bank', n: 'ReconDesk', ar: 'مطابقة بنك مصر', en: 'Banque Misr · POS 120 · Online 73 · PSP 074', keys: /^rd\./ },
+  { id: 'wallet-reconciliation', g: 'recon', icon: 'wallet', n: 'Wallets', ar: 'مطابقة المحافظ', en: 'Orange · Etisalat wallets', keys: /^wallet-recon/ },
+  { id: 'rrn-check', g: 'recon', icon: 'search', n: 'RRN Check', ar: 'مطابقة الـ RRN', en: 'Flags against bank statements', keys: /^rrn/ },
+  { id: 'midlink', g: 'recon', icon: 'link', n: 'MIDLink', ar: 'ربط الميدات', en: 'BNPL & wallet MIDs', keys: /^midlink\./ },
+  { id: 'event-settlement', g: 'pay', icon: 'cal', n: 'Event Settlement', ar: 'تسوية الإيفنتات', en: 'Per-TID vendor payouts', keys: /^es\./ },
+  { id: 'ipn-splitter', g: 'pay', icon: 'bolt', n: 'Instant (IPN)', ar: 'التحويلات اللحظية', en: 'Banque Misr instant bulk payments', keys: /^kashier_ipn/ },
+  { id: 'idh-settlement', g: 'pay', icon: 'lab', n: 'IDH Settlement', ar: 'تسوية IDH', en: 'Almokhtabar & Alborg', keys: /^idh\./ },
+  { id: 'axispay', g: 'pay', icon: 'axis', n: 'AxisPay', ar: 'تحويل AxisPay', en: 'Daily Banque Misr transfer', keys: /^axispay\./ }
+];
+var VIEWS = { overview: { icon: 'grid', t: 'v_overview' }, activity: { icon: 'list', t: 'v_activity' }, backups: { icon: 'safe', t: 'v_backups' }, settings: { icon: 'gear', t: 'v_settings' } };
+var RETIRED = { 'morning-settlement': 'axispay' };
+var tool = function (id) { for (var i = 0; i < TOOLS.length; i++) if (TOOLS[i].id === id) return TOOLS[i]; return null; };
+var sub = function (t) { return AR() ? t.ar : t.en; };
+/* keys that are look-and-feel, not work */
+var QUIET = /^(kfo\.|kfo-)|theme|\.lang$|^rd\.(ui|lang|acct|init)$|^wallet-recon-provider$|^midlink\.lang$|^rrntheme$/;
+var toolOfKey = function (k) { for (var i = 0; i < TOOLS.length; i++) if (TOOLS[i].keys.test(k)) return TOOLS[i].id; return /^morningSettlement/.test(k) ? 'morning-settlement' : 'other'; };
+/* Only the suite's own data. This site also hosts other apps (with their own
+   data and sign-in tokens): those are never backed up, restored, recorded or
+   sent to the team sheet. */
+var SECRET_KEY = /tok(en)?|jwt|secret|session|passw|auth/i, PORTAL_KEEP = /^kfo\.(ui|portal\.prefs|portal\.cfg)$/;
+var isSuiteKey = function (k) { return !!k && !SECRET_KEY.test(k) && (toolOfKey(k) !== 'other' || PORTAL_KEEP.test(k)); };
+
+/* ------------------------------ config ------------------------------ */
+var CFG_KEY = 'kfo.portal.cfg', PREF_KEY = 'kfo.portal.prefs';
+/* The team's Google client (the one IDH and Event Settlement use). A client ID
+   is public by design — Google only accepts it from this site's address — so
+   teammates are never asked for it. */
+var DEFAULT_CLIENT = '203701386452-bfumpnfhbv7h6ge2k5cvfr3m31svmq3d.apps.googleusercontent.com';
+function loadCfg() {
+  var c = lsGet(CFG_KEY, {}) || {}, idh = lsGet('idh.cfg', {}) || {}, es = lsGet('es.cfg', {}) || {};
+  return { clientId: c.clientId || idh.clientId || es.clientId || DEFAULT_CLIENT, sheetId: c.sheetId || '', domain: (c.domain || idh.hd || es.hd || 'kashier.io').replace(/^@/, '').toLowerCase() };
+}
+var cfg = loadCfg();
+var saveCfg = function () { lsSet(CFG_KEY, cfg); };
+/* team link: /tools/#c=<client>&s=<sheet> */
+(function teamLink() {
+  var m = /[#&]c=([^&]+)/.exec(location.hash), s = /[#&]s=([^&]+)/.exec(location.hash);
+  if (!m && !s) return;
+  if (m) cfg.clientId = decodeURIComponent(m[1]);
+  if (s) cfg.sheetId = decodeURIComponent(s[1]);
+  saveCfg(); history.replaceState(null, '', location.pathname + location.search);
+})();
+var prefs = lsGet(PREF_KEY, { pins: [] }) || { pins: [] };
+var savePrefs = function () { lsSet(PREF_KEY, prefs); };
+var idFrom = function (v) { var m = /\/d\/([A-Za-z0-9_-]{20,})/.exec(v || ''); return m ? m[1] : String(v || '').trim(); };
+
+/* ------------------------------ Google ------------------------------ */
+var SCOPES = 'https://www.googleapis.com/auth/spreadsheets openid email profile';
+var TOK_KEY = 'kfo.portal.tok';
+var auth = { token: null, exp: 0, tc: null, pending: null };
+(function restoreToken() {
+  try { var t = JSON.parse(sessionStorage.getItem(TOK_KEY) || 'null'); if (t && t.exp > Date.now() + 60000) { auth.token = t.token; auth.exp = t.exp; } } catch (e) {}
+})();
+var gReady = function () { return !!(window.google && google.accounts && google.accounts.oauth2); };
+var tokenValid = function () { return !!auth.token && Date.now() < auth.exp - 60000; };
+function tokenClient() {
+  if (auth.tc && auth.tc._cid === cfg.clientId) return auth.tc;
+  var opts = {
+    client_id: cfg.clientId, scope: SCOPES,
+    callback: function (r) {
+      var p = auth.pending; auth.pending = null; if (!p) return;
+      if (r.error) { p.reject(new Error(r.error_description || r.error)); return; }
+      auth.token = r.access_token; auth.exp = Date.now() + (Number(r.expires_in) || 3600) * 1000;
+      try { sessionStorage.setItem(TOK_KEY, JSON.stringify({ token: auth.token, exp: auth.exp })); } catch (e) {}
+      p.resolve(auth.token);
+    },
+    error_callback: function (err) {
+      var p = auth.pending; auth.pending = null; if (!p) return;
+      p.reject(new Error(err && err.type === 'popup_closed' ? L('اتقفلت نافذة الدخول قبل ما تخلص.', 'The sign-in window was closed before finishing.')
+        : err && err.type === 'popup_failed_to_open' ? L('المتصفح منع نافذة الدخول. اسمح بالـ pop-ups للموقع ده.', 'The browser blocked the sign-in window. Allow pop-ups for this site.')
+        : (err && err.message) || L('الدخول ما نجحش.', 'Sign-in failed.')));
+    }
+  };
+  if (cfg.domain) opts.hd = cfg.domain;
+  auth.tc = google.accounts.oauth2.initTokenClient(opts); auth.tc._cid = cfg.clientId;
+  return auth.tc;
+}
+/** Must run inside a click: it opens Google's window. */
+function requestToken(choose) {
+  return new Promise(function (res, rej) {
+    if (!cfg.clientId) { rej(new Error(L('اكتب الـ Google client ID الأول.', 'Enter the Google client ID first.'))); return; }
+    if (!gReady()) { rej(new Error(L('Google sign-in ما اتحملش. اتأكد من النت واعمل reload.', 'Google sign-in did not load. Check the connection and reload.'))); return; }
+    auth.pending = { resolve: res, reject: rej };
+    tokenClient().requestAccessToken({ prompt: choose ? 'select_account' : '' });
+  });
+}
+function userInfo() {
+  return fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + auth.token } })
+    .then(function (r) { if (!r.ok) throw new Error('userinfo ' + r.status); return r.json(); });
+}
+function dropToken() {
+  try { if (auth.token && gReady()) google.accounts.oauth2.revoke(auth.token, function () {}); } catch (e) {}
+  auth.token = null; auth.exp = 0;
+  try { sessionStorage.removeItem(TOK_KEY); } catch (e) {}
+}
+
+/* ------------------------------ Sheets ------------------------------ */
+/* Same calls and the same friendly errors as IDH Settlement's client. */
+var TABS = { Activity: ['Time (Cairo)', 'User', 'Tool', 'Action', 'Detail', 'ID'], Backups: ['Backup ID', 'Part', 'Parts', 'Time (Cairo)', 'User', 'Keys', 'Bytes', 'Data'] };
+var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+function sheetsErr(status, msg) {
+  var e = new Error(status === 401 ? L('الدخول على Google انتهى. اضغط إعادة الاتصال.', 'Your Google sign-in expired. Reconnect.')
+    : status === 403 ? L('حسابك مش قادر يفتح أو يعدّل شيت الفريق. اطلب من صاحبه يشيره معاك Editor.', 'Your account cannot open or edit the team sheet. Ask its owner to share it with you as Editor.')
+    : status === 404 ? L('شيت الفريق مش موجود. راجع اللينك في الإعدادات.', 'Team sheet not found. Check the link in Settings.')
+    : status === 429 ? L('Google بيحد الطلبات دلوقتي. استنى دقيقة.', 'Google is limiting requests right now. Wait a minute.')
+    : 'Google Sheets (' + status + '): ' + msg);
+  e.status = status; return e;
+}
+function sheets(method, path, query, body, attempt) {
+  attempt = attempt || 0;
+  var qs = Object.keys(query || {}).map(function (k) { return [].concat(query[k]).map(function (x) { return encodeURIComponent(k) + '=' + encodeURIComponent(x); }).join('&'); }).join('&');
+  var url = 'https://sheets.googleapis.com/v4/spreadsheets' + (path ? '/' + path : '') + (qs ? '?' + qs : '');
+  var h = { Authorization: 'Bearer ' + auth.token }; if (body !== undefined) h['Content-Type'] = 'application/json';
+  return fetch(url, { method: method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) }).then(function (r) {
+    if (r.ok) return r.json();
+    return r.text().then(function (t) {
+      var msg = t; try { msg = JSON.parse(t).error.message || t; } catch (e) {}
+      if ((r.status === 429 || (method === 'GET' && r.status >= 500)) && attempt < 3) return wait(800 * Math.pow(2, attempt)).then(function () { return sheets(method, path, query, body, attempt + 1); });
+      throw sheetsErr(r.status, msg);
+    });
+  });
+}
+var sh = {
+  meta: function (id) { return sheets('GET', encodeURIComponent(id), { fields: 'spreadsheetId,properties.title,sheets.properties(sheetId,title)' }); },
+  get: function (id, ranges) { return sheets('GET', encodeURIComponent(id) + '/values:batchGet', { ranges: ranges, valueRenderOption: 'UNFORMATTED_VALUE' }).then(function (j) { return j.valueRanges || []; }); },
+  update: function (id, data) { return sheets('POST', encodeURIComponent(id) + '/values:batchUpdate', null, { valueInputOption: 'RAW', data: data }); },
+  append: function (id, range, values) { return sheets('POST', encodeURIComponent(id) + '/values/' + encodeURIComponent(range) + ':append', { valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' }, { values: values }); },
+  batch: function (id, requests) { return sheets('POST', encodeURIComponent(id) + ':batchUpdate', null, { requests: requests }); },
+  create: function (title) {
+    return sheets('POST', '', null, { properties: { title: title }, sheets: Object.keys(TABS).map(function (t) { return { properties: { title: t, gridProperties: { frozenRowCount: 1 } } }; }) })
+      .then(function (s) { return sh.update(s.spreadsheetId, Object.keys(TABS).map(function (t) { return { range: t + '!A1', values: [TABS[t]] }; })).then(function () { return s.spreadsheetId; }); });
+  },
+  /** adds a missing tab or header row, so a blank sheet made by hand works too */
+  ensure: function (id) {
+    return sh.meta(id).then(function (m) {
+      var have = (m.sheets || []).map(function (s) { return s.properties.title; });
+      var add = Object.keys(TABS).filter(function (t) { return have.indexOf(t) < 0; });
+      return (add.length ? sh.batch(id, add.map(function (t) { return { addSheet: { properties: { title: t, gridProperties: { frozenRowCount: 1 } } } }; })) : Promise.resolve())
+        .then(function () { return sh.get(id, Object.keys(TABS).map(function (t) { return t + '!A1:H1'; })); })
+        .then(function (vr) {
+          var fix = [];
+          Object.keys(TABS).forEach(function (t, i) { if (!((vr[i] && vr[i].values && vr[i].values[0]) || []).length) fix.push({ range: t + '!A1', values: [TABS[t]] }); });
+          return fix.length ? sh.update(id, fix) : null;
+        }).then(function () { return m.properties && m.properties.title; });
+    });
+  }
+};
+
+/* ------------------------------ session ------------------------------ */
+var SESSION_HOURS = 12;
+var me = function () { return KFO.session(); };
+function startSession(u) {
+  var s = { email: String(u.email || '').toLowerCase(), name: u.name || u.given_name || '', picture: u.picture || '',
+            domain: cfg.domain, at: Date.now(), exp: Date.now() + SESSION_HOURS * 3600000 };
+  lsSet(KFO.SESSION, s);
+  return s;
+}
+function endSession() { try { localStorage.removeItem(KFO.SESSION); } catch (e) {} }
+
+/* ------------------------------ store ------------------------------ */
+var db = null, dbReady = null;
+function store() { return dbReady || (dbReady = openStore()); }
+function openStore() {
+  return KFO.db.open('kfo-portal', 1, function (d) {
+    var lg = d.createObjectStore('log', { keyPath: 'id' }); lg.createIndex('t', 't');
+    d.createObjectStore('outbox', { keyPath: 'id' });
+    var sn = d.createObjectStore('snaps', { keyPath: 'id' }); sn.createIndex('t', 't');
+    d.createObjectStore('meta', { keyPath: 'k' });
+  }).then(function (x) { db = x; return x; });
+}
+var meta = {
+  get: function (k) { return KFO.db.get(db, 'meta', k).then(function (r) { return r ? r.v : undefined; }); },
+  set: function (k, v) { return KFO.db.put(db, 'meta', { k: k, v: v }); }
+};
+
+/* ------------------------------ recording ------------------------------ */
+var LOG = [];                                   // newest first, in memory for the views
+async function record(e, quiet) {
+  await store();
+  e.id = e.id || (Date.now().toString(36) + Math.random().toString(36).slice(2, 7));
+  e.t = e.t || Date.now(); e.u = e.u || (me() && me().email) || ''; e.tool = e.tool || 'portal';
+  if (LOG.some(function (x) { return x.id === e.id; })) return;
+  await KFO.db.put(db, 'log', e);
+  await KFO.db.put(db, 'outbox', e);
+  LOG.unshift(e);
+  if (!quiet) { scheduleFlush(); refreshOnLog(); }
+}
+var note = function (action, detail, toolId) { return record({ action: action, detail: detail || '', tool: toolId || 'portal' }); };
+
+/* tools' own KFO.log() calls arrive through the inbox */
+var drainBusy = false;
+async function drain() {
+  if (drainBusy) return; drainBusy = true;
+  await store();
+  try {
+    var box = lsGet(KFO.INBOX, []); if (!Array.isArray(box) || !box.length) return;
+    var done = {};
+    for (var i = 0; i < box.length; i++) { await record(box[i], true); done[box[i].id] = 1; explicitAt[box[i].tool] = Date.now(); }
+    var now = lsGet(KFO.INBOX, []); lsSet(KFO.INBOX, (Array.isArray(now) ? now : []).filter(function (x) { return !done[x.id]; }));
+    scheduleFlush(); refreshOnLog();
+  } finally { drainBusy = false; }
+}
+
+/* any change a tool saves to the browser shows up here as a storage event */
+var pendingKeys = {}, explicitAt = {};
+addEventListener('storage', function (e) {
+  if (!e.key) return;
+  if (e.key === KFO.INBOX) { drain(); return; }
+  if (e.key === KFO.SESSION) { if (!me()) showGate(); return; }
+  if (QUIET.test(e.key) || !isSuiteKey(e.key) || !me()) return;
+  var p = pendingKeys[e.key] || { first: e.oldValue, last: e.newValue };
+  p.last = e.newValue;
+  clearTimeout(p.timer);
+  p.timer = setTimeout(function () { delete pendingKeys[e.key]; flushKey(e.key, p); }, 4000);
+  pendingKeys[e.key] = p;
+});
+function flushKey(key, p) {
+  /* a short wait first: a tool open in its own tab reports the same save
+     itself through the inbox, and that line wins */
+  setTimeout(function () {
+    var tl = toolOfKey(key);
+    if (explicitAt[tl] && Date.now() - explicitAt[tl] < 12000) return;    // the tool already said what it did
+    var before = p.first ? p.first.length : 0, after = p.last ? p.last.length : 0;
+    var action = p.last === null ? L('حذف بيانات', 'Data removed') : p.first === null ? L('بيانات جديدة', 'Data added') : L('تحديث بيانات', 'Data updated');
+    var delta = after - before, size = (delta >= 0 ? '+' : '−') + Math.abs(delta).toLocaleString('en-US') + ' B';
+    record({ tool: tl, action: action, detail: key + ' · ' + size });
+  }, 2500);
+}
+try { new BroadcastChannel('kfo-log').onmessage = function () { setTimeout(drain, 50); }; } catch (e) {}
+
+/* ------------------------------ team sheet sync ------------------------------ */
+var sync = { state: 'off', pending: 0, err: '', busy: false, timer: 0 };
+function scheduleFlush() { clearTimeout(sync.timer); sync.timer = setTimeout(flush, 1500); }
+async function flush() {
+  await store();
+  var box = await KFO.db.all(db, 'outbox');
+  sync.pending = box.length;
+  if (!cfg.sheetId) { sync.state = 'off'; return paintSync(); }
+  if (!tokenValid()) { sync.state = 'paused'; return paintSync(); }
+  if (!box.length) { sync.state = 'ok'; sync.err = ''; return paintSync(); }
+  if (sync.busy) return; sync.busy = true; sync.state = 'busy'; paintSync();
+  try {
+    box.sort(function (a, b) { return a.t - b.t; });
+    for (var i = 0; i < box.length; i += 200) {
+      var part = box.slice(i, i + 200);
+      var r = await sh.append(cfg.sheetId, 'Activity!A:F', part.map(function (e) { return [KFO.cairo(e.t), e.u, toolName(e.tool), e.action, e.detail, e.id]; }));
+      var got = (r.updates && r.updates.updatedRows) || 0;
+      if (got !== part.length) throw new Error(L('Google حفظ ' + got + ' من ' + part.length + ' سطر.', 'Google saved ' + got + ' of ' + part.length + ' rows.'));
+      for (var j = 0; j < part.length; j++) await KFO.db.del(db, 'outbox', part[j].id);
+    }
+    sync.state = 'ok'; sync.err = ''; sync.pending = 0;
+    await meta.set('lastSync', Date.now());
+  } catch (err) {
+    sync.state = err.status === 401 ? 'paused' : 'error'; sync.err = err.message;
+    if (err.status === 401) { auth.token = null; try { sessionStorage.removeItem(TOK_KEY); } catch (e) {} }
+  } finally { sync.busy = false; paintSync(); }
+}
+function paintSync() {
+  var dot = $('syncDot'), txt = $('syncTxt');
+  var map = {
+    off: ['', L('شيت الفريق مش متوصل', 'Team sheet not connected')],
+    paused: ['warn', L('المزامنة متوقفة — اضغط للاتصال', 'Sync paused — click to reconnect')],
+    busy: ['info', L('بيحفظ في شيت الفريق…', 'Saving to team sheet…')],
+    ok: ['ok', L('محفوظ في شيت الفريق', 'Saved to team sheet')],
+    error: ['bad', L('مشكلة في المزامنة', 'Sync problem')]
+  }[sync.state];
+  dot.className = 'k-dot ' + map[0];
+  txt.textContent = map[1] + (sync.pending && sync.state !== 'ok' ? ' · ' + sync.pending : '');
+  $('sync').title = sync.err || txt.textContent;
+  var st = $('sSheetState');
+  if (st) st.innerHTML = cfg.sheetId ? (sync.state === 'ok' ? '<span class="k-badge k-badge-ok">' + L('متوصل', 'Connected') + '</span>' : '<span class="k-badge k-badge-warn">' + esc(map[1]) + '</span>') : '<span class="k-badge k-badge-mute">' + L('مش متوصل', 'Not connected') + '</span>';
+}
+setInterval(function () { if (cfg.sheetId && tokenValid()) flush(); }, 30000);
+
+/* ------------------------------ backups ------------------------------ */
+var SKIP_BACKUP = /^(kfo\.session|kfo\.log\.inbox|kfo\.portal\.tok)$/;
+function collect() {
+  var data = {}, bytes = 0;
+  for (var i = 0; i < localStorage.length; i++) {
+    var k = localStorage.key(i); if (SKIP_BACKUP.test(k) || !isSuiteKey(k)) continue;
+    var v = localStorage.getItem(k); data[k] = v; bytes += k.length + (v ? v.length : 0);
+  }
+  return { data: data, bytes: bytes, keys: Object.keys(data).length };
+}
+async function snapshot(reason) {
+  var c = collect();
+  var s = { id: 'b' + Date.now().toString(36), t: Date.now(), u: (me() && me().email) || '', reason: reason, keys: c.keys, bytes: c.bytes, data: c.data };
+  await KFO.db.put(db, 'snaps', s);
+  /* keep the last 30 */
+  var all = await KFO.db.all(db, 'snaps', 't');
+  for (var i = 0; i < all.length - 30; i++) await KFO.db.del(db, 'snaps', all[i].id);
+  await meta.set('lastBackup', s.t);
+  await note(L('نسخة احتياطية', 'Backup taken'), c.keys + ' keys · ' + fmtBytes(c.bytes) + (reason ? ' · ' + reason : ''));
+  return s;
+}
+async function dailyBackup() {
+  var last = await meta.get('lastBackup');
+  if (!last || KFO.cairo(last).slice(0, 10) !== KFO.cairo().slice(0, 10)) await snapshot(L('تلقائي', 'automatic'));
+}
+async function restore(snap, from) {
+  var keys = Object.keys(snap.data || {}).filter(isSuiteKey);
+  if (!keys.length) { KFO.toast(L('النسخة فاضية', 'This backup is empty'), 'bad'); return; }
+  var msg = L('هتتكتب ' + keys.length + ' قيمة من النسخة (' + KFO.cairo(snap.t) + ') فوق الداتا الحالية للأدوات.\n\nهعمل نسخة احتياطية من الحالي الأول. أكمّل؟',
+              'This writes ' + keys.length + ' values from the backup (' + KFO.cairo(snap.t) + ') over the tools’ current data.\n\nThe current data is backed up first. Continue?');
+  if (!confirm(msg)) return;
+  await snapshot(L('قبل الاسترجاع', 'before restore'));
+  var failed = 0;
+  keys.forEach(function (k) { if (SKIP_BACKUP.test(k) || !isSuiteKey(k)) return; try { localStorage.setItem(k, snap.data[k]); } catch (e) { failed++; } });
+  await note(L('استرجاع نسخة', 'Backup restored'), KFO.cairo(snap.t) + ' · ' + keys.length + ' keys' + (from ? ' · ' + from : '') + (failed ? ' · ' + failed + ' failed' : ''));
+  KFO.toast(failed ? L('اترجع مع ' + failed + ' أخطاء', 'Restored with ' + failed + ' errors') : L('اترجعت النسخة', 'Backup restored'), failed ? 'warn' : 'ok');
+  if ($('frame').src) $('frame').contentWindow.location.reload();
+  renderBackups();
+}
+async function uploadLatest() {
+  if (!cfg.sheetId) { KFO.toast(L('وصّل شيت الفريق من الإعدادات الأول', 'Connect the team sheet in Settings first'), 'warn'); return; }
+  if (!tokenValid()) { try { await requestToken(false); } catch (e) { KFO.toast(e.message, 'bad'); return; } }
+  var s = await snapshot(L('للرفع للفريق', 'for the team sheet'));   // what is saved is what is there now
+  var json = JSON.stringify(s.data), CH = 45000, parts = Math.ceil(json.length / CH) || 1;
+  if (json.length > 9000000) { KFO.toast(L('النسخة أكبر من حد الشيت (9MB)', 'The backup is larger than the sheet limit (9MB)'), 'bad'); return; }
+  var rows = [];
+  for (var i = 0; i < parts; i++) rows.push([s.id, i + 1, parts, KFO.cairo(s.t), s.u, s.keys, s.bytes, json.slice(i * CH, (i + 1) * CH)]);
+  try {
+    await sh.ensure(cfg.sheetId);
+    for (var j = 0; j < rows.length; j += 40) await sh.append(cfg.sheetId, 'Backups!A:H', rows.slice(j, j + 40));
+    await note(L('نسخة اترفعت لشيت الفريق', 'Backup uploaded to team sheet'), s.id + ' · ' + parts + ' ' + L('جزء', 'part(s)'));
+    KFO.toast(L('اترفعت النسخة', 'Backup uploaded'));
+  } catch (e) { KFO.toast(e.message, 'bad'); }
+}
+var fmtBytes = function (b) { return b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : (b / 1048576).toFixed(2) + ' MB'; };
+
+/* ------------------------------ helpers ------------------------------ */
+var toolName = function (id) { var t = tool(id); return t ? t.n : id === 'portal' ? 'Portal' : id === 'morning-settlement' ? 'Morning Settlement' : id; };
+function ago(ts) {
+  if (!ts) return '—';
+  var s = Math.round((Date.now() - ts) / 1000);
+  if (s < 60) return L('دلوقتي', 'just now');
+  var ar = function (n, one, two, few, many) { return 'من ' + (n === 1 ? one : n === 2 ? two : n <= 10 ? n + ' ' + few : n + ' ' + many); };
+  var m = Math.round(s / 60); if (m < 60) return L(ar(m, 'دقيقة', 'دقيقتين', 'دقايق', 'دقيقة'), m + ' min ago');
+  var h = Math.round(m / 60); if (h < 24) return L(ar(h, 'ساعة', 'ساعتين', 'ساعات', 'ساعة'), h + ' h ago');
+  var d = Math.round(h / 24); return d === 1 ? L('امبارح', 'yesterday') : L(ar(d, 'يوم', 'يومين', 'أيام', 'يوم'), d + ' days ago');
+}
+/* Arabic counts read naturally: شخص واحد · شخصين · 3 أشخاص · 11 شخص */
+var arN = function (n, one, two, few, many) { return n === 1 ? one : n === 2 ? two : (n >= 3 && n <= 10) ? n + ' ' + few : n + ' ' + many; };
+function heroLine(p, t) {
+  if (!p && !t) return L('لسه مفيش عمليات النهاردة', 'Nothing yet today');
+  return L(arN(p, 'شخص واحد', 'شخصين', 'أشخاص', 'شخص') + ' · ' + arN(t, 'أداة واحدة', 'أداتين', 'أدوات', 'أداة'),
+           p + (p === 1 ? ' person' : ' people') + ' · ' + t + (t === 1 ? ' tool' : ' tools'));
+}
+var lastUse = function (id) { for (var i = 0; i < LOG.length; i++) if (LOG[i].tool === id) return LOG[i]; return null; };
+function usage(days) {
+  var since = Date.now() - days * 86400000, c = {};
+  LOG.forEach(function (e) { if (e.t >= since && tool(e.tool)) c[e.tool] = (c[e.tool] || 0) + 1; });
+  return c;
+}
+/* A short line of real figures per tool, as HTML: figures sit in <bdi> so
+   they keep their order inside an Arabic sentence. */
+var B = function (x) { return '<bdi dir="ltr">' + esc(x) + '</bdi>'; };
+function statFor(id) {
+  try {
+    if (id === 'axispay') {
+      var d = lsGet('axispay.days.v1', {}) || {}, mon = KFO.cairo().slice(0, 7), tot = 0, n = 0;
+      Object.keys(d).forEach(function (k) { if (k.slice(0, 7) === mon && d[k].cents) { tot += d[k].cents; n++; } });
+      return n ? B(KFO.money(tot / 100) + ' EGP') + ' · <span class="nw">' + L(n === 1 ? 'يوم واحد' : n === 2 ? 'يومين' : B(n) + (n <= 10 ? ' أيام' : ' يوم'), B(n) + (n === 1 ? ' day' : ' days')) + '</span>' : '';
+    }
+    if (id === 'recondesk') {
+      var o = lsGet('rd.overrides', {}) || {}, c = 0, last = '';
+      Object.keys(o).forEach(function (a) { Object.keys(o[a] || {}).forEach(function (dd) { c++; if (dd > last) last = dd; }); });
+      return c ? L(B(c) + ' يوم متسجل · آخر يوم ' + B(KFO.dmy(last)), B(c) + ' days recorded · last ' + B(KFO.dmy(last)))
+               : L('داتا بنك مصر من ' + B('05-Nov-2025'), 'BM data from ' + B('05-Nov-2025'));
+    }
+    if (id === 'ipn-splitter') { var l = lsGet('kashier_ipn_splitter_ledger_v1', null); var len = l && (Array.isArray(l) ? l.length : Object.keys(l).length); return len ? L(B(len) + ' سجل', B(len) + ' entries') : ''; }
+    if (id === 'wallet-reconciliation') { var w = lsGet('wallet-recon-log-v1', null); var wl = w && (Array.isArray(w) ? w.length : Object.keys(w).length); return wl ? L(B(wl) + ' حالة', B(wl) + ' cases') : ''; }
+    if (id === 'event-settlement') { var b = lsGet('es.batch', null); return b && Array.isArray(b.lines) ? L(B(b.lines.length) + ' سطر في الباتش', B(b.lines.length) + ' lines in batch') : ''; }
+  } catch (e) {}
+  return '';
+}
+
+/* ------------------------------ render: nav ------------------------------ */
+var route = { view: 'overview', tool: null };
+function renderNav() {
+  var item = function (href, icon, label, subl, on) {
+    return '<a class="p-item' + (on ? ' on' : '') + '" href="' + href + '">' + ico(icon) + '<span style="min-width:0"><span>' + esc(label) + '</span>' + (subl ? '<span class="p-sub">' + esc(subl) + '</span>' : '') + '</span></a>';
+  };
+  var group = function (g) { return TOOLS.filter(function (t) { return t.g === g; }).map(function (t) { return item('#' + t.id, t.icon, t.n, t.ar && AR() ? t.ar : '', route.tool === t.id); }).join(''); };
+  $('nav').innerHTML = item('#overview', 'grid', KFO.t('v_overview'), '', route.view === 'overview') +
+    '<div class="p-grp">' + KFO.t('g_recon') + '</div>' + group('recon') +
+    '<div class="p-grp">' + KFO.t('g_pay') + '</div>' + group('pay') +
+    '<div class="p-grp">' + KFO.t('g_rec') + '</div>' +
+    item('#activity', 'list', KFO.t('v_activity'), '', route.view === 'activity') +
+    item('#backups', 'safe', KFO.t('v_backups'), '', route.view === 'backups') +
+    item('#settings', 'gear', KFO.t('v_settings'), '', route.view === 'settings');
+}
+
+/* ------------------------------ render: overview ------------------------------ */
+function renderOverview() {
+  var s = me() || {}, h = +KFO.cairo().slice(11, 13);
+  var first = (s.name || s.email || '').split(/[ @]/)[0];
+  $('hello').textContent = (h < 12 ? L('صباح الخير', 'Good morning') : L('مساء الخير', 'Good evening')) + (first ? '، ' + first : '');
+  if (!AR()) $('hello').textContent = $('hello').textContent.replace('، ', ', ');
+  var dt = new Date(), wd = new Intl.DateTimeFormat(AR() ? 'ar-EG' : 'en-GB', { weekday: 'long', timeZone: 'Africa/Cairo' }).format(dt);
+  $('today').innerHTML = esc(wd) + ' · ' + B(KFO.dmy(KFO.cairo().slice(0, 10))) + ' · ' + esc(L('القاهرة ', 'Cairo ')) + B(KFO.cairo().slice(11, 16));
+
+  var dayStart = KFO.cairo().slice(0, 10), todays = LOG.filter(function (e) { return KFO.cairo(e.t).slice(0, 10) === dayStart; });
+  var people = {}; todays.forEach(function (e) { if (e.u) people[e.u] = 1; });
+  var last = LOG[0];
+  Promise.all([meta.get('lastBackup'), meta.get('lastSync')]).then(function (v) {
+    var lb = v[0], ls = v[1];
+    $('kpis').innerHTML =
+      kpi('hero', 'list', L('عمليات النهاردة', 'Actions today'), String(todays.length), heroLine(Object.keys(people).length, Object.keys(todays.reduce(function (a, e) { a[e.tool] = 1; return a; }, {})).length)) +
+      kpi('', 'clock', L('آخر نشاط', 'Last activity'), last ? KFO.cairo(last.t).slice(11, 16) : '—', last ? toolName(last.tool) + ' · ' + ago(last.t) : L('لسه مفيش', 'Nothing yet')) +
+      kpi('', 'safe', L('آخر نسخة احتياطية', 'Last backup'), lb ? KFO.cairo(lb).slice(11, 16) : '—', lb ? ago(lb) : L('لسه ما اتعملتش', 'Not taken yet')) +
+      kpi('', 'sync', L('شيت الفريق', 'Team sheet'), cfg.sheetId ? (sync.state === 'ok' ? L('متوصل', 'Live') : L('متوقف', 'Paused')) : L('مش متوصل', 'Off'), cfg.sheetId ? (ls ? L('آخر حفظ ', 'saved ') + ago(ls) : '') + (sync.pending ? ' · ' + sync.pending + L(' مستني', ' waiting') : '') : L('من الإعدادات', 'In Settings'));
+  });
+
+  /* most used: pins first, then the 30-day leaders */
+  var use = usage(30), ids = prefs.pins.filter(tool);
+  Object.keys(use).sort(function (a, b) { return use[b] - use[a]; }).forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); });
+  ['recondesk', 'axispay', 'ipn-splitter', 'event-settlement'].forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); });
+  $('quick').innerHTML = ids.slice(0, 4).map(function (id) {
+    var t = tool(id), lu = lastUse(id), st = statFor(id), pinned = prefs.pins.indexOf(id) >= 0;
+    return '<div class="p-q" role="link" tabindex="0" data-open="' + id + '">' +
+      '<button class="p-pin' + (pinned ? ' on' : '') + '" type="button" data-pin="' + id + '" title="' + L('تثبيت', 'Pin') + '" aria-pressed="' + pinned + '"><svg fill="' + (pinned ? 'currentColor' : 'none') + '" stroke="currentColor"><use href="#i-star"/></svg></button>' +
+      '<span class="ic">' + ico(t.icon) + '</span><div><b>' + esc(t.n) + '</b><small>' + esc(sub(t)) + '</small></div>' +
+      '<div class="st">' + (st || esc(lu ? ago(lu.t) : L('افتح الأداة', 'Open'))) + '</div></div>';
+  }).join('');
+
+  var card = function (t) {
+    var lu = lastUse(t.id), st = statFor(t.id);
+    return '<button class="p-t" type="button" data-open="' + t.id + '"><span class="ic">' + ico(t.icon) + '</span><span class="tx"><b>' + esc(t.n) + '</b><small>' + (st || esc(sub(t))) + '</small></span>' +
+      '<span class="when">' + (lu ? ago(lu.t) : '') + '</span><svg class="go" width="16" height="16" fill="none" stroke="currentColor"><use href="#i-chev"/></svg></button>';
+  };
+  $('tRecon').innerHTML = TOOLS.filter(function (t) { return t.g === 'recon'; }).map(card).join('');
+  $('tPay').innerHTML = TOOLS.filter(function (t) { return t.g === 'pay'; }).map(card).join('');
+
+  /* AxisPay today — the one thing that goes out every working day */
+  var ad = (lsGet('axispay.days.v1', {}) || {})[KFO.cairo().slice(0, 10)], dls = ad && ad.downloads && ad.downloads.length ? ad.downloads[ad.downloads.length - 1] : null;
+  $('axToday').innerHTML = '<div class="p-today"><div class="k-row"><span class="k-eyebrow">AxisPay · ' + L('النهاردة', 'today') + '</span><span class="k-spacer"></span>' +
+    (dls ? '<span class="k-badge k-badge-ok">' + L('الشيت اتنزل ', 'Sheet downloaded ') + esc(dls.at) + '</span>' : ad && ad.cents ? '<span class="k-badge k-badge-warn">' + L('جاهز يتبعت', 'Ready to send') + '</span>' : '<span class="k-badge k-badge-mute">' + L('لسه مفيش مبلغ', 'No amount yet') + '</span>') +
+    '</div><div class="amt">' + (ad && ad.cents ? KFO.money(ad.cents / 100) + ' <span class="k-sm k-faint">EGP</span>' : '—') + '</div>' +
+    '<button class="k-btn k-btn-sm" type="button" data-open="axispay" style="margin-top:8px">' + L('افتح AxisPay', 'Open AxisPay') + '</button></div>';
+
+  $('feed').innerHTML = LOG.length ? LOG.slice(0, 10).map(feedRow).join('') : '<div class="k-empty">' + L('أول ما حد يشتغل على أي أداة هيظهر هنا.', 'Work done in any tool shows up here.') + '</div>';
+}
+function kpi(cls, icon, k, v, m) {
+  var txt = /[^\d:.,\s—-]/.test(v) ? ' txt' : '';
+  return '<div class="p-kpi ' + cls + '"><div class="lbl"><i>' + ico(icon) + '</i>' + esc(k) + '</div><div class="v' + txt + '">' + esc(v) + '</div><div class="m">' + esc(m) + '</div></div>';
+}
+function feedRow(e) {
+  var cls = /حذف|removed|restore|استرجاع/i.test(e.action) ? 'warn' : /download|اتنزل|نسخة|Backup/i.test(e.action) ? 'ok' : 'info';
+  return '<div class="p-f"><span class="k-dot dot ' + cls + '"></span><b>' + esc(toolName(e.tool)) + ' · ' + esc(e.action) + '</b>' +
+    (e.detail ? '<span class="d">' + esc(e.detail) + '</span>' : '') +
+    '<span class="w">' + esc(KFO.cairo(e.t)) + (e.u ? ' · ' + esc(e.u.split('@')[0]) : '') + '</span></div>';
+}
+
+/* ------------------------------ render: activity ------------------------------ */
+var aLimit = 200;
+function filtered() {
+  var tl = $('aTool').value, us = $('aUser').value, f = $('aFrom').value, to = $('aTo').value, q = $('aQ').value.trim().toLowerCase();
+  return LOG.filter(function (e) {
+    var d = KFO.cairo(e.t).slice(0, 10);
+    return (!tl || e.tool === tl) && (!us || e.u === us) && (!f || d >= f) && (!to || d <= to) &&
+      (!q || (e.action + ' ' + e.detail + ' ' + e.u + ' ' + toolName(e.tool)).toLowerCase().indexOf(q) >= 0);
+  });
+}
+function renderActivity() {
+  var keepT = $('aTool').value, keepU = $('aUser').value;
+  var tools = {}, users = {}; LOG.forEach(function (e) { tools[e.tool] = 1; if (e.u) users[e.u] = 1; });
+  $('aTool').innerHTML = '<option value="">' + L('كل الأدوات', 'All tools') + '</option>' + Object.keys(tools).sort().map(function (t) { return '<option value="' + esc(t) + '">' + esc(toolName(t)) + '</option>'; }).join('');
+  $('aUser').innerHTML = '<option value="">' + L('الكل', 'Everyone') + '</option>' + Object.keys(users).sort().map(function (u) { return '<option value="' + esc(u) + '">' + esc(u) + '</option>'; }).join('');
+  $('aTool').value = keepT; $('aUser').value = keepU;
+  var rows = filtered();
+  $('aCount').textContent = rows.length.toLocaleString('en-US') + L(' عملية', ' actions');
+  $('aTable').innerHTML = rows.length ? '<table class="k-table"><thead><tr><th>' + L('الوقت', 'Time') + '</th><th>' + L('المستخدم', 'User') + '</th><th>' + L('الأداة', 'Tool') + '</th><th>' + L('الإجراء', 'Action') + '</th><th>' + L('التفاصيل', 'Detail') + '</th></tr></thead><tbody>' +
+    rows.slice(0, aLimit).map(function (e) {
+      return '<tr><td class="k-num k-sm">' + esc(KFO.cairo(e.t)) + '</td><td class="k-sm" dir="ltr" style="text-align:start">' + esc(e.u || '—') + '</td><td>' + esc(toolName(e.tool)) + '</td><td><b style="font-weight:600">' + esc(e.action) + '</b></td><td class="k-sm k-dim" style="white-space:normal;min-width:220px">' + esc(e.detail) + '</td></tr>';
+    }).join('') + '</tbody></table>' : '<div class="k-empty">' + L('مفيش عمليات بالفلاتر دي.', 'No actions match these filters.') + '</div>';
+  $('aMoreWrap').hidden = rows.length <= aLimit;
+}
+function exportActivity(kind) {
+  var rows = filtered();
+  if (!rows.length) { KFO.toast(L('مفيش حاجة تتصدّر', 'Nothing to export'), 'warn'); return; }
+  var head = ['Time (Cairo)', 'User', 'Tool', 'Action', 'Detail'];
+  var body = rows.map(function (e) { return [KFO.cairo(e.t), e.u, toolName(e.tool), e.action, e.detail]; });
+  var name = 'Activity ' + KFO.cairo().slice(0, 10);
+  if (kind === 'csv') SHEET.csv([head].concat(body), name + '.csv');
+  else SHEET.write([{ name: 'Activity', head: head, rows: body, widths: [17, 30, 18, 26, 60] }], name + '.xlsx');
+  note(L('تصدير السجل', 'Activity exported'), rows.length + ' ' + kind.toUpperCase());
+}
+
+/* ------------------------------ render: backups ------------------------------ */
+async function renderBackups() {
+  await store();
+  var all = (await KFO.db.all(db, 'snaps', 't')).reverse(), c = collect();
+  $('bCloud').hidden = !cfg.sheetId;
+  $('bStats').innerHTML = stat(L('داتا الأدوات دلوقتي', 'Tool data now'), fmtBytes(c.bytes), c.keys + ' keys') +
+    stat(L('النسخ المحفوظة', 'Backups kept'), String(all.length), L('آخر 30 نسخة', 'last 30 kept')) +
+    stat(L('آخر نسخة', 'Latest backup'), all[0] ? KFO.cairo(all[0].t).slice(11, 16) : '—', all[0] ? ago(all[0].t) : '');
+  $('bTable').innerHTML = all.length ? '<table class="k-table"><thead><tr><th>' + L('الوقت', 'Time') + '</th><th>' + L('السبب', 'Reason') + '</th><th>' + L('بواسطة', 'By') + '</th><th class="k-n">Keys</th><th class="k-n">' + L('الحجم', 'Size') + '</th><th></th></tr></thead><tbody>' +
+    all.map(function (s) {
+      return '<tr><td class="k-num k-sm">' + esc(KFO.cairo(s.t)) + '</td><td class="k-sm">' + esc(s.reason || '') + '</td><td class="k-sm k-dim" dir="ltr" style="text-align:start">' + esc(s.u || '') + '</td><td class="k-n">' + s.keys + '</td><td class="k-n">' + fmtBytes(s.bytes) +
+        '</td><td style="text-align:end"><button class="k-btn k-btn-sm" data-bdl="' + s.id + '">' + L('تنزيل', 'Download') + '</button> <button class="k-btn k-btn-sm k-btn-danger" data-brs="' + s.id + '">' + L('استرجاع', 'Restore') + '</button></td></tr>';
+    }).join('') + '</tbody></table>' : '<div class="k-empty">' + L('لسه مفيش نسخ.', 'No backups yet.') + '</div>';
+}
+function stat(k, v, m) { return '<div class="k-stat"><div class="k-k">' + esc(k) + '</div><div class="k-v">' + esc(v) + '</div><div class="k-m">' + esc(m) + '</div></div>'; }
+
+/* ------------------------------ render: settings ------------------------------ */
+function renderSettings() {
+  $('sSheet').value = cfg.sheetId ? 'https://docs.google.com/spreadsheets/d/' + cfg.sheetId : '';
+  $('sClient').value = cfg.clientId; $('sDomain').value = cfg.domain;
+  var s = me(); $('sWho').textContent = s ? s.email + ' · ' + L('الجلسة لحد ', 'session until ') + KFO.cairo(s.exp).slice(11, 16) : '';
+  paintSync();
+}
+
+/* ------------------------------ routing ------------------------------ */
+function go() {
+  var h = decodeURIComponent(location.hash.replace(/^#/, '')) || 'overview';
+  if (RETIRED[h]) { route = { view: 'overview', tool: null, retired: h }; }
+  else if (tool(h)) route = { view: 'tool', tool: h };
+  else route = { view: VIEWS[h] ? h : 'overview', tool: null };
+  ['vOverview', 'vTool', 'vActivity', 'vBackups', 'vSettings'].forEach(function (v) { $(v).classList.remove('on'); });
+  var t = tool(route.tool);
+  $('openTab').hidden = !t;
+  if (t) {
+    $('vTool').classList.add('on'); $('title').textContent = t.n; $('crumb').textContent = sub(t);
+    $('openTab').href = '../' + t.id + '/';
+    var want = new URL('../' + t.id + '/', location.href).href;
+    if ($('frame').src !== want) { $('load').classList.remove('gone'); $('frame').src = want; note(L('فتح الأداة', 'Tool opened'), '', t.id); }
+  } else {
+    var key = route.view, vid = 'v' + key.charAt(0).toUpperCase() + key.slice(1);
+    $(vid).classList.add('on');
+    $('title').textContent = KFO.t(VIEWS[key].t); $('crumb').textContent = 'Kashier · Financial Ops';
+    if (key === 'overview') renderOverview(); else if (key === 'activity') renderActivity(); else if (key === 'backups') renderBackups(); else renderSettings();
+  }
+  $('retired').innerHTML = route.retired ? '<div class="k-note warn" style="max-width:520px">' + L('Morning Settlement اتشالت من البوابة. الجزء اللي لسه شغال منها — تحويل AxisPay — بقى أداة لوحده. ', 'Morning Settlement has been retired. The part still in use — the AxisPay transfer — is its own tool now. ') + '<a href="#axispay">AxisPay</a></div>' : '';
+  renderNav();
+  $('app').classList.remove('nav-open');
+}
+function refreshOnLog() {
+  if (route.view === 'overview') renderOverview();
+  else if (route.view === 'activity') renderActivity();
+}
+$('frame').addEventListener('load', function () { $('load').classList.add('gone'); });
+
+/* ------------------------------ gate ------------------------------ */
+function showGate(msg) {
+  $('app').hidden = true; $('gate').hidden = false;
+  $('gDomain').textContent = '@' + cfg.domain;
+  $('gNoClient').hidden = !!cfg.clientId;
+  $('gSignIn').hidden = !cfg.clientId;
+  var e = $('gErr'); e.textContent = msg || ''; e.classList.toggle('on', !!msg);
+  KFO.translate($('gate'));
+}
+async function showApp() {
+  $('gate').hidden = true; $('app').hidden = false;
+  var s = me();
+  $('uName').textContent = s.name || s.email.split('@')[0];
+  $('uMail').textContent = s.email;
+  $('uAv').innerHTML = s.picture ? '<img alt="" src="' + esc(s.picture) + '" referrerpolicy="no-referrer">' : esc((s.name || s.email).charAt(0).toUpperCase());
+  await store();
+  LOG = (await KFO.db.all(db, 'log', 't')).reverse();
+  await drain();
+  await dailyBackup();
+  var next = /[?&]next=([^&]+)/.exec(location.search);
+  if (next) {
+    var id = decodeURIComponent(next[1]).split('/').filter(Boolean)[0];
+    history.replaceState(null, '', location.pathname + '#' + (tool(id) || RETIRED[id] ? id : 'overview'));
+  }
+  go(); flush();
+}
+async function signIn() {
+  var btn = $('gSignIn'); btn.disabled = true;
+  try {
+    await requestToken(true);
+    var u = await userInfo();
+    var email = String(u.email || '').toLowerCase();
+    if (!u.email_verified && u.email_verified !== undefined) throw new Error(L('الإيميل ده مش متأكد منه عند Google.', 'Google has not verified this email.'));
+    if (!new RegExp('@' + cfg.domain.replace(/\./g, '\\.') + '$').test(email)) {
+      dropToken();
+      throw new Error(L('الحساب ' + email + ' مش من كاشير. ادخل بإيميل @' + cfg.domain + '.', email + ' is not a Kashier account. Sign in with an @' + cfg.domain + ' email.'));
+    }
+    startSession(u);
+    await store();
+    await note(L('تسجيل دخول', 'Signed in'), email);
+    await showApp();
+  } catch (e) { showGate(e.message); }
+  finally { btn.disabled = false; }
+}
+async function signOut() {
+  var s = me();
+  if (db && s) { await note(L('تسجيل خروج', 'Signed out'), s.email); await flush(); }
+  dropToken(); endSession(); $('frame').src = 'about:blank';
+  showGate();
+}
+
+/* ------------------------------ wiring ------------------------------ */
+$('gSignIn').addEventListener('click', signIn);
+$('gClientSave').addEventListener('click', function () {
+  var v = $('gClient').value.trim();
+  if (!/\.apps\.googleusercontent\.com$/.test(v)) { showGate(L('ده مش شكل Google client ID.', 'That does not look like a Google client ID.')); return; }
+  cfg.clientId = v; saveCfg(); auth.tc = null; showGate();
+});
+$('signOut').addEventListener('click', signOut);
+$('sOut').addEventListener('click', signOut);
+$('burger').addEventListener('click', function () { $('app').classList.toggle('nav-open'); });
+$('scrim').addEventListener('click', function () { $('app').classList.remove('nav-open'); });
+$('sync').addEventListener('click', async function () {
+  if (!cfg.sheetId) { location.hash = 'settings'; return; }
+  if (!tokenValid()) { try { await requestToken(false); } catch (e) { KFO.toast(e.message, 'bad'); return; } }
+  try { await sh.ensure(cfg.sheetId); } catch (e) { sync.state = 'error'; sync.err = e.message; paintSync(); KFO.toast(e.message, 'bad'); return; }
+  flush();
+});
+document.body.addEventListener('click', function (e) {
+  var pin = e.target.closest('[data-pin]');
+  if (pin) {
+    e.stopPropagation();
+    var id = pin.getAttribute('data-pin'), i = prefs.pins.indexOf(id);
+    if (i >= 0) prefs.pins.splice(i, 1); else prefs.pins.unshift(id);
+    prefs.pins = prefs.pins.slice(0, 4); savePrefs(); renderOverview(); return;
+  }
+  var o = e.target.closest('[data-open]'); if (o) { location.hash = o.getAttribute('data-open'); return; }
+  var bd = e.target.closest('[data-bdl]');
+  if (bd) {
+    KFO.db.get(db, 'snaps', bd.getAttribute('data-bdl')).then(function (s) {
+      var blob = new Blob([JSON.stringify({ kind: 'kashier-financial-ops-backup', v: 1, id: s.id, t: s.t, at: KFO.cairo(s.t), u: s.u, keys: s.keys, data: s.data }, null, 1)], { type: 'application/json' });
+      SHEET.save(blob, 'Financial Ops backup ' + KFO.cairo(s.t).replace(':', '') + '.json');
+      note(L('تنزيل نسخة', 'Backup downloaded'), KFO.cairo(s.t));
+    }); return;
+  }
+  var br = e.target.closest('[data-brs]');
+  if (br) { KFO.db.get(db, 'snaps', br.getAttribute('data-brs')).then(function (s) { restore(s); }); }
+});
+document.body.addEventListener('keydown', function (e) {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.p-q[data-open]')) { e.preventDefault(); location.hash = e.target.getAttribute('data-open'); }
+});
+['aTool', 'aUser', 'aFrom', 'aTo'].forEach(function (id) { $(id).addEventListener('change', function () { aLimit = 200; renderActivity(); }); });
+$('aQ').addEventListener('input', function () { aLimit = 200; renderActivity(); });
+$('aMore').addEventListener('click', function () { aLimit += 500; renderActivity(); });
+$('aCsv').addEventListener('click', function () { exportActivity('csv'); });
+$('aXlsx').addEventListener('click', function () { exportActivity('xlsx'); });
+$('bNow').addEventListener('click', async function () { await snapshot(L('يدوي', 'manual')); KFO.toast(L('اتعملت نسخة احتياطية', 'Backup taken')); renderBackups(); });
+$('bCloud').addEventListener('click', uploadLatest);
+$('bFile').addEventListener('change', function () {
+  var f = this.files[0]; this.value = ''; if (!f) return;
+  f.text().then(function (txt) {
+    var j; try { j = JSON.parse(txt); } catch (e) { KFO.toast(L('الملف مش JSON', 'Not a JSON file'), 'bad'); return; }
+    if (!j || j.kind !== 'kashier-financial-ops-backup' || !j.data) { KFO.toast(L('ده مش ملف نسخة احتياطية من البوابة', 'Not a portal backup file'), 'bad'); return; }
+    restore({ t: j.t, data: j.data }, f.name);
+  });
+});
+$('sSheetSave').addEventListener('click', async function () {
+  var id = idFrom($('sSheet').value);
+  if (!id) { cfg.sheetId = ''; saveCfg(); renderSettings(); flush(); return; }
+  if (!tokenValid()) { try { await requestToken(false); } catch (e) { KFO.toast(e.message, 'bad'); return; } }
+  try {
+    var title = await sh.ensure(id);
+    cfg.sheetId = id; saveCfg();
+    await note(L('توصيل شيت الفريق', 'Team sheet connected'), title || id);
+    KFO.toast(L('اتوصل: ', 'Connected: ') + (title || id)); renderSettings(); flush();
+  } catch (e) { KFO.toast(e.message, 'bad'); }
+});
+$('sSheetNew').addEventListener('click', async function () {
+  if (!tokenValid()) { try { await requestToken(false); } catch (e) { KFO.toast(e.message, 'bad'); return; } }
+  try {
+    var id = await sh.create('Financial Ops — Activity & Backups');
+    cfg.sheetId = id; saveCfg();
+    await note(L('شيت فريق جديد', 'New team sheet'), id);
+    KFO.toast(L('اتعمل الشيت. شيره مع الفريق من Google Sheets.', 'Sheet created. Share it with the team from Google Sheets.'));
+    renderSettings(); flush();
+  } catch (e) { KFO.toast(e.message, 'bad'); }
+});
+$('sLink').addEventListener('click', function () {
+  if (!cfg.clientId) { KFO.toast(L('مفيش client ID', 'No client ID'), 'warn'); return; }
+  var link = location.origin + location.pathname + '#c=' + encodeURIComponent(cfg.clientId) + (cfg.sheetId ? '&s=' + encodeURIComponent(cfg.sheetId) : '');
+  navigator.clipboard.writeText(link).then(function () { KFO.toast(L('اتنسخ لينك الفريق', 'Team link copied')); }, function () { prompt('Team link', link); });
+});
+$('sGoogleSave').addEventListener('click', function () {
+  var c = $('sClient').value.trim(), d = $('sDomain').value.trim().replace(/^@/, '').toLowerCase();
+  if (c && !/\.apps\.googleusercontent\.com$/.test(c)) { KFO.toast(L('ده مش شكل Google client ID', 'That is not a Google client ID'), 'bad'); return; }
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)) { KFO.toast(L('الدومين مش صح', 'Domain looks wrong'), 'bad'); return; }
+  var changedDomain = d !== cfg.domain;
+  cfg.clientId = c; cfg.domain = d; saveCfg(); auth.tc = null;
+  note(L('تغيير إعدادات الدخول', 'Sign-in settings changed'), d);
+  if (changedDomain) { endSession(); showGate(); } else { KFO.toast(L('اتحفظ', 'Saved')); renderSettings(); }
+});
+
+addEventListener('hashchange', function () { if (me() && db) go(); });
+KFO.mountToggles('#toggles');
+KFO.onChange(function () { if (me() && db && !$('app').hidden) { renderNav(); go(); } paintSync(); });
+
+/* start */
+if (me()) showApp(); else showGate();
+paintSync();
+window.Portal = { record: record, drain: drain, snapshot: snapshot, flush: flush, collect: collect, cfg: function () { return cfg; }, log: function () { return LOG; }, sync: sync, auth: auth };
+})();
 </script>
 </body>
 </html>
