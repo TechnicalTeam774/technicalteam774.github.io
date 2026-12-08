@@ -129,7 +129,7 @@
      it reads it; the data itself is protected by Google Sheets sharing. */
   function session() {
     var s = lsGet(SESSION, null);
-    if (!s || !s.email || !s.exp || Date.now() > s.exp) return null;
+    if (!s || s.v !== 2 || !s.email || !s.exp || Date.now() > s.exp || !s.role || !Array.isArray(s.tools)) return null;
     var dom = String(s.domain || 'kashier.io').toLowerCase();
     if (!new RegExp('@' + dom.replace(/\./g, '\\.') + '$', 'i').test(s.email)) return null;
     return s;
@@ -138,11 +138,17 @@
     try { return root.top !== root && /\/tools\/(index\.html)?$/.test(root.top.location.pathname); } catch (e) { return false; }
   }
   function portalUrl() { return BASE + 'tools/'; }
+  /* Owner and Admin open every tool; an Editor the tools ticked for them in
+     the portal's Access list; a Viewer none (they see records only). */
+  function mayUse(s) {
+    if (!TOOL || s.role === 'Owner' || s.role === 'Admin') return true;
+    return s.role === 'Editor' && s.tools.indexOf(TOOL) >= 0;
+  }
   function guard() {
-    if (session() || inPortal()) { document.documentElement.style.visibility = ''; return true; }
+    var s = session();
+    if (inPortal() || (s && mayUse(s))) { document.documentElement.style.visibility = ''; return true; }
     document.documentElement.style.visibility = 'hidden';
-    var next = location.pathname + location.hash;
-    location.replace(portalUrl() + '?next=' + encodeURIComponent(next));
+    location.replace(portalUrl() + (s ? '?denied=' + encodeURIComponent(TOOL) : '?next=' + encodeURIComponent(location.pathname + location.hash)));
     return false;
   }
 
