@@ -920,7 +920,8 @@ async function upsertTab(id, tabs, set) {
 
 /* ------------------------------ session ------------------------------ */
 var SESSION_HOURS = 12;
-var me = function () { return KFO.session(); };
+/* only a current session counts (an older kit may still be cached for a few minutes) */
+var me = function () { var s = KFO.session(); return s && s.v === 2 && s.role && Array.isArray(s.tools) ? s : null; };
 function startSession(u, g) {
   var s = { v: 2, email: String(u.email || '').toLowerCase(), name: u.name || u.given_name || '', picture: u.picture || '',
             domain: cfg.domain, role: g.role, tools: g.tools, at: Date.now(), exp: Date.now() + SESSION_HOURS * 3600000 };
