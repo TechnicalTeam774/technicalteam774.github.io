@@ -130,9 +130,7 @@
   function session() {
     var s = lsGet(SESSION, null);
     if (!s || s.v !== 2 || !s.email || !s.exp || Date.now() > s.exp || !s.role || !Array.isArray(s.tools)) return null;
-    var dom = String(s.domain || 'kashier.io').toLowerCase();
-    if (!new RegExp('@' + dom.replace(/\./g, '\\.') + '$', 'i').test(s.email)) return null;
-    return s;
+    return s;                                     // who may sign in is decided by the portal's Access list
   }
   function inPortal() {
     try { return root.top !== root && /\/tools\/(index\.html)?$/.test(root.top.location.pathname); } catch (e) { return false; }
