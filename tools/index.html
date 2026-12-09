@@ -478,7 +478,8 @@ var savePrefs = function () { lsSet(PREF_KEY, prefs); };
 var idFrom = function (v) { var m = /\/d\/([A-Za-z0-9_-]{20,})/.exec(v || ''); return m ? m[1] : String(v || '').trim(); };
 
 /* ------------------------------ Google ------------------------------ */
-var SCOPES = 'https://www.googleapis.com/auth/spreadsheets openid email profile';
+var SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+var SCOPES = SHEETS_SCOPE + ' openid email profile';
 var TOK_KEY = 'kfo.portal.tok';
 var auth = { token: null, exp: 0, scope: '', tc: null, pending: null };
 (function restoreToken() {
@@ -486,6 +487,8 @@ var auth = { token: null, exp: 0, scope: '', tc: null, pending: null };
 })();
 var gReady = function () { return !!(window.google && google.accounts && google.accounts.oauth2); };
 var tokenValid = function () { return !!auth.token && Date.now() < auth.exp - 60000; };
+/* Google's consent screen lets people untick a permission; without Sheets the portal cannot check the Access list */
+var hasSheets = function () { return String(auth.scope || '').split(' ').indexOf(SHEETS_SCOPE) >= 0; };
 function tokenClient() {
   if (auth.tc) return auth.tc;
   var opts = {
@@ -1507,6 +1510,7 @@ async function signIn() {
   var btn = $('gSignIn'); btn.disabled = true;
   try {
     await requestToken(true);
+    if (!hasSheets()) { dropToken(); throw new Error(L('Google ما ادّاش البوابة صلاحية Google Sheets. دوس الدخول تاني، وعلّم على صلاحية Google Sheets في شاشة Google.', 'Google did not give the portal the Google Sheets permission. Sign in again and tick the Google Sheets permission on Google’s screen.')); }
     var u = await userInfo();
     var email = String(u.email || '').toLowerCase();
     if (!u.email_verified && u.email_verified !== undefined) throw new Error(L('الإيميل ده مش متأكد منه عند Google.', 'Google has not verified this email.'));
