@@ -137,8 +137,6 @@ body{overflow:hidden}
 .p-gbtn:hover{background:var(--k-surface-3)}
 .p-gbtn svg{width:19px;height:19px}
 .p-gbtn:disabled{opacity:.5;cursor:wait}
-.p-glink{border:0;background:none;color:var(--k-accent-ink);font:500 13px var(--k-font);cursor:pointer;padding:4px;justify-self:center;text-decoration:underline;text-underline-offset:3px}
-.p-glink:disabled{opacity:.5;cursor:wait}
 .p-err{display:none}
 .p-err.on{display:block}
 
@@ -211,10 +209,10 @@ body{overflow:hidden}
     </div>
     <div>
       <h2 data-t="g_h">كل أدوات العمليات المالية في لوحة واحدة</h2>
-      <p data-t="g_p">مطابقات بنك مصر والمحافظ، التسويات والتحويلات، وسجل لكل اللي اتعمل — بإيميل كاشير.</p>
+      <p data-t="g_p">مطابقات بنك مصر والمحافظ، التسويات والتحويلات، وسجل لكل اللي اتعمل — للناس اللي صاحب البوابة ضافهم.</p>
     </div>
     <div class="p-gate-list">
-      <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><use href="#i-check"/></svg><span data-t="g_1">دخول بحساب Google بتاع كاشير بس</span></div>
+      <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><use href="#i-check"/></svg><span data-t="g_1">دخول بحساب Google للي صاحب البوابة ضافهم بس</span></div>
       <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><use href="#i-check"/></svg><span data-t="g_2">كل عملية بتتسجل باسم اللي عملها</span></div>
       <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><use href="#i-check"/></svg><span data-t="g_3">نسخ احتياطية تلقائية للداتا</span></div>
     </div>
@@ -226,13 +224,7 @@ body{overflow:hidden}
         <h1 style="margin-top:6px" data-t="g_title">ادخل بحساب Google</h1>
         <p class="k-dim" style="margin-top:6px;font-size:13px" data-t="g_only">للناس اللي صاحب البوابة ضافهم بس</p>
       </div>
-      <div id="gNoClient" class="k-card" hidden><div class="k-card-b" style="display:grid;gap:10px">
-        <div class="k-sm k-dim" data-t="g_client_help">محتاجين Google client ID مرة واحدة بس — نفس اللي بتستخدمه Event Settlement و IDH.</div>
-        <input id="gClient" class="k-num" placeholder="xxxxxxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false" dir="ltr">
-        <button class="k-btn k-btn-primary" type="button" id="gClientSave" data-t="save">حفظ</button>
-      </div></div>
-      <button class="p-gbtn" type="button" id="gSignIn"><svg><use href="#i-g"/></svg><span data-t="g_btn">الدخول بحساب كاشير</span></button>
-      <button class="p-glink" type="button" id="gSignInOut" hidden><span data-t="g_btn_out">إيميلك مش كاشير؟ ادخل من هنا</span></button>
+      <button class="p-gbtn" type="button" id="gSignIn"><svg><use href="#i-g"/></svg><span data-t="g_btn">الدخول بحساب Google</span></button>
       <div class="k-note bad p-err" id="gErr" role="alert"></div>
       <div class="k-sm k-faint" data-t="g_note">بيانات الأدوات بتفضل على جهازك وفي شيت الفريق على Google — مش على GitHub.</div>
     </div>
@@ -371,15 +363,6 @@ body{overflow:hidden}
             </div>
           </div>
         </div>
-        <div class="k-card" style="margin-bottom:14px" id="sGoogleCard">
-          <div class="k-card-h"><h3 data-t="s_google">الدخول</h3></div>
-          <div class="k-card-b" style="display:grid;gap:14px">
-            <div class="k-filters">
-              <div class="k-field"><label for="sClient">Google client ID</label><input id="sClient" dir="ltr" class="k-num" autocomplete="off" spellcheck="false"></div>
-            </div>
-            <div class="k-row"><button class="k-btn k-btn-primary" type="button" id="sGoogleSave" data-t="save">حفظ</button></div>
-          </div>
-        </div>
         <div class="k-card"><div class="k-card-b k-row">
           <div><b data-t="s_out">تسجيل الخروج</b><div class="k-sm k-faint" id="sWho"></div></div>
           <span class="k-spacer"></span>
@@ -414,8 +397,7 @@ var ico = function (id) { return '<svg><use href="#i-' + id + '"/></svg>'; };
 KFO.addDict('ar', {
   g_h: 'كل أدوات العمليات المالية في لوحة واحدة', g_p: 'مطابقات بنك مصر والمحافظ، التسويات والتحويلات، وسجل لكل اللي اتعمل — للناس اللي صاحب البوابة ضافهم.',
   g_1: 'دخول بحساب Google للي صاحب البوابة ضافهم بس', g_2: 'كل عملية بتتسجل باسم اللي عملها', g_3: 'نسخ احتياطية تلقائية للداتا',
-  g_eyebrow: 'تسجيل الدخول', g_title: 'ادخل بحساب Google', g_only: 'للناس اللي صاحب البوابة ضافهم بس', g_btn: 'الدخول بحساب كاشير', g_btn_out: 'إيميلك مش كاشير؟ ادخل من هنا',
-  g_client_help: 'محتاجين Google client ID مرة واحدة بس — نفس اللي بتستخدمه Event Settlement و IDH.',
+  g_eyebrow: 'تسجيل الدخول', g_title: 'ادخل بحساب Google', g_only: 'للناس اللي صاحب البوابة ضافهم بس', g_btn: 'الدخول بحساب Google',
   g_note: 'بيانات الأدوات بتفضل على جهازك وفي شيت الفريق على Google — مش على GitHub.',
   save: 'حفظ', newtab: 'تبويب جديد', quick: 'الأكثر استخدامًا', quick_hint: '— النجمة بتثبّت الأداة هنا',
   g_recon: 'المطابقات', g_pay: 'التسويات والتحويلات', g_rec: 'السجلات', recent: 'آخر النشاط', all: 'الكل', loading: 'جارٍ التحميل…',
@@ -430,8 +412,7 @@ KFO.addDict('ar', {
 KFO.addDict('en', {
   g_h: 'Every Financial Ops tool on one dashboard', g_p: 'Banque Misr and wallet reconciliations, settlements and transfers, and a record of everything done — for the people the owner added.',
   g_1: 'Google sign-in, for the people the owner added', g_2: 'Every change is recorded under who made it', g_3: 'Automatic daily backups',
-  g_eyebrow: 'Sign in', g_title: 'Sign in with Google', g_only: 'For the people the portal owner added', g_btn: 'Sign in with your Kashier account', g_btn_out: 'Not a Kashier email? Sign in here',
-  g_client_help: 'A Google client ID is needed once — the same one Event Settlement and IDH use.',
+  g_eyebrow: 'Sign in', g_title: 'Sign in with Google', g_only: 'For the people the portal owner added', g_btn: 'Sign in with Google',
   g_note: 'Tool data stays in this browser and in the team Google Sheet — never on GitHub.',
   save: 'Save', newtab: 'New tab', quick: 'Most used', quick_hint: '— the star pins a tool here',
   g_recon: 'Reconciliation', g_pay: 'Settlements & transfers', g_rec: 'Records', recent: 'Latest activity', all: 'All', loading: 'Loading…',
@@ -473,29 +454,22 @@ var isSuiteKey = function (k) { return !!k && !SECRET_KEY.test(k) && (toolOfKey(
 
 /* ------------------------------ config ------------------------------ */
 var CFG_KEY = 'kfo.portal.cfg', PREF_KEY = 'kfo.portal.prefs';
-/* The team's Google client (the one IDH and Event Settlement use). A client ID
-   is public by design — Google only accepts it from this site's address — so
-   teammates are never asked for it. */
-var DEFAULT_CLIENT = '203701386452-bfumpnfhbv7h6ge2k5cvfr3m31svmq3d.apps.googleusercontent.com';
-/* Outside accounts the owner invites sign in through a second Google app:
-   the Kashier one above only accepts kashier.io accounts. Google also wants
-   each outside person listed as a test user in that app (OUTSIDE_CONSOLE). */
-var OUTSIDE_CLIENT = '70393119624-fcrkknbsubmp2td2o4memo81hp0hiu6r.apps.googleusercontent.com';
-var OUTSIDE_CONSOLE = 'https://console.cloud.google.com/auth/audience?project=finops-portal-outside';
-/* The team sheet: access list, activity, backups and the tools' data. Only
-   people it is shared with can read it — that is what lets them in. */
+/* The portal's own Google sign-in app ("Kashier Financial Ops"). It takes any
+   Google account; the Access tab of the team sheet decides who gets in. Tools
+   with their own Google app (Event Settlement, IDH) keep theirs. A client ID
+   is public by design: Google only accepts it from this site's address. */
+var PORTAL_CLIENT = '70393119624-fcrkknbsubmp2td2o4memo81hp0hiu6r.apps.googleusercontent.com';
 var DEFAULT_SHEET = '1tiE3IZQcA_hUkLUFw1t8I6kvWZN0p4ZNe8hmTJoVqB4';
 function loadCfg() {
-  var c = lsGet(CFG_KEY, {}) || {}, idh = lsGet('idh.cfg', {}) || {}, es = lsGet('es.cfg', {}) || {};
-  return { clientId: c.clientId || idh.clientId || es.clientId || DEFAULT_CLIENT, sheetId: c.sheetId || DEFAULT_SHEET, domain: (c.domain || idh.hd || es.hd || 'kashier.io').replace(/^@/, '').toLowerCase() };
+  var c = lsGet(CFG_KEY, {}) || {};
+  return { clientId: PORTAL_CLIENT, sheetId: c.sheetId || DEFAULT_SHEET };
 }
 var cfg = loadCfg();
 var saveCfg = function () { lsSet(CFG_KEY, cfg); };
-/* team link: /tools/#c=<client>&s=<sheet> */
+/* team link: /tools/#s=<sheet> (an old #c=<client> is ignored) */
 (function teamLink() {
   var m = /[#&]c=([^&]+)/.exec(location.hash), s = /[#&]s=([^&]+)/.exec(location.hash);
   if (!m && !s) return;
-  if (m) cfg.clientId = decodeURIComponent(m[1]);
   if (s) cfg.sheetId = decodeURIComponent(s[1]);
   saveCfg(); history.replaceState(null, '', location.pathname + location.search);
 })();
@@ -512,15 +486,10 @@ var auth = { token: null, exp: 0, scope: '', tc: null, pending: null };
 })();
 var gReady = function () { return !!(window.google && google.accounts && google.accounts.oauth2); };
 var tokenValid = function () { return !!auth.token && Date.now() < auth.exp - 60000; };
-var isOutside = function (s) { s = s || me(); return !!s && s.via === 'outside'; };
-var clientFor = function (via) { return via === 'outside' && OUTSIDE_CLIENT ? OUTSIDE_CLIENT : cfg.clientId; };
-function tokenClient(via) {
-  via = via || (isOutside() ? 'outside' : 'kashier');
-  var cid = clientFor(via);
-  auth.tcs = auth.tcs || {};
-  if (auth.tcs[cid]) return auth.tcs[cid];
+function tokenClient() {
+  if (auth.tc) return auth.tc;
   var opts = {
-    client_id: cid, scope: SCOPES,
+    client_id: PORTAL_CLIENT, scope: SCOPES,
     callback: function (r) {
       var p = auth.pending; auth.pending = null; if (!p) return;
       if (r.error) { p.reject(new Error(r.error_description || r.error)); return; }
@@ -535,16 +504,14 @@ function tokenClient(via) {
         : (err && err.message) || L('الدخول ما نجحش.', 'Sign-in failed.')));
     }
   };
-  if (via !== 'outside' && cfg.domain) opts.hd = cfg.domain;          // the Kashier app lists Kashier accounts
-  return (auth.tcs[cid] = google.accounts.oauth2.initTokenClient(opts));
+  return (auth.tc = google.accounts.oauth2.initTokenClient(opts));
 }
 /** Must run inside a click: it opens Google's window. */
-function requestToken(choose, via) {
+function requestToken(choose) {
   return new Promise(function (res, rej) {
-    if (!cfg.clientId) { rej(new Error(L('اكتب الـ Google client ID الأول.', 'Enter the Google client ID first.'))); return; }
     if (!gReady()) { rej(new Error(L('Google sign-in ما اتحملش. اتأكد من النت واعمل reload.', 'Google sign-in did not load. Check the connection and reload.'))); return; }
     auth.pending = { resolve: res, reject: rej };
-    tokenClient(via).requestAccessToken({ prompt: choose ? 'select_account' : '' });
+    tokenClient().requestAccessToken({ prompt: choose ? 'select_account' : '' });
   });
 }
 function userInfo() {
@@ -762,7 +729,7 @@ var DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 var hasDrive = function () { return tokenValid() && String(auth.scope || '').indexOf(DRIVE_SCOPE) >= 0; };
 function askDrive() {                                 // inside a click: may open Google's window
   if (hasDrive()) return Promise.resolve(true);
-  if (!gReady() || !cfg.clientId) return Promise.reject(new Error('Google'));
+  if (!gReady()) return Promise.reject(new Error('Google'));
   return new Promise(function (res, rej) {
     auth.pending = { resolve: res, reject: rej };
     tokenClient().requestAccessToken({ scope: SCOPES + ' ' + DRIVE_SCOPE, prompt: '' });
@@ -934,9 +901,9 @@ async function upsertTab(id, tabs, set) {
 var SESSION_HOURS = 12;
 /* only a current session counts (an older kit may still be cached for a few minutes) */
 var me = function () { var s = KFO.session(); return s && s.v === 2 && s.role && Array.isArray(s.tools) ? s : null; };
-function startSession(u, g, via) {
+function startSession(u, g) {
   var s = { v: 2, email: String(u.email || '').toLowerCase(), name: u.name || u.given_name || '', picture: u.picture || '',
-            domain: String(u.email || '').toLowerCase().split('@')[1] || '', role: g.role, tools: g.tools, via: via || 'kashier', at: Date.now(), exp: Date.now() + SESSION_HOURS * 3600000 };
+            domain: String(u.email || '').toLowerCase().split('@')[1] || '', role: g.role, tools: g.tools, via: 'google', at: Date.now(), exp: Date.now() + SESSION_HOURS * 3600000 };
   lsSet(KFO.SESSION, s);
   return s;
 }
@@ -1376,10 +1343,9 @@ function stat(k, v, m) { return '<div class="k-stat"><div class="k-k">' + esc(k)
 /* ------------------------------ render: settings ------------------------------ */
 function renderSettings() {
   $('sSheet').value = cfg.sheetId ? 'https://docs.google.com/spreadsheets/d/' + cfg.sheetId : '';
-  $('sClient').value = cfg.clientId;
   var s = me(); $('sWho').textContent = s ? s.email + ' · ' + L('الجلسة لحد ', 'session until ') + KFO.cairo(s.exp).slice(11, 16) : '';
   var mg = canManage();
-  $('sSheetField').hidden = $('sSheetBtns').hidden = $('sGoogleCard').hidden = !mg;
+  $('sSheetField').hidden = $('sSheetBtns').hidden = !mg;
   $('sRole').innerHTML = s ? esc(L('دورك: ', 'Your role: ')) + '<span class="x-role ' + s.role + '">' + esc(roleName(s.role)) + '</span> <span class="k-dim">· ' + esc(visibleTools().map(function (t) { return t.n; }).join(' · ')) + '</span>' : '';
   paintSync();
 }
@@ -1502,10 +1468,8 @@ async function saveMember(asked, stop) {
     await note(L('صلاحيات', 'Access'), email + ' → ' + role + (stop || role === 'Admin' ? '' : ' · ' + keepTools.map(toolName).join(', ')));
     var sheetA = '<a href="https://docs.google.com/spreadsheets/d/' + esc(cfg.sheetId) + '/edit" target="_blank" rel="noopener">' + L('شيت الفريق', 'the team sheet') + '</a>';
     if (stop) xmsg(shared ? 'ok' : 'warn', esc(L('اتوقف ' + email + '.', email + ' was stopped.')) + (shared ? ' ' + esc(L('وشيت الفريق اتقفل عليه.', 'The team sheet is closed to them too.')) : ' ' + esc(L('شيله من مشاركة', 'Remove them from the sharing of')) + ' ' + sheetA + '.'));
-    var ext = !/@kashier\.io$/.test(email) && !stop;
-    var extNote = ext ? ' ' + esc(L('ولأنه من برا كاشير: ضيف إيميله كمان في Test users هنا ', 'As an outside email, also add it under Test users here: ')) + '<a href="' + esc(OUTSIDE_CONSOLE) + '" target="_blank" rel="noopener">Google Cloud</a>' + esc(L('، وقوله يدخل من «إيميلك مش كاشير؟».', ', and tell them to use “Not a Kashier email?”.')) : '';
     if (!stop) xmsg(shared ? 'ok' : 'warn', esc(L('اتحفظ.', 'Saved.')) + ' ' + (shared ? esc(L('واتشير شيت الفريق معاه. ابعتله لينك البوابة: ', 'The team sheet is shared with them. Send them the portal link: ')) + '<bdi dir="ltr">' + esc(portalLink()) + '</bdi>'
-      : esc(L('فاضل تشير', 'Now share')) + ' ' + sheetA + ' ' + esc(L('معاه ' + (role === 'Viewer' ? 'Viewer' : 'Editor') + ' من زرار Share، وبعدين ابعتله لينك البوابة.', 'with them as ' + (role === 'Viewer' ? 'Viewer' : 'Editor') + ' (Share button), then send them the portal link.'))) + extNote);
+      : esc(L('فاضل تشير', 'Now share')) + ' ' + sheetA + ' ' + esc(L('معاه ' + (role === 'Viewer' ? 'Viewer' : 'Editor') + ' من زرار Share، وبعدين ابعتله لينك البوابة.', 'with them as ' + (role === 'Viewer' ? 'Viewer' : 'Editor') + ' (Share button), then send them the portal link.'))));
     if (!stop) { $('xEmail').readOnly = true; $('xFormTitle').textContent = KFO.t('x_edit') + ' · ' + (row[1] || email); }
     paintPeople();
   } catch (e) { xmsg('bad', esc(e.message)); }
@@ -1516,9 +1480,6 @@ $('frame').addEventListener('load', function () { $('load').classList.add('gone'
 /* ------------------------------ gate ------------------------------ */
 function showGate(msg) {
   $('app').hidden = true; $('gate').hidden = false;
-  $('gNoClient').hidden = !!cfg.clientId;
-  $('gSignIn').hidden = !cfg.clientId;
-  $('gSignInOut').hidden = !cfg.clientId || !/apps\.googleusercontent\.com$/.test(OUTSIDE_CLIENT);
   var e = $('gErr'); e.textContent = msg || ''; e.classList.toggle('on', !!msg);
   KFO.translate($('gate'));
 }
@@ -1542,15 +1503,15 @@ async function showApp() {
   loadTeam(true).then(function (ch) { if (ch) refreshOnLog(); });
   dailySync();
 }
-async function signIn(via) {
-  var btn = $(via === 'outside' ? 'gSignInOut' : 'gSignIn'); btn.disabled = true;
+async function signIn() {
+  var btn = $('gSignIn'); btn.disabled = true;
   try {
-    await requestToken(true, via);
+    await requestToken(true);
     var u = await userInfo();
     var email = String(u.email || '').toLowerCase();
     if (!u.email_verified && u.email_verified !== undefined) throw new Error(L('الإيميل ده مش متأكد منه عند Google.', 'Google has not verified this email.'));
     var g = await accessFor(u);                     // only people on the Access list, with their tools
-    startSession(u, g, via);
+    startSession(u, g);
     await store();
     await note(L('تسجيل دخول', 'Signed in'), email);
     await showApp();
@@ -1565,13 +1526,7 @@ async function signOut() {
 }
 
 /* ------------------------------ wiring ------------------------------ */
-$('gSignIn').addEventListener('click', function () { signIn('kashier'); });
-$('gSignInOut').addEventListener('click', function () { signIn('outside'); });
-$('gClientSave').addEventListener('click', function () {
-  var v = $('gClient').value.trim();
-  if (!/\.apps\.googleusercontent\.com$/.test(v)) { showGate(L('ده مش شكل Google client ID.', 'That does not look like a Google client ID.')); return; }
-  cfg.clientId = v; saveCfg(); auth.tcs = {}; showGate();
-});
+$('gSignIn').addEventListener('click', function () { signIn(); });
 $('signOut').addEventListener('click', signOut);
 $('sOut').addEventListener('click', signOut);
 $('burger').addEventListener('click', function () { $('app').classList.toggle('nav-open'); });
@@ -1658,15 +1613,8 @@ $('sSheetNew').addEventListener('click', async function () {
   } catch (e) { KFO.toast(e.message, 'bad'); }
 });
 $('sLink').addEventListener('click', function () {
-  var link = location.origin + location.pathname + (cfg.clientId !== DEFAULT_CLIENT || cfg.sheetId !== DEFAULT_SHEET ? '#c=' + encodeURIComponent(cfg.clientId) + '&s=' + encodeURIComponent(cfg.sheetId) : '');
+  var link = location.origin + location.pathname + (cfg.sheetId !== DEFAULT_SHEET ? '#s=' + encodeURIComponent(cfg.sheetId) : '');
   navigator.clipboard.writeText(link).then(function () { KFO.toast(L('اتنسخ لينك الفريق', 'Team link copied')); }, function () { prompt('Team link', link); });
-});
-$('sGoogleSave').addEventListener('click', function () {
-  var c = $('sClient').value.trim();
-  if (!/\.apps\.googleusercontent\.com$/.test(c)) { KFO.toast(L('ده مش شكل Google client ID', 'That is not a Google client ID'), 'bad'); return; }
-  cfg.clientId = c; saveCfg(); auth.tcs = {};
-  note(L('تغيير إعدادات الدخول', 'Sign-in settings changed'), c.slice(0, 12) + '…');
-  KFO.toast(L('اتحفظ', 'Saved')); renderSettings();
 });
 
 addEventListener('hashchange', function () { if (me() && db) go(); });
