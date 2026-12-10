@@ -177,6 +177,7 @@ body{overflow:hidden}
   <defs>
     <symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
     <symbol id="i-bank" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10 12 4l9 6"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8"/><path d="M3 20h18"/></symbol>
+    <symbol id="i-web" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></symbol>
     <symbol id="i-wallet" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7a2 2 0 0 1 2-2h11v4"/><rect x="4" y="7" width="16" height="12" rx="2"/><path d="M16 13h2"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
@@ -437,7 +438,8 @@ var TOOLS = [
   { id: 'event-settlement', g: 'pay', icon: 'cal', n: 'Event Settlement', ar: 'تسوية الإيفنتات', en: 'Per-TID vendor payouts', keys: /^es\./ },
   { id: 'ipn-splitter', g: 'pay', icon: 'bolt', n: 'Instant (IPN)', ar: 'التحويلات اللحظية', en: 'Banque Misr instant bulk payments', keys: /^kashier_ipn/ },
   { id: 'idh-settlement', g: 'pay', icon: 'lab', n: 'IDH Settlement', ar: 'تسوية IDH', en: 'Almokhtabar & Alborg', keys: /^idh\./ },
-  { id: 'axispay', g: 'pay', icon: 'axis', n: 'AxisPay', ar: 'تحويل AxisPay', en: 'Daily Banque Misr transfer', keys: /^axispay\./ }
+  { id: 'axispay', g: 'pay', icon: 'axis', n: 'AxisPay', ar: 'تحويل AxisPay', en: 'Daily Banque Misr transfer', keys: /^axispay\./ },
+  { id: 'nbe-online', g: 'recon', icon: 'web', n: 'NBE Online', ar: 'مطابقة الأهلي أونلاين', en: 'NBE e-commerce · MPI & installments', keys: /^nbe\./ }
 ];
 var VIEWS = { overview: { icon: 'grid', t: 'v_overview' }, activity: { icon: 'list', t: 'v_activity' }, backups: { icon: 'safe', t: 'v_backups' }, access: { icon: 'users', t: 'v_access' }, settings: { icon: 'gear', t: 'v_settings' } };
 var RETIRED = { 'morning-settlement': 'axispay' };
@@ -592,13 +594,21 @@ var colL = function (i) { var s = ''; i++; while (i) { var m = (i - 1) % 26; s =
 var qt = function (t) { return "'" + String(t).replace(/'/g, "''") + "'"; };
 var truthy = function (v) { return v === true || /^(true|yes|y|1|✓|✔|x)$/i.test(String(v == null ? '' : v).trim()); };
 var roleName = function (r) { return L({ Owner: 'المالك', Admin: 'أدمن', Editor: 'محرر', Viewer: 'مشاهد', Disabled: 'موقوف' }[r] || r, r); };
-function parseAccess(rows) {                       // rows under the header
+var cleanHead = function (head) { return (head || []).map(function (h) { return String(h == null ? '' : h).trim(); }); };
+/* Email, Name and Role are the first three columns; every other column is
+   found by its header, so a tool added later (its own new column) never
+   shifts anyone's ticks. */
+function parseAccess(rows, head) {                 // rows under the header
+  head = cleanHead(head);
+  var col = function (name, fallback) { return head.length ? head.indexOf(name) : fallback; };
+  var tc = TOOLS.map(function (t, j) { return col(t.n, 3 + j); });
+  var byC = col('Updated by', 3 + TOOLS.length), atC = col('Updated at (Cairo)', 4 + TOOLS.length);
   return (rows || []).map(function (r, i) {
     var email = String(r[0] || '').trim().toLowerCase(); if (!email) return null;
     var want = String(r[2] || '').trim().toLowerCase();
     var role = want ? (ROLES.filter(function (x) { return x.toLowerCase() === want; })[0] || 'Disabled') : 'Editor';   // a typo never grants more
-    var tools = TOOLS.filter(function (t, j) { return truthy(r[3 + j]); }).map(function (t) { return t.id; });
-    return { row: i + 2, email: email, name: String(r[1] || ''), role: role, tools: tools, by: String(r[3 + TOOLS.length] || ''), at: String(r[4 + TOOLS.length] || '') };
+    var tools = TOOLS.filter(function (t, j) { return tc[j] >= 0 && truthy(r[tc[j]]); }).map(function (t) { return t.id; });
+    return { row: i + 2, email: email, name: String(r[1] || ''), role: role, tools: tools, by: byC >= 0 ? String(r[byC] || '') : '', at: atC >= 0 ? String(r[atC] || '') : '' };
   }).filter(Boolean);
 }
 function grantOf(p) {
@@ -610,14 +620,52 @@ var canManage = function (s) { s = s || me(); return !!s && s.role === 'Owner'; 
 var canSee = function (id, s) { s = s || me(); return !!s && (s.tools || []).indexOf(id) >= 0; };
 var canUse = function (id, s) { s = s || me(); return canSee(id, s) && s.role !== 'Viewer'; };
 var visibleTools = function () { return TOOLS.filter(function (t) { return canSee(t.id); }); };
-function accessRow(email, name, role, tools, by) {
-  return [email, name || '', role].concat(TOOLS.map(function (t) { return tools.indexOf(t.id) >= 0; })).concat([by || '', KFO.cairo()]);
+/** a person's row in the sheet's own column order (null leaves a column the owner added as it is) */
+function accessRow(email, name, role, tools, by, head) {
+  var cols = cleanHead(head); if (!cols.length) cols = ACCESS_HEAD;
+  return cols.map(function (h, i) {
+    if (i === 0) return email; if (i === 1) return name || ''; if (i === 2) return role;
+    var t = TOOLS.filter(function (x) { return x.n === h; })[0]; if (t) return tools.indexOf(t.id) >= 0;
+    if (h === 'Updated by') return by || ''; if (h === 'Updated at (Cairo)') return KFO.cairo();
+    return null;
+  });
 }
 function denied(msg) { var e = new Error(msg); e.denied = true; return e; }
 async function readAccess() {
   var vr = await sh.get(cfg.sheetId, ['Access!A1:' + colL(ACCESS_HEAD.length - 1)]);
   var rows = (vr[0] && vr[0].values) || [];
-  return { head: rows[0] || [], people: parseAccess(rows.slice(1)) };
+  return { head: rows[0] || [], people: parseAccess(rows.slice(1), rows[0] || []) };
+}
+/* A tool added to the suite gets its own Access column, just before
+   "Updated by" — added the first time the owner opens the portal after the
+   update. Only the owner can edit Access, so only the owner does it. */
+var headChecked = false, headRun = null;
+function ensureAccessHead(force) {
+  if (!canManage() || !cfg.sheetId || !tokenValid() || (headChecked && !force)) return Promise.resolve(null);
+  return headRun || (headRun = addToolColumns().then(function (r) { headRun = null; return r; }, function (e) { headRun = null; throw e; }));
+}
+async function addToolColumns() {
+  var acc = await readAccess(), head = cleanHead(acc.head);
+  if (!head.length) return acc;
+  headChecked = true;
+  var missing = TOOLS.filter(function (t) { return head.indexOf(t.n) < 0; });
+  if (!missing.length) return acc;
+  var m = await sheets('GET', encodeURIComponent(cfg.sheetId), { fields: 'sheets(properties(sheetId,title))' });
+  var tab = (m.sheets || []).filter(function (x) { return x.properties.title === 'Access'; })[0]; if (!tab) return acc;
+  var sid = tab.properties.sheetId, at = head.indexOf('Updated by'); if (at < 0) at = head.length;
+  var span = { sheetId: sid, dimension: 'COLUMNS', startIndex: at, endIndex: at + missing.length };
+  var cells = function (row, vals) { return { updateCells: { start: { sheetId: sid, rowIndex: row, columnIndex: at }, rows: [{ values: vals }], fields: 'userEnteredValue' } }; };
+  /* one batch, so the sheet never keeps a column without its header */
+  var reqs = [
+    { insertDimension: { range: span, inheritFromBefore: at > 0 } },
+    cells(0, missing.map(function (t) { return { userEnteredValue: { stringValue: t.n } }; })),
+    { setDataValidation: { range: { sheetId: sid, startRowIndex: 1, endRowIndex: 500, startColumnIndex: at, endColumnIndex: at + missing.length }, rule: { condition: { type: 'BOOLEAN' } } } },
+    { updateDimensionProperties: { range: span, properties: { pixelSize: 118 }, fields: 'pixelSize' } }
+  ];
+  acc.people.forEach(function (p) { if (p.role === 'Owner') reqs.push(cells(p.row - 1, missing.map(function () { return { userEnteredValue: { boolValue: true } }; }))); });
+  await sh.batch(cfg.sheetId, reqs);
+  note(L('عمود جديد في الصلاحيات', 'New Access column'), missing.map(function (t) { return t.n; }).join(', '));
+  return readAccess();
 }
 /** The signed-in Google user's grant, or a refusal the gate shows as it is. */
 async function accessFor(u) {
@@ -701,7 +749,7 @@ async function setupSheet(u) {
   await writeOverview(id, Object.keys(by), by.Overview.properties.sheetId, true);
 }
 /* the cover tab: what each tab holds, live row counts and last save */
-var TAB_ABOUT = { Access: 'Who can sign in, their role and their tools. Edit here or from the portal.', Activity: 'Every action in the portal and the tools: who, what, when.', Backups: 'Full JSON copies of each person’s tool data, for an exact restore.', Settings: 'Each tool’s settings, per person.' };
+var TAB_ABOUT = { Access: 'Who can sign in, their role and their tools. Edit here or from the portal.', Activity: 'Every action in the portal and the tools: who, what, when.', Backups: 'Full JSON copies of each person’s tool data, for an exact restore.', Settings: 'Each tool’s settings, per person.', 'NBE Online': 'NBE online reconciliations: one row per statement date — merchant statement against the bank, with the exceptions.' };
 async function writeOverview(id, tabs, sid, look) {
   var order = ['Access', 'Activity'].concat(tabs.filter(function (t) { return ['Overview', 'Access', 'Activity', 'Backups'].indexOf(t) < 0; }).sort()).concat(['Backups']).filter(function (t) { return tabs.indexOf(t) >= 0; });
   var rows = order.map(function (t) {
@@ -711,8 +759,10 @@ async function writeOverview(id, tabs, sid, look) {
     var last = col ? '=IFERROR(SORTN(FILTER(' + rg + ',' + rg + '<>""),1,0,1,FALSE),"")' : '';
     return [t, '=COUNTA(' + qt(t) + '!A2:A)', last, TAB_ABOUT[t] || (t + ' data — one row per record, per person.')];
   });
-  await sheets('POST', encodeURIComponent(id) + '/values:batchClear', null, { ranges: ['Overview!A1:D60'] });
-  await sheets('POST', encodeURIComponent(id) + '/values:batchUpdate', null, { valueInputOption: 'USER_ENTERED', data: [{ range: 'Overview!A1', values: [['Kashier · Financial Ops — portal records'], ['Kept by the portal (technicalteam774.github.io/tools). Please don’t rename the tabs; add your own columns at the end if you need them.'], [''], ['Tab', 'Rows', 'Last saved (Cairo)', 'What it holds']].concat(rows) }] });
+  /* one write that also blanks the rows below, so the cover never shows empty while it updates */
+  var cover = [['Kashier · Financial Ops — portal records', '', '', ''], ['Kept by the portal (technicalteam774.github.io/tools). Please don’t rename the tabs; add your own columns at the end if you need them.', '', '', ''], ['', '', '', ''], ['Tab', 'Rows', 'Last saved (Cairo)', 'What it holds']].concat(rows);
+  while (cover.length < 60) cover.push(['', '', '', '']);
+  await sheets('POST', encodeURIComponent(id) + '/values:batchUpdate', null, { valueInputOption: 'USER_ENTERED', data: [{ range: 'Overview!A1:D60', values: cover }] });
   if (look && sid !== undefined) await sh.batch(id, [
     { repeatCell: { range: { sheetId: sid, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true, fontSize: 16, foregroundColor: rgb('#0B3B2C') } } }, fields: 'userEnteredFormat.textFormat' } },
     { repeatCell: { range: { sheetId: sid, startRowIndex: 1, endRowIndex: 2, startColumnIndex: 0, endColumnIndex: 1 }, cell: { userEnteredFormat: { textFormat: { italic: true, foregroundColor: rgb('#54635C') } } }, fields: 'userEnteredFormat.textFormat' } },
@@ -844,6 +894,18 @@ function reconTable(ov) {
   });
   return { head: ['Account', 'Date', 'Merchant (EGP)', 'Bank (EGP)', 'Difference (EGP)', 'Comment', 'Status', 'Initials', 'Saved at (Cairo)'], money: ['Merchant (EGP)', 'Bank (EGP)', 'Difference (EGP)'], rows: rows };
 }
+/** NBE Online: one row per statement date — merchant statement against the bank */
+function nbeTable(runs) {
+  var c = function (v) { return typeof v === 'number' ? v / 100 : ''; };
+  var LBL = { unpaid: 'Not paid', diff: 'Differs', bank: 'Bank only', nocover: 'Not covered' };
+  return { head: ['Statement date', 'Bank value date', 'Merchant statement (EGP)', 'Bank credits (EGP)', 'Difference (EGP)', 'MIDs', 'Matched', 'Not paid by bank', 'Amount differs', 'In bank only', 'Exceptions', 'Reconciled by', 'Reconciled at (Cairo)'],
+    money: ['Merchant statement (EGP)', 'Bank credits (EGP)', 'Difference (EGP)'],
+    rows: Object.keys(runs || {}).sort().map(function (k) {
+      var r = runs[k] || {};
+      var ex = (r.ex || []).map(function (x) { return (LBL[x.st] || x.st) + ' ' + x.mid + (x.name ? ' ' + x.name : '') + ': ' + (x.ms === null || x.ms === undefined ? '—' : KFO.money(x.ms / 100)) + ' vs ' + (x.bank === null || x.bank === undefined ? '—' : KFO.money(x.bank / 100)); }).join(' | ');
+      return { key: k, cells: [r.sd || k, r.vd || '', c(r.ms), c(r.bank), typeof r.ms === 'number' && typeof r.bank === 'number' ? (r.ms - r.bank) / 100 : '', r.mids || 0, r.ok || 0, r.unpaid || 0, r.diff || 0, r.bankOnly || 0, ex, r.by || '', r.at ? KFO.cairo(r.at) : ''] };
+    }) };
+}
 var permTool = function (k) { var t = toolOfKey(k); return t === 'morning-settlement' ? 'axispay' : t; };
 /** everything this person may copy to the sheet, as tables */
 function dataSets(s) {
@@ -859,8 +921,9 @@ function dataSets(s) {
   add('ipn-splitter', 'Instant (IPN)', get('kashier_ipn_splitter_ledger_v1') && tabulate(get('kashier_ipn_splitter_ledger_v1')));
   add('midlink', 'MIDLink', get('midlink.history') && tabulate(get('midlink.history')));
   add('event-settlement', 'Event Settlement', get('es.batch') && tabulate(get('es.batch')));
+  add('nbe-online', 'NBE Online', get('nbe.runs') && nbeTable(get('nbe.runs')));
   /* settings and anything that is not a list: one row per field */
-  var tabled = /^(axispay\.days\.v1|rd\.(overrides|cases|psp|pspdet)|wallet-recon-log-v1|kashier_ipn_splitter_ledger_v1|midlink\.history|es\.batch)$/;
+  var tabled = /^(axispay\.days\.v1|rd\.(overrides|cases|psp|pspdet)|wallet-recon-log-v1|kashier_ipn_splitter_ledger_v1|midlink\.history|es\.batch|nbe\.runs)$/;
   var rows = [];
   for (var i = 0; i < localStorage.length; i++) {
     var k = localStorage.key(i);
@@ -1198,6 +1261,12 @@ function statFor(id) {
     }
     if (id === 'ipn-splitter') { var l = lsGet('kashier_ipn_splitter_ledger_v1', null); var len = l && (Array.isArray(l) ? l.length : Object.keys(l).length); return len ? L(B(len) + ' سجل', B(len) + ' entries') : ''; }
     if (id === 'wallet-reconciliation') { var w = lsGet('wallet-recon-log-v1', null); var wl = w && (Array.isArray(w) ? w.length : Object.keys(w).length); return wl ? L(B(wl) + ' حالة', B(wl) + ' cases') : ''; }
+    if (id === 'nbe-online') {
+      var nr = lsGet('nbe.runs', {}) || {}, nk = Object.keys(nr).sort(), lr = nk.length ? nr[nk[nk.length - 1]] : null;
+      if (!lr) return '';
+      var ne = (lr.unpaid || 0) + (lr.diff || 0) + (lr.bankOnly || 0);
+      return L('آخر مطابقة ' + B(KFO.dmy(lr.sd)) + ' · ' + (ne ? B(ne) + ' استثناء' : 'كله مطابق'), 'Last ' + B(KFO.dmy(lr.sd)) + ' · ' + (ne ? B(ne) + (ne === 1 ? ' exception' : ' exceptions') : 'all matched'));
+    }
     if (id === 'event-settlement') { var b = lsGet('es.batch', null); return b && Array.isArray(b.lines) ? L(B(b.lines.length) + ' سطر في الباتش', B(b.lines.length) + ' lines in batch') : ''; }
   } catch (e) {}
   return '';
@@ -1457,11 +1526,11 @@ async function saveMember(asked, stop) {
   if (!stop && role !== 'Admin' && !tools.length) { xmsg('bad', esc(L('اختار أداة واحدة على الأقل.', 'Pick at least one tool.'))); return; }
   btn.disabled = true; xmsg('info', esc(L('بيحفظ…', 'Saving…')));
   try {
-    var acc = await readAccess(), cur = acc.people.filter(function (p) { return p.email === email; })[0];
+    var acc = (await ensureAccessHead(true)) || await readAccess(), cur = acc.people.filter(function (p) { return p.email === email; })[0];
     if (cur && (cur.role === 'Owner' || cur.email === s.email)) throw new Error(L('الصلاحيات دي ثابتة.', 'These permissions cannot be changed here.'));
     if (stop && !cur) throw new Error(L('الشخص ده مش موجود.', 'This person is not on the list.'));
     var keepTools = stop ? cur.tools : role === 'Admin' ? TOOLS.map(function (t) { return t.id; }) : tools;
-    var row = accessRow(email, name === null ? cur.name : (name || (cur && cur.name) || ''), role, keepTools, s.email);
+    var row = accessRow(email, name === null ? cur.name : (name || (cur && cur.name) || ''), role, keepTools, s.email, acc.head);
     /* the next free row by email: the tick boxes fill empty rows with FALSE, so appending would land far below */
     var at = cur ? cur.row : acc.people.reduce(function (n, p) { return Math.max(n, p.row); }, 1) + 1;
     await sh.update(cfg.sheetId, [{ range: 'Access!A' + at, values: [row] }]);
@@ -1503,6 +1572,7 @@ async function showApp() {
   } else if (den) { pendingDenied = decodeURIComponent(den[1]); history.replaceState(null, '', location.pathname + '#overview'); }
   go(); flush();
   refreshAccess();
+  if (canManage()) ensureAccessHead().catch(function () {});
   loadTeam(true).then(function (ch) { if (ch) refreshOnLog(); });
   dailySync();
 }
