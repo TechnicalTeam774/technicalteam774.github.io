@@ -32,7 +32,7 @@ KFO.addDict('ar', {
   s_team: 'شيت الفريق (نسخة احتياطية)', s_team_help: 'الداتابيز هي الأصل. الشيت نسخة احتياطية بيكتبها المالك أو الأدمن من الداتابيز: السجل والصلاحيات وداتا الأدوات. باقي الفريق مش محتاج يتشير معاه.', s_imp: 'نقل من الشيت للداتابيز (مرة واحدة)', s_imp_help: 'بينقل تاب Access وكل سطور Activity القديمة من شيت الفريق للداتابيز. ينفع يتعاد: اللي موجود بيتحدّث، ومفيش سطر بيتكرر.', s_imp_btn: 'انقل دلوقتي',
   s_sheet: 'لينك الشيت أو الـ ID', s_new: 'عمل شيت جديد في الـ Drive', s_link: 'نسخ لينك الفريق', s_google: 'الدخول', s_domain: 'الدومين المسموح', s_out: 'تسجيل الخروج',
   v_overview: 'الرئيسية', v_activity: 'سجل النشاط', v_backups: 'النسخ الاحتياطية', v_settings: 'الإعدادات', v_access: 'الصلاحيات',
-  x_add: 'إضافة شخص', x_edit: 'تعديل', x_email: 'الإيميل', x_name: 'الاسم', x_role: 'الدور', x_tools: 'الأدوات اللي يفتحها', x_new: 'جديد', x_reload: 'تحديث'
+  x_add: 'إضافة شخص', x_edit: 'تعديل', x_email: 'الإيميل', x_name: 'الاسم', x_role: 'الدور', x_tools: 'الأدوات اللي يفتحها', x_new: 'جديد', x_reload: 'تحديث', x_canadd: 'يقدر يضيف أشخاص (للأدمن والمحرر)'
 });
 KFO.addDict('en', {
   g_h: 'Every Financial Ops tool on one dashboard', g_p: 'Banque Misr and wallet reconciliations, settlements and transfers, and a record of everything done — for the people the owner added.',
@@ -46,7 +46,7 @@ KFO.addDict('en', {
   b_now: 'Back up now', b_cloud: 'Upload a backup to the team sheet', b_file: 'Restore from file', b_db: 'Restore from the database',
   s_team: 'Team sheet (backup copy)', s_team_help: 'The database is the source. The sheet is a backup copy the owner or an admin writes from it: the log, the access list and the tools’ data. The rest of the team does not need it shared.', s_imp: 'Move from the sheet to the database (once)', s_imp_help: 'Moves the Access tab and every old Activity line from the team sheet into the database. Safe to run again: existing people are updated, no line is doubled.', s_imp_btn: 'Move now',
   s_sheet: 'Sheet link or ID', s_new: 'Create a new sheet in my Drive', s_link: 'Copy team link', s_google: 'Sign-in', s_domain: 'Allowed domain', s_out: 'Sign out',
-  v_access: 'Access', x_add: 'Add a person', x_edit: 'Edit', x_email: 'Email', x_name: 'Name', x_role: 'Role', x_tools: 'Tools they can open', x_new: 'New', x_reload: 'Refresh',
+  v_access: 'Access', x_add: 'Add a person', x_edit: 'Edit', x_email: 'Email', x_name: 'Name', x_role: 'Role', x_tools: 'Tools they can open', x_new: 'New', x_reload: 'Refresh', x_canadd: 'Can add people (Admin and Editor)',
   v_overview: 'Overview', v_activity: 'Activity log', v_backups: 'Backups', v_settings: 'Settings'
 });
 var AR = function () { return KFO.lang === 'ar'; };
@@ -55,7 +55,7 @@ var L = function (ar, en) { return AR() ? ar : en; };
 /* ------------------------------ tools ------------------------------ */
 /* Morning Settlement is retired; its AxisPay part is its own tool now. */
 var TOOLS = [
-  { id: 'recondesk', g: 'recon', icon: 'bank', n: 'ReconDesk', ar: 'مطابقة بنك مصر', en: 'Banque Misr · POS 120 · Online 73 · PSP 074', keys: /^rd\./ },
+  { id: 'recondesk', g: 'recon', icon: 'bank', n: 'BM Reconciliation', was: ['ReconDesk'], ar: 'مطابقة بنك مصر', en: 'Banque Misr · POS 120 · Online 73 · PSP 074', keys: /^rd\./ },
   { id: 'wallet-reconciliation', g: 'recon', icon: 'wallet', n: 'Wallets', ar: 'مطابقة المحافظ', en: 'Orange · Etisalat wallets', keys: /^wallet-recon/ },
   { id: 'rrn-check', g: 'recon', icon: 'search', n: 'RRN Check', ar: 'مطابقة الـ RRN', en: 'Flags against bank statements', keys: /^rrn/ },
   { id: 'midlink', g: 'recon', icon: 'link', n: 'MIDLink', ar: 'ربط الميدات', en: 'BNPL & wallet MIDs', keys: /^midlink\./ },
@@ -63,7 +63,7 @@ var TOOLS = [
   { id: 'ipn-splitter', g: 'pay', icon: 'bolt', n: 'Instant (IPN)', ar: 'التحويلات اللحظية', en: 'Banque Misr instant bulk payments', keys: /^kashier_ipn/ },
   { id: 'idh-settlement', g: 'pay', icon: 'lab', n: 'IDH Settlement', ar: 'تسوية IDH', en: 'Almokhtabar & Alborg', keys: /^idh\./ },
   { id: 'axispay', g: 'pay', icon: 'axis', n: 'AxisPay', ar: 'تحويل AxisPay', en: 'Daily Banque Misr transfer', keys: /^axispay\./ },
-  { id: 'nbe-online', g: 'recon', icon: 'web', n: 'NBE Recon', was: ['NBE Online'], ar: 'مطابقة الأهلي', en: 'NBE · Online (MPI) & POS', keys: /^nbe\./ }
+  { id: 'nbe-online', g: 'recon', icon: 'web', n: 'NBE Reconciliation', was: ['NBE Recon', 'NBE Online'], ar: 'مطابقة الأهلي', en: 'NBE · Online (MPI) & POS', keys: /^nbe\./ }
 ];
 var VIEWS = { overview: { icon: 'grid', t: 'v_overview' }, activity: { icon: 'list', t: 'v_activity' }, backups: { icon: 'safe', t: 'v_backups' }, access: { icon: 'users', t: 'v_access' }, settings: { icon: 'gear', t: 'v_settings' } };
 var RETIRED = { 'morning-settlement': 'axispay' };
@@ -239,9 +239,12 @@ function parseAccess(rows, head) {
 function grantOf(p) {
   if (!p || p.role === 'Disabled' || ROLES.indexOf(p.role) < 0) return null;
   var all = p.role === 'Owner' || p.role === 'Admin';
-  return { role: p.role, tools: all ? TOOLS.map(function (t) { return t.id; }) : p.tools.filter(tool) };
+  return { role: p.role, tools: all ? TOOLS.map(function (t) { return t.id; }) : p.tools.filter(tool), canAdd: !!p.canAdd && (p.role === 'Admin' || p.role === 'Editor') };
 }
 var canManage = function (s) { s = s || me(); return !!s && s.role === 'Owner'; };   // only the owner adds, changes or stops people
+/* the Owner, or an Admin/Editor the Owner allowed to add people (database/003 checks the same) */
+var canAddPeople = function (s) { s = s || me(); return !!s && (s.role === 'Owner' || (!!s.canAdd && (s.role === 'Admin' || s.role === 'Editor'))); };
+var LEVEL = { Owner: 4, Admin: 3, Editor: 2, Viewer: 1, Disabled: 0 };
 var canBackup = function (s) { s = s || me(); return !!s && (s.role === 'Owner' || s.role === 'Admin'); };   // who writes the team sheet copy
 var canSee = function (id, s) { s = s || me(); return !!s && (s.tools || []).indexOf(id) >= 0; };
 var canUse = function (id, s) { s = s || me(); return canSee(id, s) && s.role !== 'Viewer'; };
@@ -275,19 +278,26 @@ function dbErr(e) {
     : 'Database (' + e.status + '): ' + e.message;
   var x = new Error(m); x.status = e.status; x.code = e.code; return x;
 }
-var MEMBER_COLS = 'email,name,role,tools,updated_by,updated_at';
+var MEMBER_COLS = 'email,name,role,tools,updated_by,updated_at', HAS_CAN_ADD = true;
+var memberCols = function () { return MEMBER_COLS + (HAS_CAN_ADD ? ',can_add' : ''); };
+/* reads members; before database/003 there is no can_add column, so ask again without it */
+async function selMembers(q) {
+  q.select = memberCols();
+  try { return await KDB.select('members', q); }
+  catch (e) { if (HAS_CAN_ADD && (e.code === '42703' || /can_add/.test(e.message || ''))) { HAS_CAN_ADD = false; q.select = memberCols(); return await KDB.select('members', q); } throw e; }
+}
 function memberOf(r) {
   return r ? { email: String(r.email || '').toLowerCase(), name: r.name || '', role: r.role, tools: (r.tools || []).filter(tool),
-               by: r.updated_by || '', at: r.updated_at ? KFO.cairo(Date.parse(r.updated_at)) : '' } : null;
+               canAdd: !!r.can_add, by: r.updated_by || '', at: r.updated_at ? KFO.cairo(Date.parse(r.updated_at)) : '' } : null;
 }
 async function readMembers() {
-  try { return (await KDB.select('members', { select: MEMBER_COLS, order: 'email.asc' })).map(memberOf); } catch (e) { throw dbErr(e); }
+  try { return (await selMembers({ order: 'email.asc' })).map(memberOf); } catch (e) { throw dbErr(e); }
 }
 var notAdded = function (email) { return L('حسابك ' + email + ' لسه ما اتضافش على البوابة. اطلب access من صاحبها.', email + ' has not been added to the portal yet. Ask its owner for access.'); };
 /** the signed-in person's grant from the members table, or a refusal the gate shows as it is */
 async function accessFor(email) {
   var rows;
-  try { rows = await KDB.select('members', { select: MEMBER_COLS, email: 'eq.' + email }); } catch (e) { throw dbErr(e); }
+  try { rows = await selMembers({ email: 'eq.' + email }); } catch (e) { throw dbErr(e); }
   var p = memberOf(rows[0]), g = grantOf(p);
   if (!g) throw denied(p ? L('صلاحيتك على البوابة متوقفة. كلّم صاحبها.', 'Your access to the portal is paused. Talk to its owner.') : notAdded(email));
   g.name = p.name; return g;
@@ -297,7 +307,7 @@ async function refreshAccess() {
   var s = me(); if (!s || !KDB.session()) return;
   try {
     var g = await accessFor(s.email);
-    if (g.role !== s.role || g.tools.join() !== (s.tools || []).join()) { s.role = g.role; s.tools = g.tools; lsSet(KFO.SESSION, s); renderNav(); go(); }
+    if (g.role !== s.role || g.tools.join() !== (s.tools || []).join() || !!g.canAdd !== !!s.canAdd) { s.role = g.role; s.tools = g.tools; s.canAdd = !!g.canAdd; lsSet(KFO.SESSION, s); renderNav(); go(); }
   } catch (e) {
     if (e.denied || e.status === 401) {
       await KDB.signOut(); endSession(); $('frame').src = 'about:blank';
@@ -557,7 +567,7 @@ var SESSION_HOURS = 12;
 var me = function () { var s = KFO.session(); return s && s.v === 2 && s.role && Array.isArray(s.tools) ? s : null; };
 function startSession(u, g) {
   var s = { v: 2, email: String(u.email || '').toLowerCase(), name: u.name || u.given_name || '', picture: u.picture || '',
-            domain: String(u.email || '').toLowerCase().split('@')[1] || '', role: g.role, tools: g.tools, via: 'google', at: Date.now(), exp: Date.now() + SESSION_HOURS * 3600000 };
+            domain: String(u.email || '').toLowerCase().split('@')[1] || '', role: g.role, tools: g.tools, canAdd: !!g.canAdd, via: 'google', at: Date.now(), exp: Date.now() + SESSION_HOURS * 3600000 };
   lsSet(KFO.SESSION, s);
   return s;
 }
@@ -1053,7 +1063,7 @@ function renderNav() {
     '<div class="p-grp">' + KFO.t('g_rec') + '</div>' +
     item('#activity', 'list', KFO.t('v_activity'), '', route.view === 'activity' && !route.filter) +
     item('#backups', 'safe', KFO.t('v_backups'), '', route.view === 'backups') +
-    (canManage() ? item('#access', 'users', KFO.t('v_access'), '', route.view === 'access') : '') +
+    (canAddPeople() ? item('#access', 'users', KFO.t('v_access'), '', route.view === 'access') : '') +
     item('#settings', 'gear', KFO.t('v_settings'), '', route.view === 'settings');
 }
 
@@ -1102,6 +1112,7 @@ function renderOverview() {
   });
   $('quick').hidden = $('quick').previousElementSibling.hidden = !ids.length;
   $('axToday').hidden = !canSee('axispay');
+  renderReconSum();
 
   /* AxisPay today — the one thing that goes out every working day */
   var ad = (lsGet('axispay.days.v1', {}) || {})[KFO.cairo().slice(0, 10)], dls = ad && ad.downloads && ad.downloads.length ? ad.downloads[ad.downloads.length - 1] : null;
@@ -1111,6 +1122,49 @@ function renderOverview() {
     (canUse('axispay') ? '<button class="k-btn k-btn-sm" type="button" data-open="axispay" style="margin-top:8px">' + L('افتح AxisPay', 'Open AxisPay') + '</button>' : '') + '</div>';
 
   $('feed').innerHTML = E.length ? E.slice(0, 10).map(feedRow).join('') : '<div class="k-empty">' + L('أول ما حد يشتغل على أي أداة هيظهر هنا.', 'Work done in any tool shows up here.') + '</div>';
+}
+/* ------------------------------ reconciliation summary (home) ------------------------------ */
+/* one line per reconciliation tool: where it stands and what is still open, from this browser's saved work */
+function reconState(id) {
+  var now = Date.now(), r = { open: 0, late: 0, last: '', note: '' };
+  if (id === 'recondesk') {
+    var o = lsGet('rd.overrides', {}) || {}, cs = lsGet('rd.cases', {}) || {};
+    Object.keys(o).forEach(function (a) { Object.keys(o[a] || {}).forEach(function (d) { if (d > r.last) r.last = d; }); });
+    Object.keys(cs).forEach(function (k) { var c = cs[k] || {}; if (c.status !== 'resolved') { r.open++; if (c.status === 'escalated') r.late++; } });
+    r.note = r.open ? L(B(r.open) + ' حالة مفتوحة', B(r.open) + ' open cases') : '';
+  } else if (id === 'nbe-online') {
+    var nr = lsGet('nbe.runs', {}) || {}, nc = lsGet('nbe.cases', {}) || {}, nm = lsGet('nbe.nm', {}) || {}, on = 0;
+    Object.keys(nr).forEach(function (k) { var sd = nr[k] && nr[k].sd; if (sd && sd > r.last) r.last = sd; });
+    Object.keys(nc).forEach(function (k) { var c = nc[k]; if (c.state === 'open') { r.open++; if (now - c.found > 86400000) r.late++; } else if (c.state === 'sent' && now - c.sentAt > 3 * 86400000) { r.open++; r.late++; } });
+    Object.keys(nm).forEach(function (k) { if (nm[k].state === 'open') on++; });
+    var parts = [];
+    if (r.open) parts.push(L(B(r.open) + ' متابعة مع البنك', B(r.open) + ' bank follow-ups'));
+    if (on) { parts.push(B(on) + ' NOT MATCHED'); r.open += on; }
+    r.note = parts.join(' · ');
+  } else if (id === 'wallet-reconciliation') {
+    var w = lsGet('wallet-recon-log-v1', null), n = w ? (Array.isArray(w) ? w.length : Object.keys(w).length) : 0;
+    r.note = n ? L(B(n) + ' حالة متسجلة', B(n) + ' cases logged') : '';
+  }
+  if (r.last && typeof r.last === 'number') r.last = KFO.cairo(r.last).slice(0, 10);
+  var lu = lastUse(id); r.used = lu ? lu.t : 0;
+  return r;
+}
+function renderReconSum() {
+  var list = TOOLS.filter(function (t) { return t.g === 'recon' && canSee(t.id); }), el = $('reconSum');
+  el.hidden = !list.length; if (!list.length) return;
+  var tot = { open: 0, late: 0 };
+  var rows = list.map(function (t) {
+    var r = reconState(t.id); tot.open += r.open; tot.late += r.late;
+    var badge = r.late ? '<span class="k-badge k-badge-bad">' + L('متأخر', 'Late') + '</span>'
+      : r.open ? '<span class="k-badge k-badge-warn">' + L('مفتوح', 'Open') + '</span>'
+      : r.last || r.used ? '<span class="k-badge k-badge-ok">' + L('تمام', 'Clear') + '</span>' : '<span class="k-badge k-badge-mute">' + L('لسه', 'Not yet') + '</span>';
+    var when = r.last ? L('آخر يوم ', 'Last day ') + B(KFO.dmy(String(r.last).slice(0, 10))) : r.used ? L('آخر شغل ', 'Last work ') + esc(ago(r.used)) : L('مفيش شغل متسجل', 'No work recorded');
+    return '<div class="p-rs" role="link" tabindex="0" data-open="' + (canUse(t.id) ? t.id : 'activity:' + t.id) + '"><span class="ic">' + ico(t.icon) + '</span>' +
+      '<div class="tx"><b>' + esc(t.n) + '</b><small>' + when + (r.note ? ' · ' + r.note : '') + '</small></div>' + badge + '</div>';
+  }).join('');
+  el.innerHTML = '<div class="k-card-h"><h3>' + L('ملخص المطابقات', 'Reconciliation summary') + '</h3><span class="k-spacer"></span>' +
+    (tot.open ? '<span class="k-sm k-dim">' + L(B(tot.open) + ' مفتوح' + (tot.late ? ' · ' + B(tot.late) + ' متأخر' : ''), B(tot.open) + ' open' + (tot.late ? ' · ' + B(tot.late) + ' late' : '')) + '</span>' : '') +
+    '</div><div class="p-rsl">' + rows + '</div><div class="k-card-b k-sm k-faint" style="padding-top:0">' + L('من الشغل المحفوظ على الجهاز ده.', 'From the work saved on this device.') + '</div>';
 }
 function kpi(cls, icon, k, v, m) {
   var txt = /[^\d:.,\s—-]/.test(v) ? ' txt' : '';
@@ -1196,7 +1250,7 @@ function go() {
   if (/^activity:/.test(h)) { filt = h.slice(9); h = 'activity'; }
   if (RETIRED[h]) { route = { view: 'overview', tool: null, retired: h }; }
   else if (tool(h)) route = canUse(h) ? { view: 'tool', tool: h } : { view: 'overview', tool: null, denied: h };
-  else route = { view: VIEWS[h] && (h !== 'access' || canManage()) ? h : 'overview', tool: null, filter: filt && canSee(filt) ? filt : null };
+  else route = { view: VIEWS[h] && (h !== 'access' || canAddPeople()) ? h : 'overview', tool: null, filter: filt && canSee(filt) ? filt : null };
   if (pendingDenied && route.view === 'overview') { route.denied = pendingDenied; pendingDenied = null; }
   ['vOverview', 'vTool', 'vActivity', 'vBackups', 'vAccess', 'vSettings'].forEach(function (v) { $(v).classList.remove('on'); });
   var t = tool(route.tool);
@@ -1227,13 +1281,14 @@ function refreshOnLog() {
 /* ------------------------------ render: access ------------------------------ */
 var ACC = { people: null };
 function roleOptions() {
-  var opts = ['Editor', 'Viewer', 'Admin'], keep = $('xRole').value;
+  var lv = LEVEL[(me() || {}).role] || 0, opts = ['Editor', 'Viewer', 'Admin'].filter(function (r) { return LEVEL[r] <= lv; }), keep = $('xRole').value;
   $('xRole').innerHTML = opts.map(function (r) { return '<option value="' + r + '">' + esc(roleName(r)) + (AR() ? ' — ' + r : '') + '</option>'; }).join('');
   if (opts.indexOf(keep) >= 0) $('xRole').value = keep;
 }
 function toolBoxes(sel) {
   var keep = sel || [].map.call(document.querySelectorAll('#xTools input:checked'), function (i) { return i.value; });
-  $('xTools').innerHTML = TOOLS.map(function (t) { return '<label class="x-tool"><input type="checkbox" value="' + t.id + '"' + (keep.indexOf(t.id) >= 0 ? ' checked' : '') + '><span>' + esc(t.n) + '</span></label>'; }).join('');
+  var s = me() || {}, mine = s.role === 'Editor' ? (s.tools || []) : null;
+  $('xTools').innerHTML = TOOLS.filter(function (t) { return !mine || mine.indexOf(t.id) >= 0 || keep.indexOf(t.id) >= 0; }).map(function (t) { return '<label class="x-tool"><input type="checkbox" value="' + t.id + '"' + (keep.indexOf(t.id) >= 0 ? ' checked' : '') + '><span>' + esc(t.n) + '</span></label>'; }).join('');
 }
 function paintRoleHelp() {
   var r = $('xRole').value, admin = r === 'Admin';
@@ -1241,18 +1296,21 @@ function paintRoleHelp() {
   $('xHelp').textContent = ({
     Editor: L('محرر: يفتح الأدوات المتعلّم عليها ويشتغل فيها، وكل اللي يعمله بيتسجل باسمه.', 'Editor: opens the ticked tools and works in them; everything they do is recorded under their name.'),
     Viewer: L('مشاهد: يشوف أرقام وسجلات الأدوات المتعلّم عليها بس، من غير ما يفتحها أو يشتغل فيها.', 'Viewer: sees the figures and records of the ticked tools only, without opening or working in them.'),
-    Admin: L('أدمن: يفتح كل الأدوات ويشتغل فيها. إضافة الناس وإيقافهم ليك إنت بس.', 'Admin: opens and works in every tool. Adding and stopping people stays with you.')
+    Admin: L('أدمن: يفتح كل الأدوات ويشتغل فيها. إضافة الناس وإيقافهم لصاحب البوابة، أو لحد هو سمحله.', 'Admin: opens and works in every tool. Adding and stopping people stays with the owner, or with someone the owner allowed.')
   })[r] || '';
+  var ca = $('xCanAdd'); if (ca) { ca.disabled = r === 'Viewer'; if (r === 'Viewer') ca.checked = false; }
 }
 function xmsg(kind, html) { $('xMsg').innerHTML = html ? '<div class="k-note ' + kind + '">' + html + '</div>' : ''; }
 function fillForm(p) {
   $('xEmail').value = p ? p.email : ''; $('xEmail').readOnly = !!p; $('xName').value = p ? p.name : '';
   roleOptions(); $('xRole').value = p && p.role !== 'Disabled' && p.role !== 'Owner' ? p.role : 'Editor';
+  $('xCanAdd').checked = !!(p && p.canAdd);
   toolBoxes(p ? p.tools : []); paintRoleHelp(); xmsg();
   $('xFormTitle').textContent = p ? KFO.t('x_edit') + ' · ' + (p.name || p.email) : KFO.t('x_add');
 }
 async function renderAccess(force) {
-  if (!canManage()) { location.hash = 'overview'; return; }
+  if (!canAddPeople()) { location.hash = 'overview'; return; }
+  $('xSheet').hidden = !canManage(); $('xCanAddRow').hidden = !canManage();
   $('xSheet').href = 'https://docs.google.com/spreadsheets/d/' + cfg.sheetId + '/edit';
   if (!$('xTools').children.length) fillForm(null); else { roleOptions(); paintRoleHelp(); }
   if (force || !ACC.people) {
@@ -1269,7 +1327,9 @@ function paintPeople() {
     P.map(function (p) {
       var all = p.role === 'Owner' || p.role === 'Admin';
       var tl = all ? '<span class="x-chip">' + L('كل الأدوات', 'Every tool') + '</span>' : (p.tools.map(function (id) { return '<span class="x-chip">' + esc(toolName(id)) + '</span>'; }).join('') || '<span class="k-faint k-sm">—</span>');
-      var fixed = p.role === 'Owner' || p.email === s.email;
+      var fixed = p.role === 'Owner' || p.email === s.email || (s.role !== 'Owner' && (LEVEL[p.role] || 0) > (LEVEL[s.role] || 0))
+        || (s.role === 'Editor' && p.tools.some(function (t) { return (s.tools || []).indexOf(t) < 0; }));   // an editor only handles people within their own tools
+      if (p.canAdd && (p.role === 'Admin' || p.role === 'Editor')) tl += '<span class="x-chip">' + L('يضيف أشخاص', 'Adds people') + '</span>';
       return '<tr' + (p.role === 'Disabled' ? ' style="opacity:.6"' : '') + '><td><b>' + esc(p.name || p.email.split('@')[0]) + '</b><div class="k-sm k-faint" dir="ltr" style="text-align:start">' + esc(p.email) + '</div></td>' +
         '<td><span class="x-role ' + p.role + '">' + esc(roleName(p.role)) + '</span></td><td><div class="x-chips">' + tl + '</div></td>' +
         '<td class="k-sm k-dim"><bdi dir="ltr">' + esc(p.at) + '</bdi>' + (p.by ? '<div class="k-faint">' + esc(p.by.split('@')[0]) + '</div>' : '') + '</td>' +
@@ -1283,22 +1343,27 @@ async function saveMember(stop) {
   var s = me(), email = (stop || $('xEmail').value).trim().toLowerCase(), btn = $('xSave');
   var name = stop ? null : $('xName').value.trim(), role = stop ? 'Disabled' : $('xRole').value;
   var tools = stop ? null : [].map.call(document.querySelectorAll('#xTools input:checked'), function (i) { return i.value; });
-  if (s.role !== 'Owner') { xmsg('bad', esc(L('صاحب البوابة بس اللي يضيف أو يعدّل.', 'Only the portal owner adds or changes people.'))); return; }
+  if (!canAddPeople(s)) { xmsg('bad', esc(L('صاحب البوابة بس اللي يضيف أو يعدّل، أو حد هو سمحله.', 'Only the portal owner, or someone they allowed, adds or changes people.'))); return; }
+  if (!stop && (LEVEL[role] || 0) > (LEVEL[s.role] || 0)) { xmsg('bad', esc(L('تقدر تدي لحد دورك بس.', 'You can give at most your own role.'))); return; }
+  if (!stop && s.role === 'Editor' && tools.some(function (t) { return (s.tools || []).indexOf(t) < 0; })) { xmsg('bad', esc(L('تقدر تدي الأدوات اللي معاك بس.', 'You can only give tools you have yourself.'))); return; }
   if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) { xmsg('bad', esc(L('الإيميل ده مش مظبوط.', 'That email does not look right.'))); return; }
   if (!stop && ['Admin', 'Editor', 'Viewer'].indexOf(role) < 0) { xmsg('bad', esc(L('اختار الدور.', 'Pick a role.'))); return; }
   if (!stop && role !== 'Admin' && !tools.length) { xmsg('bad', esc(L('اختار أداة واحدة على الأقل.', 'Pick at least one tool.'))); return; }
   btn.disabled = true; xmsg('info', esc(L('بيحفظ…', 'Saving…')));
   try {
     var people = ACC.people || await readMembers(), cur = people.filter(function (p) { return p.email === email; })[0];
+    if (cur && s.role !== 'Owner' && (LEVEL[cur.role] || 0) > (LEVEL[s.role] || 0)) throw new Error(L('ماتقدرش تعدّل حد دوره أعلى منك.', 'You cannot change someone above your level.'));
     if (cur && (cur.role === 'Owner' || cur.email === s.email)) throw new Error(L('الصلاحيات دي ثابتة.', 'These permissions cannot be changed here.'));
     if (stop && !cur) throw new Error(L('الشخص ده مش موجود.', 'This person is not on the list.'));
     var keepTools = stop ? cur.tools : role === 'Admin' ? TOOLS.map(function (t) { return t.id; }) : tools;
     var nm = (name === null ? cur.name : (name || (cur && cur.name) || '')).slice(0, 120);
-    try { await KDB.upsert('members', [{ email: email, name: nm, role: role, tools: keepTools }], 'email'); } catch (e) { throw dbErr(e); }
+    var row = { email: email, name: nm, role: role, tools: keepTools };
+    if (HAS_CAN_ADD && s.role === 'Owner' && !stop) row.can_add = (role === 'Admin' || role === 'Editor') && $('xCanAdd').checked;
+    try { await KDB.upsert('members', [row], 'email'); } catch (e) { throw dbErr(e); }
     ACC.people = await readMembers();
     var saved = ACC.people.filter(function (p) { return p.email === email; })[0];
     if (!saved || saved.role !== role) throw new Error(L('الداتابيز ما حفظتش التعديل. اعمل تحديث وجرّب تاني.', 'The database did not keep the change. Refresh and try again.'));
-    await note(L('صلاحيات', 'Access'), email + ' → ' + role + (stop || role === 'Admin' ? '' : ' · ' + keepTools.map(toolName).join(', ')));
+    await note(L('صلاحيات', 'Access'), email + ' → ' + role + (stop || role === 'Admin' ? '' : ' · ' + keepTools.map(toolName).join(', ')) + (row.can_add ? ' · ' + L('يضيف أشخاص', 'adds people') : ''));
     if (stop) xmsg('ok', esc(L('اتوقف ' + email + '. مش هيقدر يدخل البوابة ولا يقرا أو يكتب في الداتابيز. لو كان متشير معاه شيت الفريق، شيله من زرار Share في الشيت.', email + ' was stopped. They can no longer sign in or read or write the database. If the team sheet was shared with them, remove them with the sheet’s Share button.')));
     else xmsg('ok', esc(L('اتحفظ. ابعتله لينك البوابة: ', 'Saved. Send them the portal link: ')) + '<bdi dir="ltr">' + esc(portalLink()) + '</bdi>');
     if (!stop) { $('xEmail').readOnly = true; $('xFormTitle').textContent = KFO.t('x_edit') + ' · ' + (nm || email); }
@@ -1426,7 +1491,7 @@ $('xNew').addEventListener('click', function () { fillForm(null); $('xEmail').fo
 $('xReload').addEventListener('click', function () { renderAccess(true); });
 $('xRole').addEventListener('change', paintRoleHelp);
 document.body.addEventListener('keydown', function (e) {
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.p-q[data-open]')) { e.preventDefault(); location.hash = e.target.getAttribute('data-open'); }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.p-q[data-open], .p-rs[data-open]')) { e.preventDefault(); location.hash = e.target.getAttribute('data-open'); }
 });
 ['aTool', 'aUser', 'aFrom', 'aTo'].forEach(function (id) { $(id).addEventListener('change', function () { aLimit = 200; renderActivity(); }); });
 $('aQ').addEventListener('input', function () { aLimit = 200; renderActivity(); });

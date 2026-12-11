@@ -160,3 +160,14 @@ body{overflow:hidden}
 /* Google's own sign-in button (drawn by Google in its frame) */
 .p-gid{min-height:44px;display:flex;justify-content:center}
 .p-gid iframe{max-width:100%}
+
+/* reconciliation summary (home) */
+.p-rsl{display:grid}
+.p-rs{display:flex;align-items:center;gap:12px;padding:11px 16px;border-top:1px solid var(--k-line);cursor:pointer;min-width:0}
+.p-rs:hover,.p-rs:focus-visible{background:var(--k-surface-2)}
+.p-rs .ic{flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:10px;background:var(--k-surface-3);color:var(--k-ink-dim)}
+.p-rs .ic svg{width:17px;height:17px;stroke:currentColor;fill:none}
+.p-rs .tx{flex:1;min-width:0}
+.p-rs .tx b{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p-rs .tx small{display:block;color:var(--k-dim);font-size:12px;overflow-wrap:anywhere}
+.p-rs .k-badge{flex:none}

@@ -34,11 +34,14 @@ function freshDb() {
       { email: ADMIN, name: 'Ad', role: 'Admin', tools: [], updated_by: '', updated_at: new Date().toISOString() },
       { email: GONE, name: 'Gone', role: 'Disabled', tools: ['axispay'], updated_by: '', updated_at: new Date().toISOString() }
     ],
-    activity: [], records: [], sessions: {}, calls: []
+    activity: [], records: [], statements: [], sessions: {}, calls: []
   };
 }
 let DB = freshDb();
 const roleOf = (email) => { const m = DB.members.find((x) => x.email === email); return m && m.role !== 'Disabled' ? m.role : null; };
+const LV = { Owner: 4, Admin: 3, Editor: 2, Viewer: 1, Disabled: 0 };
+/* database/003: the Owner, or an active Admin/Editor with can_add */
+const canManageDb = (email) => { const m = DB.members.find((x) => x.email === email); return !!m && m.role !== 'Disabled' && (m.role === 'Owner' || (['Admin', 'Editor'].includes(m.role) && !!m.can_add)); };
 const toolsOf = (email) => { const m = DB.members.find((x) => x.email === email); return m && m.role !== 'Disabled' ? m.tools : []; };
 const b64url = (o) => Buffer.from(JSON.stringify(o)).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 const json = (status, body, headers) => ({ status, headers: Object.assign({ 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'Content-Range' }, headers || {}), body: body === undefined ? '' : JSON.stringify(body) });
@@ -62,10 +65,11 @@ function filterRows(rows, params) {
 /* the same rules as the live Row Level Security, written plainly */
 function canRead(table, me, r) {
   const role = roleOf(me);
-  if (table === 'members') return r.email === me || role === 'Owner';     // a member always reads their own row, even when stopped
+  if (table === 'members') return r.email === me || canManageDb(me);     // a member always reads their own row, even when stopped
   if (!role) return false;
   if (table === 'activity') return r.user_email === me || role === 'Owner' || role === 'Admin' || toolsOf(me).includes(r.tool);
   if (table === 'records') return r.user_email === me || role === 'Owner';
+  if (table === 'statements') return role === 'Owner' || role === 'Admin' || toolsOf(me).includes(r.tool);
   return false;
 }
 function canWriteRecord(me, r) {
@@ -113,7 +117,17 @@ function fakeSupabase(req) {
     return json(201);
   }
   if (method === 'POST' && table === 'members') {
-    if (role !== 'Owner') return json(403, { code: '42501', message: 'new row violates row-level security policy' });
+    if (!canManageDb(me)) return json(403, { code: '42501', message: 'new row violates row-level security policy' });
+    const no = (m) => json(403, { code: '42501', message: m });
+    for (const r of list) {
+      const i0 = rows.findIndex((x) => x.email === r.email), old = i0 >= 0 ? rows[i0] : null;
+      if (role !== 'Owner') {                                              // members_guard
+        if ('can_add' in r && !!r.can_add !== !!(old && old.can_add)) return no('Only the Owner can give or remove "can add people"');
+        if (old && (old.email === me || old.role === 'Owner' || LV[old.role] > LV[role])) return no('You cannot change someone above your level');
+        if (r.role === 'Owner' || LV[r.role] > LV[role]) return no('You can give at most the ' + role + ' role');
+        if (role !== 'Admin' && (r.tools || []).some((t) => !toolsOf(me).includes(t))) return no('You can only give tools you have yourself');
+      }
+    }
     for (const r of list) {
       const i = rows.findIndex((x) => x.email === r.email), row = Object.assign({}, i >= 0 ? rows[i] : {}, r, { updated_by: me, updated_at: new Date().toISOString() });
       if (i >= 0) rows[i] = row; else rows.push(row);
@@ -125,6 +139,15 @@ function fakeSupabase(req) {
       const r = Object.assign({}, r0, { user_email: role === 'Owner' && r0.user_email ? r0.user_email : me, updated_at: new Date().toISOString() });
       if (!canWriteRecord(me, r)) return json(403, { code: '42501', message: 'new row violates row-level security policy' });
       const i = rows.findIndex((x) => x.user_email === r.user_email && x.key === r.key);
+      if (i >= 0) rows[i] = r; else rows.push(r);
+    }
+    return json(201);
+  }
+  if (method === 'POST' && table === 'statements') {
+    for (const r0 of list) {
+      if (!(role === 'Owner' || role === 'Admin' || (role === 'Editor' && toolsOf(me).includes(r0.tool)))) return json(403, { code: '42501', message: 'new row violates row-level security policy' });
+      const r = Object.assign({}, r0, { saved_by: me, saved_at: new Date().toISOString() });
+      const i = rows.findIndex((x) => x.tool === r.tool && x.channel === r.channel && x.sdate === r.sdate);
       if (i >= 0) rows[i] = r; else rows.push(r);
     }
     return json(201);
@@ -249,6 +272,7 @@ async function signIn(page, email) {
   await page.click('#fakeGoogle');
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const shot = async (pg, name) => { if (process.env.SHOTS) await pg.screenshot({ path: require('path').join(process.env.SHOTS, name + '.png'), fullPage: false }); };
 async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Date.now() < end) { if (await fn()) return true; await wait(100); } return false; }
 
 (async () => {
@@ -300,6 +324,52 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     page.once('dialog', (d) => d.accept());
     await page.click('[data-xoff="new.hire@example.com"]');
     check('owner stops a person (Disabled)', await until(() => DB.members.some((m) => m.email === 'new.hire@example.com' && m.role === 'Disabled')));
+
+    /* ---------- "can add people" (database/003) ---------- */
+    console.log('Can add people');
+    await page.click('[data-xedit="' + EDITOR + '"]');
+    check('only the Owner sees the "can add people" box', await page.isVisible('#xCanAdd'));
+    await page.check('#xCanAdd'); await page.click('#xSave');
+    check('owner gives an editor "can add people"', await until(() => !!(DB.members.find((m) => m.email === EDITOR) || {}).can_add), DB.members.find((m) => m.email === EDITOR));
+    check('the list shows who can add people', await until(async () => /يضيف أشخاص|Adds people/.test(await page.textContent('#xTable'))));
+
+    /* ---------- home: reconciliation summary ---------- */
+    console.log('Home');
+    await page.evaluate(() => { localStorage.setItem('nbe.cases', JSON.stringify({ k1: { state: 'open', found: Date.now() - 2 * 86400000, ch: 'pos' } })); location.hash = 'overview'; });
+    await until(async () => (await page.textContent('#reconSum')).length > 0);
+    const rs = await page.textContent('#reconSum');
+    check('summary lists BM Reconciliation and NBE Reconciliation', /BM Reconciliation/.test(rs) && /NBE Reconciliation/.test(rs), rs);
+    check('a late NBE follow-up shows as late', /متأخر|Late/.test(rs), rs);
+    await shot(page, 'home');
+    await page.evaluate(() => localStorage.removeItem('nbe.cases'));
+
+    /* ---------- NBE: saved statements by date (database/004) ---------- */
+    console.log('NBE saved statements');
+    const nb = await ctx.newPage(); nb.errors = []; nb.on('pageerror', (e) => nb.errors.push(String(e)));
+    await nb.goto(SITE + '/nbe-online/');
+    await until(() => nb.evaluate(() => !!(window.NBE && NBE.saveStatement)));
+    await nb.evaluate(() => { NBE.state.ch = 'pos'; NBE.render(); });
+    const head = ['Merchant Name', 'Merchant Address1', 'Merchant Address2', 'Statement Date', 'Merchant Number', 'Currency', 'Card Holder No.', 'Tran. Date', 'Trans. Approval No.', 'Trans. Amount', 'Trans. Commission', 'Trans. Net Value'];
+    const mk = (d, n) => [head].concat(Array.from({ length: n }, (_, i) => ['TEST SHOP', '', '', d, 'MER0015550000' + (i % 3), 'EGP', '400000******0000', d, String(100000 + i), '100', '0.75', '99.25']));
+    const r8 = await nb.evaluate((rows) => NBE.saveStatement('pos', '2026-12-08', rows, NBE.hash(new TextEncoder().encode(JSON.stringify(rows))), 'Merchant Statement Processor · POS'), mk('8 12 2026', 250));
+    await nb.evaluate((rows) => NBE.saveStatement('pos', '2026-12-09', rows, NBE.hash(new TextEncoder().encode(JSON.stringify(rows))), 'Merchant Statement Processor · POS'), mk('9 12 2026', 40));
+    const st8 = DB.statements.find((x) => x.sdate === '2026-12-08');
+    check('a statement loaded from the sheet is kept in the database', /Saved/.test(r8) && st8 && st8.rows_n === 250 && st8.net_cents === 250 * 9925 && st8.saved_by === OWNER, { r8, st8: st8 && Object.assign({}, st8, { body: st8.body.length }) });
+    check('it is stored compressed', st8 && st8.body.length < JSON.stringify(mk('8 12 2026', 250)).length / 3, st8 && st8.body.length);
+    const opts = await nb.evaluate(() => [...document.querySelectorAll('#srcDate option')].map((o) => o.value));
+    check('the date list shows saved dates, newest first', opts.join() === ',2026-12-09,2026-12-08', opts);
+    await nb.selectOption('#srcDate', '2026-12-08');
+    await shot(nb, 'nbe-pick');
+    check('the button names the picked date', /08 Dec 2026/.test(await nb.textContent('#srcLoad')), await nb.textContent('#srcLoad'));
+    await nb.click('#srcLoad');
+    check('picking 8 Dec loads its 250 rows', await until(() => nb.evaluate(() => NBE.state.f.pos.ms.length === 1 && NBE.state.f.pos.ms[0].meta.sd === '2026-12-08' && NBE.state.f.pos.ms[0].meta.rows === 250 && NBE.state.f.pos.ms[0].data.sheets[0].rows.length === 251)));
+    st8.rows_n = 249;                                                     // a copy that no longer ties out is refused
+    await nb.evaluate(() => { NBE.state.f.pos.ms = []; NBE.render(); });
+    await nb.selectOption('#srcDate', '2026-12-08'); await nb.click('#srcLoad');
+    check('a saved copy that does not tie out is refused', await until(async () => /does not tie out/.test(await nb.textContent('body'))) && await nb.evaluate(() => NBE.state.f.pos.ms.length === 0));
+    st8.rows_n = 250;
+    check('no script errors in NBE Reconciliation', nb.errors.length === 0, nb.errors);
+    await nb.close();
 
     /* ---------- tool data → records ---------- */
     console.log('Tool data');
@@ -355,13 +425,14 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
 
     /* ---------- editor ---------- */
     console.log('Editor');
+    DB.members.find((m) => m.email === EDITOR).can_add = false;           // a plain editor first
     ({ ctx, page } = await newPage(browser));
     await signIn(page, EDITOR);
     await until(() => page.isVisible('#app'));
     const es = await page.evaluate(() => JSON.parse(localStorage.getItem('kfo.session')));
     check('editor session holds only their tools', es.role === 'Editor' && es.tools.sort().join() === 'axispay,midlink', es);
     const nav = await page.textContent('#nav');
-    check('editor menu shows their tools and no Access page', /AxisPay/.test(nav) && /MIDLink/.test(nav) && !/ReconDesk/.test(nav) && !/(الصلاحيات|Access)\b/.test(nav), nav);
+    check('editor menu shows their tools and no Access page', /AxisPay/.test(nav) && /MIDLink/.test(nav) && !/BM Reconciliation/.test(nav) && !(await page.$('#nav a[href="#access"]')), nav);
     await page.evaluate(() => { localStorage.setItem('rd.cases', '[{"a":1}]'); localStorage.setItem('axispay.settings.v1', '{"x":1}'); });
     await page.evaluate(() => Portal.pushRecords());
     check('editor data for their tools is saved', DB.records.some((r) => r.user_email === EDITOR && r.key === 'axispay.settings.v1'));
@@ -374,6 +445,36 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await page.evaluate(() => { location.hash = 'overview'; }); await page.reload();
     check('a member switched off is signed out on the next visit', await until(async () => await page.isVisible('#gate') && /متوقفة|اتغيرت|paused|changed/.test(await page.textContent('#gErr'))), await page.textContent('#gErr'));
     DB.members.find((m) => m.email === EDITOR).role = 'Editor';
+    await ctx.close();
+
+    /* ---------- an editor the owner allowed to add people ---------- */
+    console.log('Editor who can add people');
+    DB.members.find((m) => m.email === EDITOR).can_add = true;            // as the Owner set it above
+    ({ ctx, page } = await newPage(browser));
+    await signIn(page, EDITOR);
+    await until(() => page.isVisible('#app'));
+    check('their menu has the Access page', await until(async () => !!(await page.$('#nav a[href="#access"]'))), await page.evaluate(() => localStorage.getItem('kfo.session')));
+    await page.evaluate(() => { location.hash = 'access'; });
+    await until(async () => (await page.textContent('#xTable')).includes(OWNER));
+    const roles = await page.evaluate(() => [...document.querySelectorAll('#xRole option')].map((o) => o.value));
+    check('they can give Editor or Viewer, not Admin', roles.sort().join() === 'Editor,Viewer', roles);
+    const boxes = await page.evaluate(() => [...document.querySelectorAll('#xTools input')].map((i) => i.value));
+    check('they see only their own tools to give', boxes.sort().join() === 'axispay,midlink', boxes);
+    await shot(page, 'access-delegated');
+    check('they do not see the "can add people" box', !(await page.isVisible('#xCanAdd')));
+    check('the Owner row cannot be edited by them', !(await page.$('[data-xedit="' + OWNER + '"]')) && !(await page.$('[data-xedit="' + ADMIN + '"]')));
+    check('someone with a tool they do not have cannot be edited by them', !(await page.$('[data-xedit="new.person@example.com"]')));
+    await page.fill('#xEmail', 'helper@example.com'); await page.fill('#xName', 'Helper');
+    await page.selectOption('#xRole', 'Viewer'); await page.check('#xTools input[value="axispay"]');
+    await page.click('#xSave');
+    check('they add a viewer with their own tool', await until(() => DB.members.some((m) => m.email === 'helper@example.com' && m.role === 'Viewer' && m.tools.join() === 'axispay')));
+    const forced = await page.evaluate(() => KDB.upsert('members', [{ email: 'boss@example.com', role: 'Admin', tools: [] }], 'email').then(() => 'ok', (e) => e.code));
+    check('the database refuses Admin from them', forced === '42501' && !DB.members.some((m) => m.email === 'boss@example.com'), forced);
+    const forced2 = await page.evaluate(() => KDB.upsert('members', [{ email: 'x2@example.com', role: 'Editor', tools: ['recondesk'] }], 'email').then(() => 'ok', (e) => e.code));
+    check('the database refuses a tool they do not have', forced2 === '42501', forced2);
+    DB.members.find((m) => m.email === EDITOR).can_add = false;           // the Owner takes it back
+    await page.reload();
+    check('once the Owner takes it back, the Access page is gone', await until(async () => await page.isVisible('#app') && !(await page.$('#nav a[href="#access"]'))));
     await ctx.close();
 
     /* ---------- new device: restore from the database ---------- */

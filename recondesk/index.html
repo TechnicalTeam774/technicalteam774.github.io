@@ -11,7 +11,7 @@
 </head>
 <body>
 
-<title>ReconDesk</title>
+<title>BM Reconciliation</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
@@ -108,7 +108,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .brandbox{padding:16px 16px 14px;border-bottom:1px solid var(--line)}
 .wordmark{display:flex;align-items:center;gap:9px}
 .mark{width:26px;height:26px;flex:none}
-.wordmark .wm{font-family:"IBM Plex Sans Condensed",sans-serif;font-weight:700;font-size:17px;letter-spacing:.01em}
+.wordmark .wm{font-family:"IBM Plex Sans Condensed",sans-serif;font-weight:700;font-size:17px;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .wordmark .wm b{color:var(--brand-ink);font-weight:700}
 .tagline{font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-faint);margin-top:5px;font-family:"IBM Plex Sans Condensed",sans-serif;font-weight:600}
 :root[dir="rtl"] .tagline{letter-spacing:0;font-family:"IBM Plex Sans Arabic",sans-serif}
@@ -377,7 +377,7 @@ tr:hover .rowdel,.rowdel:focus-visible{opacity:1}
           <path d="M12 21h16l7 11-7 11H12z" fill="var(--s-merchant)"/>
           <path d="M52 21H36l7 11-7 11h16z" fill="var(--brand)"/>
         </svg>
-        <span class="wm">Recon<b>Desk</b></span>
+        <span class="wm">BM <b>Reconciliation</b></span>
       </div>
       <div class="tagline" data-i18n="tagline">Settlement Reconciliation</div>
     </div>

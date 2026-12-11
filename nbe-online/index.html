@@ -5,10 +5,11 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleusercontent.com https://*.gstatic.com https://accounts.google.com; connect-src 'self' https://mvgwmahckoajxzkveary.supabase.co https://sheets.googleapis.com https://www.googleapis.com https://accounts.google.com https://oauth2.googleapis.com; frame-src 'self' https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<title>NBE Recon</title>
+<title>NBE Reconciliation</title>
 <link rel="stylesheet" href="../kit.css">
 <script src="../kit.js" data-kfo-guard data-kfo-tool="nbe-online" data-kfo-fixed-lang></script>
 <script src="../sheet.js"></script>
+<script src="../db.js"></script>
 <style>
 .nb-wrap{max-width:1240px;margin:0 auto;padding:22px 22px 48px}
 .nb-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}
@@ -28,6 +29,8 @@
 .nb-tabs .cnt{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--k-bad-bg);color:var(--k-bad);font-size:11px}
 .nb-tabs .cnt:empty{display:none}
 .nb-src{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.nb-pick{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0}
+.nb-pick select{min-width:0;max-width:100%}
 .nb-drops{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .nb-drops.one{grid-template-columns:minmax(0,1fr)}
 @media(max-width:760px){.nb-drops{grid-template-columns:minmax(0,1fr)}}
@@ -88,7 +91,7 @@ body:not(.embedded){padding-bottom:60px}
   <header class="nb-top">
     <div class="nb-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg></div>
     <div>
-      <h1>NBE Recon</h1>
+      <h1>NBE Reconciliation</h1>
       <p>NBE Online (MPI) and POS · merchant statement, bank reconciliation and follow-up</p>
     </div>
     <span class="k-spacer"></span>
@@ -120,7 +123,10 @@ body:not(.embedded){padding-bottom:60px}
         <div class="k-sm k-faint" id="srcInfo">Loads the statement the automation prepared, with no copy and paste.</div>
       </div>
       <span class="k-spacer"></span>
-      <button class="k-btn k-btn-primary" type="button" id="srcLoad">Load from the sheet</button>
+      <div class="nb-pick">
+        <select id="srcDate" aria-label="Statement date" hidden><option value="">Latest in the sheet</option></select>
+        <button class="k-btn k-btn-primary" type="button" id="srcLoad">Load from the sheet</button>
+      </div>
     </div></div>
     <div class="nb-drops" id="buildDrops">
       <label class="nb-drop" id="dMs">
@@ -375,10 +381,12 @@ async function googleToken(interactive) {
   try { var t = JSON.parse(sessionStorage.getItem('kfo.portal.tok') || 'null'); if (t && t.token && t.exp > Date.now() + 60000 && /spreadsheets/.test(t.scope || 'spreadsheets')) return t.token; } catch (e) {}
   var P = null; try { P = window.parent !== window ? window.parent.Portal : null; } catch (e) {}
   if (P && P.googleToken) return P.googleToken(interactive);
-  throw new Error('Open NBE Recon from the portal (signed in with Google) to load the sheet, or add the file below.');
+  throw new Error('Open NBE Reconciliation from the portal (signed in with Google) to load the sheet, or add the file below.');
 }
 async function loadProcessor() {
-  var ch = S.ch, tab = CH[ch].tab, btn = $('srcLoad');
+  var pick = $('srcDate').value;
+  if (pick) return loadSaved(pick);
+  var ch = S.ch, tab = CH[ch].tab, btn = $('srcLoad'), saved = '';
   btn.disabled = true; S.loading = true; $('srcInfo').textContent = 'Loading…';
   try {
     var tok = await googleToken(true);
@@ -399,6 +407,80 @@ async function loadProcessor() {
     var sd = pdate(meta.statementdate || '');
     fz.ms.push({ id: uid(), name: 'Merchant Statement Processor · ' + tab + (sd ? ' · ' + dd(sd) : ''), size: u8.length, fromSheet: true, meta: { sd: sd, status: meta.status || '', type: meta.processtype || '', rows: data, told: told }, data: { sig: sig, csv: true, sheets: [{ name: tab, rows: rows }] } });
     KFO.log('Loaded from the sheet', 'Merchant Statement Processor · ' + tab + ' · ' + data + ' rows' + (sd ? ' · ' + dd(sd) : ''));
+    saved = await saveStatement(ch, sd, rows, sig, 'Merchant Statement Processor · ' + tab);
+  } catch (e) { KFO.toast(e.message || String(e), 'bad'); }
+  finally { btn.disabled = false; S.loading = false; render(); if (saved) KFO.toast(saved, /^Saved/.test(saved) ? 'ok' : 'warn'); }
+}
+
+/* ---------- saved statements: the database keeps every date (database/004_statements.sql) ----------
+   The sheet only holds the latest run, so each statement loaded from it is
+   kept in the team database, gzip-compressed, one per channel and date. */
+var ST = { list: { online: null, pos: null }, off: false, busy: false };
+var dbOn = function () { return !ST.off && !!(window.KDB && KDB.session()); };
+var stNet = function (rows) { var c = 0; for (var i = 1; i < rows.length; i++) c += cents(rows[i][11]); return c; };
+async function gzB64(text) {
+  var buf = await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+  var u8 = new Uint8Array(buf), out = '';
+  for (var i = 0; i < u8.length; i += 0x8000) out += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(out);
+}
+async function unGzB64(b64) {
+  var bin = atob(b64), u8 = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+}
+function stErr(e) {
+  if (e && (e.status === 404 || e.code === '42P01' || e.code === 'PGRST205')) { ST.off = true; return ''; }
+  return e && (e.status === 403 || e.code === '42501') ? 'Your role can read saved statements but not save them.' : 'The database did not answer' + (e && e.status ? ' (' + e.status + ')' : '') + '.';
+}
+async function listSaved(ch, force) {
+  if (!dbOn()) { paintDates(); return; }
+  if (ST.list[ch] && !force) { paintDates(); return; }
+  try {
+    ST.list[ch] = await KDB.select('statements', { select: 'channel,sdate,rows_n,net_cents,saved_by,saved_at', tool: 'eq.nbe-online', channel: 'eq.' + ch, order: 'sdate.desc', limit: 400 });
+  } catch (e) { stErr(e); ST.list[ch] = []; }
+  paintDates();
+}
+function paintDates() {
+  var sel = $('srcDate'), list = ST.list[S.ch] || [], keep = sel.value;
+  sel.hidden = !dbOn() || !list.length;
+  sel.innerHTML = '<option value="">Latest in the sheet</option>' + list.map(function (r) {
+    return '<option value="' + r.sdate + '">' + dd(r.sdate) + ' · ' + KFO.num(r.rows_n) + ' rows · saved</option>';
+  }).join('');
+  if (list.some(function (r) { return r.sdate === keep; })) sel.value = keep;
+  $('srcLoad').textContent = sel.value ? 'Load ' + dd(sel.value) : 'Load from the sheet';
+}
+/** keep a statement loaded from the sheet; returns a line for the toast ('' when nothing to say) */
+async function saveStatement(ch, sd, rows, sig, source) {
+  if (!dbOn() || !sd || !rows || rows.length < 2) return '';
+  var have = (ST.list[ch] || []).filter(function (r) { return r.sdate === sd; })[0];
+  try {
+    var body = await gzB64(JSON.stringify(rows));
+    await KDB.upsert('statements', [{ tool: 'nbe-online', channel: ch, sdate: sd, rows_n: rows.length - 1, net_cents: stNet(rows), sig: sig, body: body, source: source }], 'tool,channel,sdate');
+    await listSaved(ch, true);
+    return 'Saved ' + dd(sd) + ' in the team database' + (have ? ' (replaced the earlier copy)' : '') + ', so it can be picked later.';
+  } catch (e) { var m = stErr(e); return m ? 'Not saved in the database: ' + m : ''; }
+}
+async function loadSaved(sd) {
+  var ch = S.ch, btn = $('srcLoad');
+  if (!dbOn()) { KFO.toast('Open NBE Reconciliation from the portal to use saved statements.', 'bad'); return; }
+  btn.disabled = true; S.loading = true; $('srcInfo').textContent = 'Loading ' + dd(sd) + '…';
+  try {
+    var got = await KDB.select('statements', { select: 'sdate,rows_n,net_cents,sig,body,source,saved_by,saved_at', tool: 'eq.nbe-online', channel: 'eq.' + ch, sdate: 'eq.' + sd });
+    var r = got[0]; if (!r) throw new Error('No saved statement for ' + dd(sd) + '.');
+    var rows = JSON.parse(await unGzB64(r.body));
+    var u8 = new TextEncoder().encode(JSON.stringify(rows)), sig = hash(u8);
+    /* tie-out: the copy must match what was saved */
+    if (rows.length - 1 !== r.rows_n || (r.sig && sig !== r.sig) || (r.net_cents !== null && stNet(rows) !== Number(r.net_cents)))
+      throw new Error('The saved copy of ' + dd(sd) + ' does not tie out (' + (rows.length - 1) + ' rows vs ' + r.rows_n + ' saved). Load it from the sheet again.');
+    var fz = S.f[ch];
+    fz.ms = fz.ms.filter(function (x) { return !x.fromSheet; });
+    if (fz.ms.some(function (x) { return x.data && x.data.sig === sig; })) { KFO.toast('That statement is already added', 'warn'); return; }
+    var by = String(r.saved_by || '').split('@')[0];
+    fz.ms.push({ id: uid(), name: (r.source || 'Merchant Statement Processor · ' + CH[ch].tab) + ' · ' + dd(sd) + ' (saved)', size: u8.length, fromSheet: true,
+                 meta: { sd: sd, status: 'Saved copy' + (by ? ' by ' + by : '') + ' · net ' + KFO.money(Number(r.net_cents || 0) / 100), type: '', rows: rows.length - 1, told: r.rows_n },
+                 data: { sig: sig, csv: true, sheets: [{ name: CH[ch].tab, rows: rows }] } });
+    KFO.log('Loaded a saved statement', CH[ch].tab + ' · ' + dd(sd) + ' · ' + (rows.length - 1) + ' rows');
   } catch (e) { KFO.toast(e.message || String(e), 'bad'); }
   finally { btn.disabled = false; S.loading = false; render(); }
 }
@@ -481,6 +563,7 @@ function xlsxRows(rows) {
 function renderBuild() {
   var C = CH[S.ch], fz = F(), box = $('bOut');
   $('srcTab').textContent = C.tab; $('msHint').textContent = C.msHint;
+  if (ST.list[S.ch] === null) { ST.list[S.ch] = []; listSaved(S.ch, true); } else paintDates();
   $('dTk').hidden = !C.tk; $('buildDrops').classList.toggle('one', !C.tk);
   var src = fz.ms.filter(function (x) { return x.fromSheet; })[0];
   if (!S.loading) $('srcInfo').textContent = src && src.meta ? 'Loaded ' + KFO.num(src.meta.rows) + ' rows' + (src.meta.sd ? ' for ' + dd(src.meta.sd) : '') + (src.meta.status ? ' · ' + src.meta.status : '') : 'Loads the statement the automation prepared, with no copy and paste.';
@@ -1166,6 +1249,7 @@ function setCh(c) { if (!CH[c]) return; S.ch = c; S.open = {}; S.memo = null; S.
 document.querySelectorAll('.nb-tabs [data-tab]').forEach(function (b) { b.addEventListener('click', function () { setTab(b.getAttribute('data-tab')); }); });
 document.querySelectorAll('.nb-seg [data-ch]').forEach(function (b) { b.addEventListener('click', function () { setCh(b.getAttribute('data-ch')); }); });
 $('srcLoad').addEventListener('click', loadProcessor);
+$('srcDate').addEventListener('change', paintDates);
 Object.keys(ZONES).forEach(function (z) {
   var d = $(ZONES[z][0]), inp = $(ZONES[z][1]);
   inp.addEventListener('change', function () { var l = inp.files; addFiles(z, l).then(function () { inp.value = ''; }); });
@@ -1181,7 +1265,7 @@ Object.keys(ZONES).forEach(function (z) {
 (function whoAmI() { var s = KFO.session(); $('who').textContent = s ? s.email : ''; })();
 KFO.mountToggles('#toggles', { lang: false });
 migrate();
-window.NBE = { state: S, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, setCh: setCh, setTab: setTab, nmid: nmid, pdate: pdate, cents: cents };
+window.NBE = { state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, setCh: setCh, setTab: setTab, nmid: nmid, pdate: pdate, cents: cents };
 var t0 = 'build', c0 = 'online';
 try { t0 = sessionStorage.getItem('nbe.tab') || 'build'; c0 = sessionStorage.getItem('nbe.ch') || (location.hash === '#pos' ? 'pos' : 'online'); } catch (e) {}
 S.ch = CH[c0] ? c0 : 'online';

@@ -20,6 +20,15 @@ begin
     ('e@rls.test', 'Editor T', 'Editor', '{axispay}'),
     ('v@rls.test', 'Viewer T', 'Viewer', '{axispay}'),
     ('x@rls.test', 'Off T', 'Disabled', '{axispay}');
+  -- 003 · people the Owner allowed to add people
+  insert into public.members (email, name, role, tools, can_add) values
+    ('ad@rls.test', 'Admin Adds', 'Admin', '{}', true),
+    ('ed@rls.test', 'Editor Adds', 'Editor', '{axispay,midlink}', true);
+  -- 004 · people with NBE Reconciliation
+  insert into public.members (email, name, role, tools) values
+    ('nb@rls.test', 'NBE Editor', 'Editor', '{nbe-online}'),
+    ('nv@rls.test', 'NBE Viewer', 'Viewer', '{nbe-online}');
+  insert into public.statements (channel, sdate, rows_n, body) values ('pos', '1999-12-08', 1, 'x');
   insert into public.activity (id, user_email, tool, action) values
     ('rlsT-1', 'o@rls.test', 'recondesk', 't'), ('rlsT-2', 'o@rls.test', 'axispay', 't'), ('rlsT-3', 'e@rls.test', 'midlink', 't');
   insert into public.records (user_email, key, tool, value) values
@@ -117,7 +126,7 @@ begin
   perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'o@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   select count(*) into n from public.members where email like '%@rls.test';
-  insert into rls_ok values ('owner reads every member', n = 5);
+  insert into rls_ok values ('owner reads every member', n = 9);
   insert into public.members (email, role, tools) values ('new@rls.test', 'Editor', '{midlink}');
   update public.members set role = 'Disabled' where email = 'new@rls.test'; get diagnostics n = row_count;
   insert into rls_ok values ('owner adds and stops a member', n = 1);
@@ -129,6 +138,89 @@ begin
   insert into rls_ok values ('a line sent twice is kept once', n = 1);
   select count(*) into n from public.records where user_email like '%@rls.test';
   insert into rls_ok values ('owner reads everyone''s records (backup copy)', n >= 3);
+  execute 'reset role';
+
+  -- ============================================================ EDITOR WHO CAN ADD PEOPLE (003)
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'ed@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.members where email like '%@rls.test';
+  insert into rls_ok values ('can-add editor sees the whole list', n >= 9);
+  insert into public.members (email, role, tools) values ('n1@rls.test', 'Viewer', '{axispay}');
+  insert into rls_ok values ('can-add editor adds a viewer with their own tool', true);
+  begin insert into public.members (email, role, tools) values ('n2@rls.test', 'Admin', '{}'); insert into rls_ok values ('can-add editor cannot give Admin', false);
+  exception when insufficient_privilege then insert into rls_ok values ('can-add editor cannot give Admin', true); end;
+  begin insert into public.members (email, role, tools) values ('n3@rls.test', 'Editor', '{recondesk}'); insert into rls_ok values ('can-add editor cannot give a tool they do not have', false);
+  exception when insufficient_privilege then insert into rls_ok values ('can-add editor cannot give a tool they do not have', true); end;
+  begin insert into public.members (email, role, tools, can_add) values ('n4@rls.test', 'Editor', '{axispay}', true); insert into rls_ok values ('can-add editor cannot pass on "can add people"', false);
+  exception when insufficient_privilege then insert into rls_ok values ('can-add editor cannot pass on "can add people"', true); end;
+  begin update public.members set role = 'Disabled' where email = 'o@rls.test'; insert into rls_ok values ('can-add editor cannot stop the Owner', false);
+  exception when insufficient_privilege then insert into rls_ok values ('can-add editor cannot stop the Owner', true); end;
+  begin update public.members set role = 'Disabled' where email = 'a@rls.test'; insert into rls_ok values ('can-add editor cannot change an Admin', false);
+  exception when insufficient_privilege then insert into rls_ok values ('can-add editor cannot change an Admin', true); end;
+  begin update public.members set tools = '{axispay,midlink,recondesk}' where email = 'ed@rls.test'; insert into rls_ok values ('can-add editor cannot change their own access', false);
+  exception when insufficient_privilege then insert into rls_ok values ('can-add editor cannot change their own access', true); end;
+  update public.members set role = 'Disabled' where email = 'v@rls.test'; get diagnostics n = row_count;
+  insert into rls_ok values ('can-add editor stops a viewer', n = 1);
+  begin delete from public.members where email = 'n1@rls.test'; get diagnostics n = row_count; insert into rls_ok values ('can-add editor cannot delete', n = 0);
+  exception when insufficient_privilege then insert into rls_ok values ('can-add editor cannot delete', true); end;
+  execute 'reset role';
+
+  -- ============================================================ ADMIN WHO CAN ADD PEOPLE (003)
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'ad@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  execute 'set local role authenticated';
+  insert into public.members (email, role, tools) values ('n5@rls.test', 'Admin', '{}');
+  insert into rls_ok values ('can-add admin adds an Admin', true);
+  begin insert into public.members (email, role) values ('n6@rls.test', 'Owner'); insert into rls_ok values ('can-add admin cannot make an Owner', false);
+  exception when insufficient_privilege then insert into rls_ok values ('can-add admin cannot make an Owner', true); end;
+  begin update public.members set can_add = true where email = 'e@rls.test'; insert into rls_ok values ('only the Owner gives "can add people"', false);
+  exception when insufficient_privilege then insert into rls_ok values ('only the Owner gives "can add people"', true); end;
+  execute 'reset role';
+
+  -- the Owner switches it off → the editor is back to normal
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'o@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  execute 'set local role authenticated';
+  update public.members set can_add = false where email = 'ed@rls.test'; get diagnostics n = row_count;
+  insert into rls_ok values ('the Owner removes "can add people"', n = 1);
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'ed@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.members where email like '%@rls.test';
+  insert into rls_ok values ('after the Owner removes it, the editor sees only their own row', n = 1);
+  begin insert into public.members (email, role) values ('n7@rls.test', 'Viewer'); insert into rls_ok values ('after the Owner removes it, the editor cannot add', false);
+  exception when insufficient_privilege then insert into rls_ok values ('after the Owner removes it, the editor cannot add', true); end;
+  execute 'reset role';
+
+  -- ============================================================ STATEMENTS (004)
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'nb@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.statements where sdate < '2000-01-01';
+  insert into rls_ok values ('NBE editor reads saved statements', n = 1);
+  insert into public.statements (channel, sdate, rows_n, body, saved_by) values ('pos', '1999-12-09', 2, 'y', 'o@rls.test');
+  select saved_by into r from public.statements where sdate = '1999-12-09';
+  insert into rls_ok values ('NBE editor saves a statement, under their own email', r = 'nb@rls.test');
+  update public.statements set body = 'z' where sdate = '1999-12-09'; get diagnostics n = row_count;
+  insert into rls_ok values ('NBE editor replaces a re-run of the same date', n = 1);
+  delete from public.statements where sdate = '1999-12-09'; get diagnostics n = row_count;
+  insert into rls_ok values ('NBE editor cannot delete a statement', n = 0);
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'nv@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.statements where sdate < '2000-01-01';
+  insert into rls_ok values ('NBE viewer reads saved statements', n = 2);
+  begin insert into public.statements (channel, sdate, body) values ('pos', '1999-12-10', 'v'); insert into rls_ok values ('NBE viewer cannot save a statement', false);
+  exception when insufficient_privilege then insert into rls_ok values ('NBE viewer cannot save a statement', true); end;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'e@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.statements where sdate < '2000-01-01';
+  insert into rls_ok values ('someone without NBE reads no statements', n = 0);
+  begin insert into public.statements (channel, sdate, body) values ('pos', '1999-12-11', 'e'); insert into rls_ok values ('someone without NBE cannot save a statement', false);
+  exception when insufficient_privilege then insert into rls_ok values ('someone without NBE cannot save a statement', true); end;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('role', 'anon')::text, true);
+  execute 'set local role anon';
+  begin select count(*) into n from public.statements; insert into rls_ok values ('not signed in: statements closed', false);
+  exception when insufficient_privilege then insert into rls_ok values ('not signed in: statements closed', true); end;
   execute 'reset role';
 
   -- ------------------------------------------------------------ report (and undo everything)
