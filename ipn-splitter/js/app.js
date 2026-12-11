@@ -81,6 +81,7 @@ en:{
   copyFail:"Copy blocked — select the table instead",
   noRecords:"No records yet.", noRequests:"No requests yet.",
   agent:"Agent", dateAs:"Date as", headerRow:"Header row",
+  trTo:"Tracker", trChange:"Change", trComment:"Comment", trUrl:"Tracker sheet link", trTab:"Tab", trAuto:"Send automatically on upload", trSave:"Save",
   total:"Total",
 
   hName:"BeneficiaryName", hAcct:"Account / IBAN", hCard:"Card", hWallet:"WalletNumber",
@@ -239,6 +240,7 @@ ar:{
   copyFail:"النسخ متوقّف — حدّد الجدول يدوي",
   noRecords:"مفيش سجلات لسه.", noRequests:"مفيش طلبات لسه.",
   agent:"المسؤول", dateAs:"شكل التاريخ", headerRow:"سطر العناوين",
+  trTo:"التراكر", trChange:"تغيير", trComment:"Comment", trUrl:"لينك شيت التراكر", trTab:"التاب", trAuto:"ابعت لوحده أول ما أرفع", trSave:"حفظ",
   total:"الإجمالي",
 
   hName:"BeneficiaryName", hAcct:"Account / IBAN", hCard:"Card", hWallet:"WalletNumber",
@@ -1262,6 +1264,7 @@ async function copyLog(){
 }
 
 function renderLog(){
+  if(window.Tracker) Tracker.render();
   const rows=logRows(), box=el("prev-log");
   el("copy-log").disabled = rows.length===0;
   el("fn-log").textContent = rows.length ? t("logCols",{n:rows.length}) : "—";
@@ -1542,6 +1545,7 @@ async function addFiles(list){
     }
   }
   renderFiles(); rebuild();
+  if(incoming.length && window.Tracker) Tracker.onUpload();
 }
 function renderFiles(){
   const ul=el("filelist");

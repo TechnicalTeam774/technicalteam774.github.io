@@ -1,0 +1,276 @@
+/* ============================================================
+   tracker.js — Instant: copy the request lines into the tracker sheet
+   When settlement files are uploaded, the same rows the daily log shows
+   (MID … Transferred amount) are appended to the team's Google tracker,
+   with Date, Agent, Comment (Weekend on Friday/Saturday) and the email of
+   who pressed. A row already in the tracker (same MID, count, amount and
+   transferred amount) is never added twice — whoever added it, wherever.
+   Loads after js/app.js and uses its globals: state, el, esc, P, logRows,
+   LANG, rebuild.
+   ============================================================ */
+(function(){
+"use strict";
+
+const CFG_KEY  = "ipn.tracker.v1";              // {sheetId, tab, auto}
+const SENT_KEY = "ipn.tracker.sent.v1";         // rowKey -> {at, by}
+const AGENT_KEY= "ipn.tracker.agent";
+const TOK_KEY  = "ipn.gtok";                    // sessionStorage only
+const PORTAL_TOK = "kfo.portal.tok";
+const SCOPE = "https://www.googleapis.com/auth/spreadsheets";
+const CLIENT = "70393119624-fcrkknbsubmp2td2o4memo81hp0hiu6r.apps.googleusercontent.com";
+const API = "https://sheets.googleapis.com/v4/spreadsheets/";
+const DEFAULT_TAB = "Instant SettlementTracker";
+const BY_HEADER = "Uploaded by";
+
+const L = (ar, en) => (typeof LANG!=="undefined" && LANG==="ar") ? ar : en;
+const lsGet=(k,d)=>{ try{ const v=JSON.parse(localStorage.getItem(k)); return v==null?d:v; }catch(e){ return d; } };
+const lsSet=(k,v)=>{ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} };
+
+let cfg = Object.assign({sheetId:"", tab:DEFAULT_TAB, auto:true}, lsGet(CFG_KEY,{}));
+const saveCfg=()=>lsSet(CFG_KEY,cfg);
+let busy=false, lastMsg=null;     // lastMsg: {kind:'ok'|'bad'|'info', text}
+
+/* ---------------- who and when ---------------- */
+function session(){ try{ return (window.KFO && KFO.session && KFO.session()) || null; }catch(e){ return null; } }
+function myEmail(){ const s=session(); return s ? s.email : ""; }
+function defaultAgent(){
+  const saved=localStorage.getItem(AGENT_KEY);
+  if(saved) return saved;
+  const s=session();
+  if(s && s.name) return s.name.split(/\s+/)[0].toLowerCase();
+  if(s && s.email) return s.email.split("@")[0];
+  return "";
+}
+/* The transfer date chosen in step 02, as a local calendar day. */
+function tDate(){
+  const v=el("tdate").value;
+  return v ? new Date(v+"T00:00:00") : new Date();
+}
+const isWeekend = d => d.getDay()===5 || d.getDay()===6;     // Friday, Saturday
+function sheetDate(d){ return `${String(d.getMonth()+1).padStart(2,"0")}/${String(d.getDate()).padStart(2,"0")}/${d.getFullYear()}`; }
+function comment(){
+  const typed=el("tr-comment").value.trim();
+  if(typed) return typed;
+  return isWeekend(tDate()) ? "Weekend" : "";
+}
+
+/* ---------------- keys for "already there" ---------------- */
+const money = n => Math.round(Number(n)*100);
+function numOf(v){
+  if(typeof v==="number") return v;
+  const s=String(v==null?"":v).replace(/[,\s]/g,"").replace(/EGP/i,"");
+  const n=Number(s); return isFinite(n)?n:NaN;
+}
+/* A request is the MID, its transaction count, its amount and what was transferred. */
+const keyOf = (mid, count, grossP, amountP) => [String(mid).trim().toUpperCase(), count==null||count===""?"":Number(count), grossP, amountP].join("|");
+const rowKey = r => keyOf(r.mid, r.declaredN, r.grossP, r.amountP);
+const plainN = p => Math.round(p)/100;
+
+function sheetRow(r, date, agent, note, by){
+  return [r.mid, r.store, r.declaredN==null?"":r.declaredN,
+          plainN(r.grossP), plainN(r.settledP), plainN(r.extraP), plainN(r.transferP), plainN(r.vatP), plainN(r.amountP),
+          sheetDate(date), agent, note, by];
+}
+
+/* ---------------- Google token ---------------- */
+function readTok(store,key){
+  try{ const t=JSON.parse(store.getItem(key)||"null");
+       if(t && t.token && t.exp>Date.now()+60000 && String(t.scope||SCOPE).split(" ").indexOf(SCOPE)>=0) return t.token; }catch(e){}
+  return null;
+}
+/* The portal's own sign-in is reused when the tool is open inside it (same tab). */
+function token(){ return readTok(sessionStorage,PORTAL_TOK) || readTok(sessionStorage,TOK_KEY); }
+
+let gisLoading=null;
+function loadGis(){
+  if(window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
+  if(gisLoading) return gisLoading;
+  gisLoading=new Promise((res,rej)=>{
+    const s=document.createElement("script");
+    s.src="https://accounts.google.com/gsi/client"; s.async=true;
+    s.onload=()=>res(); s.onerror=()=>{ gisLoading=null; rej(new Error(L("Google sign-in ما اتحملش. اتأكد من النت.","Google sign-in did not load. Check the connection."))); };
+    document.head.appendChild(s);
+  });
+  return gisLoading;
+}
+/* Must start from a click: it opens Google's window. */
+async function connect(){
+  await loadGis();
+  return new Promise((res,rej)=>{
+    const tc=google.accounts.oauth2.initTokenClient({
+      client_id:CLIENT, scope:SCOPE,
+      callback:r=>{
+        if(r.error){ rej(new Error(r.error_description||r.error)); return; }
+        const t={token:r.access_token, exp:Date.now()+(Number(r.expires_in)||3600)*1000, scope:r.scope||SCOPE};
+        try{ sessionStorage.setItem(TOK_KEY,JSON.stringify(t)); }catch(e){}
+        res(t.token);
+      },
+      error_callback:e=>rej(new Error(e && e.type==="popup_failed_to_open"
+        ? L("المتصفح منع نافذة الدخول. اسمح بالـ pop-ups للموقع.","The browser blocked the sign-in window. Allow pop-ups for this site.")
+        : L("الدخول على Google ما كملش.","Google sign-in was not completed.")))
+    });
+    tc.requestAccessToken({prompt:"", login_hint:myEmail()||undefined});
+  });
+}
+
+/* ---------------- Sheets calls ---------------- */
+async function api(tok, method, path, body){
+  const r=await fetch(API+path,{method, headers:Object.assign({Authorization:"Bearer "+tok}, body?{"Content-Type":"application/json"}:{}), body:body?JSON.stringify(body):undefined});
+  if(r.ok) return r.json();
+  let msg=""; try{ msg=(await r.json()).error.message; }catch(e){}
+  const err=new Error(
+    r.status===401 ? L("الدخول على Google انتهى. دوس ابعت للتراكر تاني.","Google sign-in expired. Press Send to tracker again.")
+  : r.status===403 ? L("حسابك مش Editor على شيت التراكر.","Your account cannot edit the tracker sheet.")
+  : r.status===404 ? L("شيت التراكر مش موجود. راجع اللينك.","Tracker sheet not found. Check the link.")
+  : r.status===400 && /Unable to parse range/i.test(msg) ? L(`مفيش تاب اسمه "${cfg.tab}" في الشيت.`,`No tab called "${cfg.tab}" in the sheet.`)
+  : `Google Sheets (${r.status}): ${msg}`);
+  err.status=r.status; throw err;
+}
+const rng = a1 => encodeURIComponent(`'${cfg.tab.replace(/'/g,"''")}'!${a1}`);
+
+/* ---------------- the send ---------------- */
+/* Rows not sent from this browser yet. */
+function pending(){
+  const sent=lsGet(SENT_KEY,{});
+  return logRows().filter(r=>!sent[rowKey(r)]);
+}
+function hasBlockers(){ return state.checks.some(c=>c[0]==="block"||c[0]==="pick"); }
+
+async function send(opts){
+  opts=opts||{};
+  if(busy) return;
+  if(!cfg.sheetId){ say("bad",L("حط لينك شيت التراكر الأول.","Paste the tracker sheet link first.")); openCfg(); return; }
+  const rows=pending();
+  if(!rows.length){ say("info",L("كل السطور اتبعتت للتراكر قبل كده.","Every row is already in the tracker.")); return; }
+  const email=myEmail();
+  if(!email){ say("bad",L("ادخل من البوابة الأول عشان نعرف مين اللي داس.","Sign in through the portal first, so the tracker knows who pressed.")); return; }
+  const agent=el("agent").value.trim();
+  if(!agent){ say("bad",L("اكتب اسم الـ Agent.","Type the Agent name.")); el("agent").focus(); return; }
+
+  let tok=token();
+  if(!tok){
+    if(opts.auto){ say("info",L("دوس «ابعت للتراكر» عشان توصل Google مرة واحدة.","Press Send to tracker once to connect Google.")); return; }
+    try{ tok=await connect(); }catch(e){ say("bad",e.message); return; }
+  }
+
+  busy=true; render(); say("info",L("بيبعت…","Sending…"));
+  try{
+    // 1. what is in the tracker already
+    const meta=await api(tok,"GET",`${cfg.sheetId}?fields=sheets.properties(sheetId,title)`);
+    const sh=(meta.sheets||[]).map(s=>s.properties).find(p=>p.title===cfg.tab);
+    if(!sh) throw new Error(L(`مفيش تاب اسمه "${cfg.tab}" في الشيت.`,`No tab called "${cfg.tab}" in the sheet.`));
+    const got=await api(tok,"GET",`${cfg.sheetId}/values/${rng("A1:M")}?valueRenderOption=UNFORMATTED_VALUE`);
+    const vals=got.values||[];
+    const there=new Set();
+    for(let i=1;i<vals.length;i++){
+      const v=vals[i]; if(!v||!v[0]) continue;
+      const g=numOf(v[3]), a=numOf(v[8]);
+      if(isNaN(g)||isNaN(a)) continue;
+      there.add(keyOf(v[0], v[2]===""||v[2]==null?"":numOf(v[2]), money(g), money(a)));
+    }
+
+    // 2. split: new rows vs rows the tracker already has
+    const date=tDate(), note=comment();
+    const fresh=[], skipped=[];
+    const seenNow=new Set();
+    for(const r of rows){
+      const k=rowKey(r);
+      if(there.has(k)) skipped.push(r);
+      else{
+        // two identical requests in this upload are both real requests
+        fresh.push(r); seenNow.add(k);
+      }
+    }
+    const sent=lsGet(SENT_KEY,{});
+    const now=new Date().toISOString();
+    for(const r of skipped) sent[rowKey(r)]={at:now, by:email, already:true};
+
+    if(fresh.length){
+      // 3. the "Uploaded by" header, once
+      const head=vals[0]||[];
+      if(!head[12]) await api(tok,"PUT",`${cfg.sheetId}/values/${rng("M1")}?valueInputOption=RAW`,{values:[[BY_HEADER]]});
+      // 4. append below the last row
+      const res=await api(tok,"POST",`${cfg.sheetId}/values/${rng("A:M")}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+        {values:fresh.map(r=>sheetRow(r,date,agent,note,email))});
+      // 5. same number formats as the rows above
+      const m=/!([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?/.exec((res.updates&&res.updates.updatedRange)||"");
+      if(m){
+        const r0=Number(m[2])-1, r1=Number(m[4]||m[2]);
+        const fmt=(c0,c1,type,pattern)=>({repeatCell:{range:{sheetId:sh.sheetId,startRowIndex:r0,endRowIndex:r1,startColumnIndex:c0,endColumnIndex:c1},
+          cell:{userEnteredFormat:{numberFormat:{type,pattern}}},fields:"userEnteredFormat.numberFormat"}});
+        await api(tok,"POST",`${cfg.sheetId}:batchUpdate`,{requests:[fmt(3,9,"NUMBER","#,##0.00"),fmt(9,10,"DATE","mm/dd/yyyy")]});
+      }
+      for(const r of fresh) sent[rowKey(r)]={at:now, by:email};
+    }
+    // keep the memory bounded
+    const keys=Object.keys(sent);
+    if(keys.length>4000) keys.sort((a,b)=>String(sent[a].at).localeCompare(String(sent[b].at))).slice(0,keys.length-4000).forEach(k=>delete sent[k]);
+    lsSet(SENT_KEY,sent);
+
+    const sum=fresh.reduce((s,r)=>s+r.amountP,0);
+    let text = fresh.length
+      ? L(`اتضاف ${fresh.length} سطر للتراكر · ${P.fmt(sum)} · ${sheetDate(date)}${note?" · "+note:""}`,
+          `Added ${fresh.length} ${fresh.length===1?"row":"rows"} to the tracker · ${P.fmt(sum)} · ${sheetDate(date)}${note?" · "+note:""}`)
+      : L("مفيش سطور جديدة.","No new rows.");
+    if(skipped.length) text += L(` · ${skipped.length} سطر كان موجود قبل كده ومتضافش تاني (${skipped.map(r=>r.mid).join(", ")})`,
+                                 ` · ${skipped.length} already in the tracker, not added again (${skipped.map(r=>r.mid).join(", ")})`);
+    say(fresh.length?"ok":"info", text);
+    if(fresh.length && window.KFO && KFO.log) KFO.log("Tracker", `${fresh.length} rows · ${P.fmt(sum)} · ${sheetDate(date)}`);
+  }catch(e){
+    if(e.status===401){ try{ sessionStorage.removeItem(TOK_KEY); }catch(_){} }
+    say("bad",e.message);
+  }finally{ busy=false; render(); }
+}
+
+/* Called by app.js after files are read. */
+function onUpload(){
+  if(!cfg.auto || !cfg.sheetId) { render(); return; }
+  if(!pending().length) { render(); return; }
+  if(hasBlockers()){ say("info",L("فيه مشكلة في الملفات (Blocker). صلّحها وبعدين دوس «ابعت للتراكر».","The files have a blocker. Fix it, then press Send to tracker.")); return; }
+  send({auto:true});
+}
+
+/* ---------------- UI ---------------- */
+function say(kind,text){ lastMsg={kind,text}; render(); }
+function render(){
+  const box=el("tr-status"); if(!box) return;
+  const n=logRows().length, left=n?pending().length:0;
+  const btn=el("tr-send");
+  btn.disabled = busy || !left;
+  btn.textContent = busy ? L("بيبعت…","Sending…") : left ? L(`ابعت للتراكر (${left})`,`Send to tracker (${left})`) : L("ابعت للتراكر","Send to tracker");
+  el("tr-sheet").textContent = cfg.sheetId ? `${cfg.tab}` : L("مفيش شيت متحدد","No sheet set");
+  el("tr-comment").placeholder = isWeekend(tDate()) ? "Weekend" : L("فاضي (اكتب للأعياد)","empty (type for holidays)");
+  const line = lastMsg ? lastMsg : (n && !left ? {kind:"ok", text:L("سطور الرفعة دي كلها في التراكر.","All rows of this upload are in the tracker.")} : null);
+  box.className="tr-status"+(line?" "+line.kind:"");
+  box.textContent=line?line.text:"";
+}
+function openCfg(){
+  el("tr-url").value = cfg.sheetId ? "https://docs.google.com/spreadsheets/d/"+cfg.sheetId : "";
+  el("tr-tab").value = cfg.tab;
+  el("tr-auto").checked = !!cfg.auto;
+  el("tr-cfg").hidden=false; el("tr-url").focus();
+}
+function saveCfgUI(){
+  const v=el("tr-url").value.trim();
+  const m=/\/d\/([A-Za-z0-9_-]{20,})/.exec(v);
+  const id=m?m[1]:(/^[A-Za-z0-9_-]{20,}$/.test(v)?v:"");
+  if(v && !id){ say("bad",L("اللينك ده مش لينك Google Sheet.","That is not a Google Sheets link.")); return; }
+  cfg.sheetId=id; cfg.tab=el("tr-tab").value.trim()||DEFAULT_TAB; cfg.auto=el("tr-auto").checked;
+  saveCfg(); el("tr-cfg").hidden=true; lastMsg=null; render();
+}
+
+function init(){
+  if(!el("tr-send")) return;
+  const a=defaultAgent(); if(a) el("agent").value=a;
+  el("agent").addEventListener("change",()=>{ const v=el("agent").value.trim(); if(v) localStorage.setItem(AGENT_KEY,v); });
+  el("tr-send").addEventListener("click",()=>send());
+  el("tr-edit").addEventListener("click",()=>{ el("tr-cfg").hidden ? openCfg() : (el("tr-cfg").hidden=true); });
+  el("tr-save").addEventListener("click",saveCfgUI);
+  el("tdate").addEventListener("change",render);
+  if(!cfg.sheetId) lastMsg={kind:"info", text:L("حط لينك شيت التراكر مرة واحدة من «تغيير».","Paste the tracker sheet link once, under Change.")};
+  render();
+}
+
+window.Tracker={onUpload, render, send, _rowKey:rowKey};
+init();
+})();

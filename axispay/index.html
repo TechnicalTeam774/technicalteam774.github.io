@@ -33,6 +33,16 @@
 .ax-mail-h{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--k-surface-2);border-bottom:1px solid var(--k-line)}
 .ax-mail-h b{font-size:12.5px}
 .ax-mail pre{margin:0;padding:14px;font:13px/1.6 var(--k-font);white-space:pre-wrap;color:var(--k-ink)}
+.ax-calc{border:1px solid var(--k-line);border-radius:var(--k-r);padding:14px;display:grid;gap:12px;background:var(--k-surface-2)}
+.ax-calc-in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,150px);gap:12px}
+.ax-calc-in input{font-family:var(--k-font-num);font-size:17px;text-align:end}
+.ax-calc-out{display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap}
+.ax-calc-out>div{min-width:0}
+.ax-calc-v{font-size:17px;font-weight:600;margin-top:4px;overflow-wrap:anywhere}
+.ax-calc-main{font-size:22px;color:var(--k-primary)}
+.ax-calc-out .k-btn{margin-inline-start:auto}
+.ax-lim{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+@media(max-width:560px){.ax-calc-in{grid-template-columns:minmax(0,1fr)}}
 .ax-status{display:flex;align-items:center;gap:8px}
 dialog.ax-dlg{border:1px solid var(--k-line);border-radius:var(--k-r-lg);padding:0;background:var(--k-surface);color:var(--k-ink);box-shadow:var(--k-shadow-lg);width:min(560px,calc(100vw - 32px))}
 dialog.ax-dlg::backdrop{background:rgba(9,15,12,.45)}
@@ -70,6 +80,20 @@ body:not(.embedded){padding-bottom:60px}
         <div class="k-row" style="align-items:flex-end">
           <div class="k-field" style="flex:0 1 200px;min-width:170px"><label for="day">Date</label><input type="date" id="day"></div>
           <div class="k-sm k-faint" id="dayInfo" style="padding-bottom:10px"></div>
+        </div>
+        <div class="ax-calc" id="calc">
+          <div class="ax-calc-in">
+            <div class="k-field"><label for="bal">AxisPay balance now (from their portal)</label>
+              <input id="bal" inputmode="decimal" autocomplete="off" placeholder="e.g. 9,200,000 or 9.2m"></div>
+            <div class="k-field"><label for="calcKind">Target</label>
+              <select id="calcKind"><option value="auto">Auto</option><option value="daily">Working day</option><option value="weekend">Weekend</option></select></div>
+          </div>
+          <div class="ax-calc-out">
+            <div><div class="k-eyebrow">Target balance</div><div class="ax-calc-v k-num" id="calcTarget">—</div><div class="k-sm k-faint" id="calcWhy"></div></div>
+            <div><div class="k-eyebrow">Transfer</div><div class="ax-calc-v ax-calc-main k-num" id="calcOut">—</div></div>
+            <button class="k-btn" type="button" id="useCalc" disabled>Use</button>
+          </div>
+          <div class="k-sm k-faint k-num" id="calcMath" style="overflow-wrap:anywhere"></div>
         </div>
         <div class="ax-amount">
           <div class="k-field"><label for="amt">Amount (EGP)</label>
@@ -134,6 +158,16 @@ body:not(.embedded){padding-bottom:60px}
     <div class="k-field"><span class="k-lbl">Bank holidays — AxisPay is not sent on these days</span>
       <div class="k-row"><input type="date" id="sHolDate" style="flex:1"><button class="k-btn k-btn-sm" type="button" id="sHolAdd">Add</button></div>
       <div class="ax-hol" id="sHol" style="margin-top:8px"></div>
+    </div>
+    <div class="k-field"><span class="k-lbl">Balance targets (Axis Daily Transfer Limits) — weekend = the next day is Friday, Saturday or a bank holiday</span>
+      <div class="ax-lim">
+        <div class="k-field"><label for="lDays">First days of month</label><input id="lDays" class="k-num" inputmode="numeric"></div>
+        <div class="k-field"><label for="lFD">First days · working</label><input id="lFD" class="k-num"></div>
+        <div class="k-field"><label for="lFW">First days · weekend</label><input id="lFW" class="k-num"></div>
+        <div class="k-field"><label for="lRD">Rest · working</label><input id="lRD" class="k-num"></div>
+        <div class="k-field"><label for="lRW">Rest · weekend</label><input id="lRW" class="k-num"></div>
+        <div class="k-field"><label for="lStep">Round up to</label><input id="lStep" class="k-num"></div>
+      </div>
     </div>
     <div class="k-sm k-faint">Weekend: Friday and Saturday.</div>
     <div class="k-row"><span class="k-spacer"></span><button class="k-btn k-btn-primary" type="button" id="sSave">Save settings</button></div>

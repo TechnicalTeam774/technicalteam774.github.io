@@ -177,7 +177,8 @@ var nowHM = function () { return KFO.cairo().slice(11, 16); };
 /* ------------------------------ storage ------------------------------ */
 var SKEY = 'axispay.settings.v1', DKEY = 'axispay.days.v1';
 var MS_SETTINGS = 'morningSettlement.settings.v1', MS_DAY = 'morningSettlement.day.v1';
-var DEF = { name: 'AxisPay for Electronic Payments', account: '60010951645', swift: 'BCBIEGCXXXX', feeRate: 0.65, weekend: [5, 6], holidays: [] };
+var DEF = { name: 'AxisPay for Electronic Payments', account: '60010951645', swift: 'BCBIEGCXXXX', feeRate: 0.65, weekend: [5, 6], holidays: [],
+            limits: { firstDays: 10, firstDaily: 3000000000, firstWeekend: 5000000000, restDaily: 2500000000, restWeekend: 4500000000, step: 100000000 } };
 var read = function (k, f) { try { var s = localStorage.getItem(k); return s ? JSON.parse(s) : f; } catch (e) { return f; } };
 var write = function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
 
@@ -202,6 +203,7 @@ function migrate() {
 }
 migrate();
 var settings = Object.assign({}, DEF, read(SKEY, {}));
+settings.limits = Object.assign({}, DEF.limits, settings.limits || {});
 var days = read(DKEY, {});
 var saveDays = function () { write(DKEY, days); };
 var saveSettings = function () { write(SKEY, settings); };
@@ -228,6 +230,7 @@ function render(keepInput) {
   $('day').value = cur;
   $('dayInfo').textContent = WEEKDAYS[weekday(cur)] + ' · ' + dateLabel(cur);
   if (!keepInput) $('amt').value = c ? fm(c) : '';
+  renderCalc();
   $('fee').textContent = c ? fm(fee(c)) : '—';
   $('feeRate').textContent = String(settings.feeRate);
 
@@ -274,15 +277,64 @@ function renderMonth() {
   $('monthLabel').textContent = MONTHS[+p[1] - 1] + ' ' + p[0] + ' · total sent to AxisPay';
   $('monthTotal').textContent = fm(tot);
   $('monthMeta').textContent = rows.length ? rows.length + ' day' + (rows.length === 1 ? '' : 's') + ' · fee ' + fm(ftot) + ' · ' + sent + ' sheet' + (sent === 1 ? '' : 's') + ' downloaded' : 'No transfers this month';
-  $('hist').innerHTML = rows.length ? '<table class="k-table"><thead><tr><th>Date</th><th>Day</th><th class="k-n">Amount</th><th class="k-n">Fee</th><th>Sheet</th><th>By</th></tr></thead><tbody>' +
+  $('hist').innerHTML = rows.length ? '<table class="k-table"><thead><tr><th>Date</th><th>Day</th><th class="k-n">Balance</th><th class="k-n">Amount</th><th class="k-n">Fee</th><th>Sheet</th><th>By</th></tr></thead><tbody>' +
     rows.map(function (k) {
       var r = days[k], dl = lastDownload(r);
       return '<tr' + (k === cur ? ' style="background:var(--k-accent-soft)"' : '') + '><td class="k-num">' + esc(dateLabel(k)) + '</td><td class="k-dim">' + WEEKDAYS[weekday(k)].slice(0, 3) +
-        '</td><td class="k-n">' + fm(r.cents) + '</td><td class="k-n k-dim">' + fm(fee(r.cents)) + '</td><td>' +
+        '</td><td class="k-n k-dim">' + (r.balance != null ? fm(r.balance) : '') + '</td><td class="k-n">' + fm(r.cents) + '</td><td class="k-n k-dim">' + fm(fee(r.cents)) + '</td><td>' +
         (dl ? (dl.cents !== r.cents ? '<span class="k-badge k-badge-bad">changed</span>' : '<span class="k-badge k-badge-ok">' + esc(dl.at) + '</span>') + (r.downloads.length > 1 ? ' <span class="k-badge k-badge-warn">×' + r.downloads.length + '</span>' : '') : '<span class="k-badge k-badge-mute">not yet</span>') +
         '</td><td class="k-sm k-dim">' + esc((dl && dl.by) || r.by || '') + '</td></tr>';
     }).join('') + '</tbody><tfoot><tr><td colspan="2">Total</td><td class="k-n">' + fm(tot) + '</td><td class="k-n">' + fm(ftot) + '</td><td colspan="2"></td></tr></tfoot></table>'
     : '<div class="k-empty">No transfers recorded for this month.</div>';
+}
+
+/* ------------------------------ top-up calculator ------------------------------
+   AxisPay must hold a set balance each morning (Axis Daily Transfer Limits):
+   days 1–10 of the month 30M on a working day, 50M before a weekend; from the
+   11th 25M and 45M. The transfer tops their portal balance up to that target,
+   rounded UP to a whole million, so they never start the day short.
+   "Weekend" = the next day is a Friday/Saturday or a bank holiday, because
+   AxisPay is not sent on those days and today's transfer must cover them.   */
+var addDays = function (iso, n) { var d = dFromIso(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+var offDay = function (iso) { return isWeekend(iso) || isHoliday(iso); };
+function targetFor(iso, kind) {
+  var L = settings.limits, first = dFromIso(iso).getUTCDate() <= Number(L.firstDays);
+  var wk = kind === 'weekend' ? true : kind === 'daily' ? false : (offDay(iso) || offDay(addDays(iso, 1)));
+  return { cents: first ? (wk ? L.firstWeekend : L.firstDaily) : (wk ? L.restWeekend : L.restDaily),
+           weekend: wk, band: first ? 'days 1–' + L.firstDays : 'day ' + (Number(L.firstDays) + 1) + ' to month end' };
+}
+/** target − balance, rounded up to the step (1M); never negative. */
+function topUp(targetC, balanceC, stepC) {
+  var gap = targetC - balanceC;
+  if (gap <= 0) return 0;
+  stepC = stepC > 0 ? stepC : 100;
+  return Math.ceil(gap / stepC) * stepC;
+}
+var calcKind = 'auto';
+function renderCalc() {
+  var d = dayRec(), bal = parseAmount($('bal').value);
+  var t = targetFor(cur, calcKind);
+  $('calcTarget').textContent = fm(t.cents);
+  $('calcWhy').textContent = (t.weekend ? 'Weekend' : 'Working day') + ' · ' + t.band + (calcKind === 'auto' && t.weekend && !offDay(cur) ? ' · next day is off' : '');
+  if (bal === null || bal === undefined) {
+    $('calcOut').textContent = '—'; $('calcMath').textContent = bal === undefined ? 'Type the balance like 9,200,000 or 9.2m' : 'Type the balance shown on the AxisPay portal';
+    $('useCalc').disabled = true; return;
+  }
+  var step = Number(settings.limits.step) || 100000000, need = topUp(t.cents, bal, step);
+  $('calcOut').textContent = fm(need);
+  $('calcMath').textContent = need ? fm(t.cents) + ' − ' + fm(bal) + ' = ' + fm(t.cents - bal) + ' → rounded up to ' + fm(need)
+                                   : 'Balance already covers the target. No transfer needed.';
+  $('useCalc').disabled = !need || (d && d.cents === need);
+  $('useCalc').textContent = need ? 'Use ' + fmShort(need) : 'Use';
+}
+function useCalc() {
+  var bal = parseAmount($('bal').value); if (bal === null || bal === undefined) return;
+  var t = targetFor(cur, calcKind), need = topUp(t.cents, bal, Number(settings.limits.step) || 100000000);
+  if (!need) return;
+  setAmount(need);
+  var d = days[cur]; if (d) { d.balance = bal; d.target = t.cents; saveDays(); }
+  KFO.log('Top-up calculated', 'balance ' + fm(bal) + ' · target ' + fm(t.cents) + ' · transfer ' + fm(need));
+  render();
 }
 
 /* ------------------------------ actions ------------------------------ */
@@ -358,6 +410,8 @@ function paintHol() {
   }).join('') : '<span class="k-sm k-faint">No holidays added.</span>';
 }
 function openSettings() {
+  var Lm = settings.limits; $('lDays').value = Lm.firstDays; $('lFD').value = fmShort(Lm.firstDaily); $('lFW').value = fmShort(Lm.firstWeekend);
+  $('lRD').value = fmShort(Lm.restDaily); $('lRW').value = fmShort(Lm.restWeekend); $('lStep').value = fmShort(Lm.step);
   $('sName').value = settings.name; $('sAcct').value = settings.account; $('sSwift').value = settings.swift; $('sFee').value = settings.feeRate;
   paintHol(); $('settings').showModal();
 }
@@ -365,12 +419,22 @@ function saveSettingsForm() {
   var f = Number(String($('sFee').value).replace(',', '.'));
   if (!(f >= 0 && f < 10)) { KFO.toast('Fee rate looks wrong', 'bad'); return; }
   if (!$('sName').value.trim() || !$('sAcct').value.trim() || !$('sSwift').value.trim()) { KFO.toast('Name, account and SWIFT are all needed', 'bad'); return; }
+  var lim = { firstDays: Number($('lDays').value), firstDaily: parseAmount($('lFD').value), firstWeekend: parseAmount($('lFW').value),
+              restDaily: parseAmount($('lRD').value), restWeekend: parseAmount($('lRW').value), step: parseAmount($('lStep').value) };
+  if (!(lim.firstDays >= 1 && lim.firstDays <= 30 && Math.floor(lim.firstDays) === lim.firstDays)) { KFO.toast('First days must be a whole number from 1 to 30', 'bad'); return; }
+  if (['firstDaily', 'firstWeekend', 'restDaily', 'restWeekend', 'step'].some(function (k) { return !lim[k]; })) { KFO.toast('Every limit needs an amount, like 30m', 'bad'); return; }
+  settings.limits = lim;
   settings.name = $('sName').value.trim(); settings.account = $('sAcct').value.trim(); settings.swift = $('sSwift').value.trim().toUpperCase(); settings.feeRate = f;
-  saveSettings(); KFO.log('Settings changed', settings.name + ' · ' + settings.account + ' · ' + settings.feeRate + '%');
+  saveSettings(); KFO.log('Settings changed', settings.name + ' · ' + settings.account + ' · ' + settings.feeRate + '% · limits ' + [lim.firstDaily, lim.firstWeekend, lim.restDaily, lim.restWeekend].map(amountWords).join('/'));
   $('settings').close(); render(); KFO.toast('Settings saved');
 }
 
 /* ------------------------------ wiring ------------------------------ */
+var bal = $('bal');
+bal.addEventListener('input', renderCalc);
+bal.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); if (!$('useCalc').disabled) useCalc(); } });
+$('calcKind').addEventListener('change', function () { calcKind = $('calcKind').value; renderCalc(); });
+$('useCalc').addEventListener('click', useCalc);
 var amt = $('amt');
 amt.addEventListener('input', function () {
   var v = parseAmount(amt.value);
@@ -390,7 +454,8 @@ amt.addEventListener('blur', function () {
   if (v === undefined) return;
   if ((v || 0) !== (d ? d.cents : 0)) setAmount(v || null);
 });
-$('day').addEventListener('change', function () { if (/^\d{4}-\d{2}-\d{2}$/.test($('day').value)) { cur = $('day').value; render(); } });
+var loadBal = function () { var d = dayRec(); $('bal').value = d && d.balance != null ? fm(d.balance) : ''; };
+$('day').addEventListener('change', function () { if (/^\d{4}-\d{2}-\d{2}$/.test($('day').value)) { cur = $('day').value; loadBal(); render(); } });
 $('download').addEventListener('click', download);
 $('copyMail').addEventListener('click', copyMail);
 $('export').addEventListener('click', exportMonth);
@@ -415,15 +480,16 @@ $('sHol').addEventListener('click', function (e) {
 /* another tab or the portal changed the records */
 addEventListener('storage', function (e) {
   if (e.key === DKEY) { days = read(DKEY, {}); render(); }
-  if (e.key === SKEY) { settings = Object.assign({}, DEF, read(SKEY, {})); render(); }
+  if (e.key === SKEY) { settings = Object.assign({}, DEF, read(SKEY, {})); settings.limits = Object.assign({}, DEF.limits, settings.limits || {}); render(); }
 });
 
 KFO.mountToggles('#toggles', { lang: false });
 if (KFO.embedded) document.body.classList.add('embedded');
 var s = KFO.session();
 $('who').innerHTML = s ? '<span class="k-avatar">' + esc((s.name || s.email).charAt(0).toUpperCase()) + '</span>' + esc(s.email) : '';
+loadBal();
 render();
 
 /* exposed for checks */
-window.AxisPay = { parseAmount: parseAmount, fee: fee, amountWords: amountWords, dateLabel: dateLabel, sheetAxis: sheetAxis, writeXlsx: writeXlsx, fm: fm };
+window.AxisPay = { parseAmount: parseAmount, fee: fee, amountWords: amountWords, dateLabel: dateLabel, sheetAxis: sheetAxis, writeXlsx: writeXlsx, fm: fm, topUp: topUp, targetFor: targetFor };
 })();

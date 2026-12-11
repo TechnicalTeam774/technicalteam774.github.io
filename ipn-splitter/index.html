@@ -2,7 +2,7 @@
 <html lang="en" dir="ltr" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://sheets.googleapis.com https://accounts.google.com https://oauth2.googleapis.com; worker-src 'self' blob:; frame-src 'self' https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script src="../kit.js" data-kfo-sync data-kfo-guard data-kfo-tool="ipn-splitter"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
@@ -249,6 +249,18 @@ button.dl:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 button.dl:disabled{background:var(--line);border-color:var(--line);color:var(--faint);cursor:not-allowed}
 button.dl.done{background:var(--ink);border-color:var(--ink);color:var(--on-ink)}
 
+.tr-bar,.tr-cfg{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--line-2)}
+.tr-cfg{background:var(--sunk)}
+.tr-bar .sp{flex:1}
+.tr-lbl{font-family:var(--mono);font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--faint);white-space:nowrap}
+html[lang="ar"] .tr-lbl{font-family:var(--ar);letter-spacing:0;text-transform:none;font-size:12px}
+.tr-sheet{font-size:12.5px;overflow-wrap:anywhere}
+.tr-link{background:none;border:0;padding:0;color:var(--seal);font:inherit;font-size:12px;text-decoration:underline;cursor:pointer}
+.tr-status{padding:0 16px;font-size:12.5px;overflow-wrap:anywhere}
+.tr-status:empty{display:none}
+.tr-status.ok,.tr-status.bad,.tr-status.info{padding:8px 16px;border-top:1px solid var(--line-2)}
+.tr-status.ok{color:var(--seal-ink)} .tr-status.bad{color:#B3261E} .tr-status.info{color:var(--muted)}
+[data-theme="dark"] .tr-status.ok{color:var(--seal-lit)} [data-theme="dark"] .tr-status.bad{color:#F2B8B5}
 .logset{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .mini{display:flex;align-items:center;gap:6px}
 .mini label{font-family:var(--mono);font-size:9.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--faint);white-space:nowrap}
@@ -601,6 +613,24 @@ html[lang="ar"] .mgrid .fld select{font-family:var(--ar)}
         </div>
         <button class="dl" id="copy-log" data-t="copyLog" disabled></button>
       </div>
+      <div class="tr-bar">
+        <span class="mini"><span class="tr-lbl" data-t="trTo"></span>
+          <b class="tr-sheet" id="tr-sheet">—</b>
+          <button class="tr-link" type="button" id="tr-edit" data-t="trChange"></button></span>
+        <span class="mini"><label for="tr-comment" data-t="trComment"></label>
+          <input type="text" id="tr-comment" size="14" autocomplete="off"></span>
+        <span class="sp"></span>
+        <button class="dl" type="button" id="tr-send" disabled></button>
+      </div>
+      <div class="tr-cfg" id="tr-cfg" hidden>
+        <span class="mini" style="flex:1 1 320px"><label for="tr-url" data-t="trUrl"></label>
+          <input type="text" id="tr-url" style="flex:1" placeholder="https://docs.google.com/spreadsheets/d/…"></span>
+        <span class="mini"><label for="tr-tab" data-t="trTab"></label>
+          <input type="text" id="tr-tab" size="22"></span>
+        <span class="mini chk-inline"><input type="checkbox" id="tr-auto"><label for="tr-auto" data-t="trAuto"></label></span>
+        <button class="dl" type="button" id="tr-save" data-t="trSave"></button>
+      </div>
+      <div class="tr-status" id="tr-status" role="status" aria-live="polite"></div>
       <div id="prev-log"></div>
     </div>
   </section>
@@ -638,6 +668,7 @@ html[lang="ar"] .mgrid .fld select{font-family:var(--ar)}
 
 
 <script src="js/app.js"></script>
+<script src="js/tracker.js"></script>
 
 <a href="../tools/" id="suiteNav" title="كل أدوات العمليات المالية" style="position:fixed;left:14px;bottom:14px;z-index:2147483000;display:inline-flex;align-items:center;gap:7px;background:#17222E;color:#fff;text-decoration:none;font:500 12px/1 'IBM Plex Sans',system-ui,sans-serif;padding:9px 13px;border-radius:999px;box-shadow:0 3px 14px -5px rgba(0,0,0,.55);opacity:.84"><svg width="11" height="11" viewBox="0 0 12 12" fill="#fff" aria-hidden="true"><rect width="5" height="5" rx="1"/><rect x="7" width="5" height="5" rx="1"/><rect y="7" width="5" height="5" rx="1"/><rect x="7" y="7" width="5" height="5" rx="1"/></svg>كل الأدوات</a>
 </body>
