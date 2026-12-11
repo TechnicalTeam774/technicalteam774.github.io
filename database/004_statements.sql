@@ -1,4 +1,4 @@
--- 004 · statements — NOT applied yet (needs the owner's go-ahead)
+-- 004 · statements — applied to kashier-finops on 2026-12-11 (migration 20261211184900)
 -- Keeps every merchant statement loaded from the Merchant Statement Processor
 -- sheet, one per channel and statement date, so NBE Reconciliation can pick
 -- an older date (the sheet only holds the latest run).

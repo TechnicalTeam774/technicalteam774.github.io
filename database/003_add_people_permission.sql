@@ -1,4 +1,4 @@
--- 003 · add_people_permission — NOT applied yet (needs the owner's go-ahead)
+-- 003 · add_people_permission — applied to kashier-finops on 2026-12-11 (migration 20261211184853)
 -- The Owner can let an Admin or Editor add people ("can add people").
 -- Rules for someone who has it (and is not the Owner):
 --   1. They see the whole Access list.
