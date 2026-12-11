@@ -539,7 +539,7 @@
     '</styleSheet>';
 
   /* tabs: [{name, head:[…], rows:[[…]], colStyle:[…], widths:[…], totalRow:bool, freeze:bool}] */
-  function write(tabs, filename) {
+  function xlsxFiles(tabs) {
     var sheetXml = tabs.map(function (tab, ti) {
       var head = tab.head || [];
       var cs = tab.colStyle || [];
@@ -630,10 +630,62 @@
       { name: 'xl/styles.xml', data: STYLES }
     ];
     sheetXml.forEach(function (x, i) { files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', data: x }); });
-
-    var blob = zipStore(files);
+    return files;
+  }
+  function write(tabs, filename) {
+    var blob = zipStore(xlsxFiles(tabs));
     if (filename) save(blob, filename);
     return blob;
+  }
+  /* the same workbook, compressed — far smaller for big sheets (falls back to stored) */
+  async function writeZ(tabs, filename) {
+    var files = xlsxFiles(tabs), blob;
+    try { blob = await zipDeflate(files); } catch (e) { blob = zipStore(files); }
+    if (filename) save(blob, filename);
+    return blob;
+  }
+  async function zipDeflate(files) {
+    if (typeof CompressionStream === 'undefined') return zipStore(files);
+    var parts = [], central = [], off = 0;
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i], name = TE.encode(f.name);
+      var data = typeof f.data === 'string' ? TE.encode(f.data) : f.data;
+      var crc = crc32(data);
+      var comp = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+      var lh = new Uint8Array(30 + name.length), dv = new DataView(lh.buffer);
+      dv.setUint32(0, 0x04034B50, true);
+      dv.setUint16(4, 20, true);
+      dv.setUint16(6, 0x0800, true);          // UTF-8 names
+      dv.setUint16(8, 8, true);               // deflate
+      dv.setUint32(14, crc, true);
+      dv.setUint32(18, comp.length, true);
+      dv.setUint32(22, data.length, true);
+      dv.setUint16(26, name.length, true);
+      lh.set(name, 30);
+      parts.push(lh, comp);
+      var cd = new Uint8Array(46 + name.length), cv = new DataView(cd.buffer);
+      cv.setUint32(0, 0x02014B50, true);
+      cv.setUint16(4, 20, true); cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 8, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, comp.length, true);
+      cv.setUint32(24, data.length, true);
+      cv.setUint16(28, name.length, true);
+      cv.setUint32(42, off, true);
+      cd.set(name, 46);
+      central.push(cd);
+      off += lh.length + comp.length;
+    }
+    var cs = central.reduce(function (s, c) { return s + c.length; }, 0);
+    var end = new Uint8Array(22), ev = new DataView(end.buffer);
+    ev.setUint32(0, 0x06054B50, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, cs, true);
+    ev.setUint32(16, off, true);
+    var blobParts = parts.concat(central); blobParts.push(end);
+    return new Blob(blobParts, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
 
   function csv(rows, filename) {
@@ -806,5 +858,5 @@
     };
   }
 
-  root.SHEET = { read: read, write: write, csv: csv, grid: grid, save: save, zipStore: zipStore };
+  root.SHEET = { read: read, write: write, writeZ: writeZ, csv: csv, grid: grid, save: save, zipStore: zipStore };
 })(window);
