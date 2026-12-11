@@ -437,6 +437,8 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await page.evaluate(() => Portal.pushRecords());
     check('editor data for their tools is saved', DB.records.some((r) => r.user_email === EDITOR && r.key === 'axispay.settings.v1'));
     check('data of a tool they do not have is not sent', !DB.records.some((r) => r.user_email === EDITOR && r.key === 'rd.cases'));
+    await page.evaluate(() => { location.hash = 'backups'; });
+    check('an Editor does not get the Drive archive button', !(await page.isVisible('#bArc')));
     const p2 = await ctx.newPage(); await p2.goto(SITE + '/recondesk/');
     check('opening a tool they do not have sends them back to the portal', await until(async () => /\/tools\/(\?denied=recondesk|#overview)/.test(p2.url()) && await p2.isVisible('#deniedNote')), p2.url());
     await p2.close();
@@ -488,6 +490,14 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await page.click('#bDb');
     check('restore brings the saved values back', await until(() => page.evaluate(() => !!localStorage.getItem('axispay.days.v1'))));
     check('restored value is exact', await page.evaluate(() => localStorage.getItem('axispay.days.v1')) === JSON.stringify({ '2026-12-10': { amount: 1250.5 } }));
+    check('the Owner sees “Archive statements and flags to Drive”', await page.isVisible('#bArc'));
+    /* sidebar toggle (wide screen): hides the tool list, then brings it back, and remembers */
+    await page.click('#burger');
+    check('the menu button hides the tool list', await until(async () => !(await page.isVisible('#rail'))));
+    await page.reload(); await until(() => page.isVisible('#app'));
+    check('…and it stays hidden after a reload', !(await page.isVisible('#rail')));
+    await page.click('#burger');
+    check('pressing it again shows the list', await until(() => page.isVisible('#rail')));
 
     /* ---------- session renewal and sign-out ---------- */
     console.log('Session');

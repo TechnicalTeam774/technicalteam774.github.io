@@ -1,0 +1,252 @@
+/* =====================================================================
+   tests/archive.js — the Drive archive (tools/archive.js), the team vault
+   (vault.js) and NBE's flags + archived dates (nbe-online/js/vault-nbe.js)
+   against an in-memory database, Drive and Sheets. No network.
+   Run:  node tests/archive.js        Exit code 0 = every check passed.
+   ===================================================================== */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const ROOT = path.resolve(__dirname, '..');
+
+let passed = 0; const failed = [];
+function check(name, ok, info) {
+  if (ok) { passed++; console.log('  ✓ ' + name); }
+  else { failed.push(name); console.log('  ✗ ' + name + (info !== undefined ? '  → ' + JSON.stringify(info).slice(0, 500) : '')); }
+}
+
+/* ------------------------------ in-memory database (KDB) ------------------------------ */
+const T = { statements: [], flags: [], shared: [] };
+const KEYS = { statements: ['tool', 'channel', 'sdate'], flags: ['tool', 'channel', 'fkey'], shared: ['tool', 'key'] };
+const clone = (x) => JSON.parse(JSON.stringify(x));
+function match(r, q) {
+  for (const k in q) {
+    if (['select', 'order', 'limit', 'offset'].includes(k) || q[k] === undefined) continue;
+    const v = String(q[k]);
+    if (v === 'is.null') { if (r[k] != null) return false; }
+    else if (v === 'not.is.null') { if (r[k] == null) return false; }
+    else if (v.startsWith('eq.')) { if (String(r[k]) !== v.slice(3)) return false; }
+    else throw new Error('filter not in the fake: ' + k + '=' + v);
+  }
+  return true;
+}
+/* the triggers of database/005, written plainly */
+function stamp(table, old, row) {
+  const now = new Date().toISOString();
+  if (table === 'statements') {
+    if (!old || row.sig !== old.sig || row.rows_n !== old.rows_n) { row.saved_at = now; if (old && row.archived_at === old.archived_at) row.archived_at = null; }
+  }
+  if (table === 'flags') {
+    row.updated_at = now;
+    if (old) { row.first_seen = old.first_seen; if (JSON.stringify([row.status, row.result, row.note, row.row]) !== JSON.stringify([old.status, old.result, old.note, old.row]) && row.archived_at === old.archived_at) row.archived_at = null; }
+    else { row.first_seen = now; }
+  }
+  return row;
+}
+const DEF = { flags: { merchant: '', row: {}, status: 'open', result: {}, note: '', checked_at: null, archived_at: null, archive_id: '' }, statements: { archived_at: null, archive_id: '' }, shared: {} };
+function put(table, rows, ignore) {
+  const keys = KEYS[table];
+  rows.forEach((r) => {
+    const i = T[table].findIndex((x) => keys.every((k) => String(x[k]) === String(r[k])));
+    if (i >= 0) { if (ignore) return; const old = T[table][i]; T[table][i] = stamp(table, old, Object.assign({}, old, clone(r))); }
+    else T[table].push(stamp(table, null, Object.assign({}, clone(DEF[table]), clone(r))));
+  });
+}
+const KDB = {
+  session: () => ({ email: 'owner@example.com' }),
+  select: async (table, q) => {
+    let out = T[table].filter((r) => match(r, q));
+    if (q.order) { const [f, d] = q.order.split('.'); out.sort((a, b) => (a[f] < b[f] ? -1 : a[f] > b[f] ? 1 : 0) * (d === 'desc' ? -1 : 1)); }
+    const off = q.offset || 0; out = out.slice(off, off + (q.limit || 1000));
+    return clone(out);
+  },
+  insert: async (table, rows, ignore) => { put(table, rows, ignore); return []; },
+  upsert: async (table, rows) => { put(table, rows, false); return []; },
+  update: async (table, q, patch) => { const hit = T[table].filter((r) => match(r, q)); hit.forEach((r) => { const i = T[table].indexOf(r); T[table][i] = stamp(table, r, Object.assign({}, r, patch)); }); return clone(hit); },
+  remove: async (table, q) => { const hit = T[table].filter((r) => match(r, q)); T[table] = T[table].filter((r) => !hit.includes(r)); return clone(hit); }
+};
+
+/* ------------------------------ in-memory Drive + Sheets ------------------------------ */
+const FILES = {};          // id → { name, mimeType, parents, tabs: [{ sheetId, title, rows }] }
+let seq = 0, CALLS = [], DENY = new Set();
+const colN = (s) => s.split('').reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
+function range(a1) {
+  const i = a1.lastIndexOf('!'), tab = a1.slice(0, i).replace(/^'|'$/g, '').replace(/''/g, "'"), ref = a1.slice(i + 1);
+  let m = /^(\d+):(\d+)$/.exec(ref); if (m) return { tab, c1: 1, c2: 9999, r1: +m[1], r2: +m[2] };
+  m = /^([A-Z]+)(\d*)(?::([A-Z]+)(\d*))?$/.exec(ref);
+  return { tab, c1: colN(m[1]), r1: m[2] ? +m[2] : 1, c2: m[3] ? colN(m[3]) : (m[2] ? 9999 : colN(m[1])), r2: m[4] ? +m[4] : (m[3] === undefined && m[2] ? +m[2] : 1e9) };
+}
+const cell = (v) => (v === '' || v == null ? undefined : v);
+function read(f, a1) {
+  const g = range(a1), t = f.tabs.find((x) => x.title === g.tab); if (!t) throw new Error('no tab ' + g.tab);
+  const vals = t.rows.slice(g.r1 - 1, Math.min(g.r2, t.rows.length)).map((row) => {
+    const r = (row || []).slice(g.c1 - 1, Math.min(g.c2, (row || []).length)).map((x) => (x === undefined ? '' : x));
+    while (r.length && (r[r.length - 1] === '' || r[r.length - 1] == null)) r.pop(); return r;
+  });
+  while (vals.length && !vals[vals.length - 1].length) vals.pop();
+  return vals;
+}
+function write(f, a1, values) { const g = range(a1), t = f.tabs.find((x) => x.title === g.tab); values.forEach((row, i) => { const y = g.r1 - 1 + i; t.rows[y] = t.rows[y] || []; row.forEach((v, j) => { t.rows[y][g.c1 - 1 + j] = cell(v); }); }); }
+const ok = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) });
+const bad = (s, m) => ({ ok: false, status: s, json: async () => ({ error: { message: m } }), text: async () => JSON.stringify({ error: { message: m } }) });
+async function fetchFake(url, opt) {
+  opt = opt || {}; const u = new URL(url), method = opt.method || 'GET', body = opt.body ? JSON.parse(opt.body) : null;
+  CALLS.push(method + ' ' + u.pathname);
+  if (u.pathname === '/drive/v3/files' && method === 'POST') {
+    const id = 'F' + (++seq); FILES[id] = { name: body.name, mimeType: body.mimeType, parents: body.parents || [], tabs: body.mimeType.endsWith('spreadsheet') ? [{ sheetId: 0, title: 'Sheet1', rows: [] }] : null };
+    return ok({ id });
+  }
+  const m = /^\/v4\/spreadsheets\/([^/:]+)(.*)$/.exec(decodeURIComponent(u.pathname)); if (!m) return bad(404, 'not in the fake ' + url);
+  const f = FILES[m[1]], rest = m[2]; if (!f || !f.tabs) return bad(404, 'no spreadsheet');
+  if (DENY.has(m[1])) return bad(403, 'no access');
+  if (method === 'GET' && rest === '') return ok({ sheets: f.tabs.map((t) => ({ properties: { sheetId: t.sheetId, title: t.title } })) });
+  if (method === 'POST' && rest === ':batchUpdate') {
+    body.requests.forEach((q) => {
+      if (q.updateSheetProperties) f.tabs.find((t) => t.sheetId === q.updateSheetProperties.properties.sheetId).title = q.updateSheetProperties.properties.title;
+      else if (q.addSheet) f.tabs.push({ sheetId: f.tabs.length + 100, title: q.addSheet.properties.title, rows: [] });
+      else if (q.deleteDimension) { const r = q.deleteDimension.range, t = f.tabs.find((x) => x.sheetId === r.sheetId); t.rows.splice(r.startIndex, r.endIndex - r.startIndex); }
+      else if (q.sortRange) { const r = q.sortRange.range, t = f.tabs.find((x) => x.sheetId === r.sheetId), head = t.rows.slice(0, r.startRowIndex), body2 = t.rows.slice(r.startRowIndex).filter((x) => x && x.length);
+        body2.sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : String(a[0]) > String(b[0]) ? 1 : 0)); t.rows = head.concat(body2); }
+      else throw new Error('request not in the fake ' + JSON.stringify(q));
+    });
+    return ok({});
+  }
+  if (method === 'GET' && rest === '/values:batchGet') return ok({ valueRanges: u.searchParams.getAll('ranges').map((r) => ({ range: r, values: read(f, r) })) });
+  if (method === 'POST' && rest === '/values:batchUpdate') { body.data.forEach((d) => write(f, d.range, d.values)); return ok({}); }
+  let v;
+  if ((v = /^\/values\/(.+):append$/.exec(rest))) { const t = f.tabs.find((x) => x.title === range(v[1]).tab); while (t.rows.length && !(t.rows[t.rows.length - 1] || []).length) t.rows.pop(); body.values.forEach((r) => t.rows.push(r.map(cell))); return ok({}); }
+  if ((v = /^\/values\/(.+)$/.exec(rest))) { if (method === 'PUT') { write(f, v[1], body.values); return ok({}); } return ok({ values: read(f, v[1]) }); }
+  return bad(404, 'not in the fake ' + method + ' ' + rest);
+}
+
+/* ------------------------------ load the site's own files ------------------------------ */
+const LS = {};
+const win = { KDB, fetch: fetchFake, console, setTimeout, Response, Blob, CompressionStream, DecompressionStream, TextEncoder, btoa, atob, URL, encodeURIComponent, Set, Promise, JSON, Date, Math, Object, Array, String, Number, RegExp, Error, isFinite,
+  KFO: { cairo: (t) => new Date(t == null ? Date.now() : t).toISOString().replace('T', ' ').slice(0, 16) } };
+win.window = win;
+/* what NBE's page gives vault-nbe.js */
+Object.assign(win, { NM: 'nbe.nm', lsGet: (k, d) => (k in LS ? clone(LS[k]) : d), lsSet: (k, v) => { LS[k] = clone(v); return true; }, dd: (s) => s,
+  cents: (v) => Math.round(Number(String(v == null ? '' : v).replace(/,/g, '')) * 100) || 0, googleToken: async () => 'gtok' });
+const ctx = vm.createContext(win);
+['vault.js', 'tools/archive.js', 'nbe-online/js/vault-nbe.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f }));
+const { KVault, KArchive, NV } = win;
+const SCOPE = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file openid email profile';
+const fileBy = (name) => Object.keys(FILES).find((id) => FILES[id].name === name);
+const tab = (name, t) => { const id = fileBy(name); return id ? FILES[id].tabs.find((x) => x.title === t).rows.map((r) => (r || []).map((x) => (x === undefined ? '' : x))) : null; };
+
+/* NBE statement rows as the Merchant Statement Processor gives them (12 columns, net in the last) */
+const NBE_H = ['MID', 'Name', 'Type', 'Card', 'Tx date', 'Auth', 'Amount', 'Fee', 'Batch', 'Status', 'VAT', 'Net'];
+const nbe = (sd, n, base) => [NBE_H].concat(Array.from({ length: n }, (_, i) => ['10000' + (base + i), 'Shop ' + i, 'POS', '512345******' + (1000 + i), sd, '00' + (1234 + i), '100.00', '2.00', String(7 + i), 'OK', '0.28', String(97.72 + i) + '0']));
+const BM_H = ['Statement date', 'Merchant Number', 'Merchant Name', 'Terminal ID', 'Batch', 'Transaction date', 'Card Number', 'Amount', 'Net Amount', 'Auth Code', 'RRN', 'Source file'];
+const bm = (sd, rrn, file) => [sd, '4001', 'BM Shop', 'T1', '5', sd, '400000******0001', 250, 245.5, '001234', rrn, file];
+const netOf = (rows) => rows.slice(1).reduce((c, r) => c + win.cents(r[11]), 0);
+
+(async () => {
+  console.log('Archive: first run');
+  await KVault.saveStatement({ tool: 'nbe-online', channel: 'pos', sdate: '2026-12-09', rows: nbe('2026-12-09', 3, 0), mode: 'replace', netCents: netOf });
+  await KVault.saveStatement({ tool: 'nbe-online', channel: 'pos', sdate: '2026-12-08', rows: nbe('2026-12-08', 2, 10), mode: 'replace', netCents: netOf });
+  await KVault.saveStatement({ tool: 'rrn-check', channel: 'pos', sdate: '2026-12-09', rows: [BM_H, bm('2026-12-09', '111', 'a.xlsx'), bm('2026-12-09', '222', 'a.xlsx')], mode: 'merge', keyCols: 11 });
+  await KVault.saveStatement({ tool: 'nbe-online', channel: 'online', sdate: '2027-01-02', rows: nbe('2027-01-02', 1, 50), mode: 'replace', netCents: netOf });
+  await KVault.addFlags('rrn-check', 'pos', [{ fkey: 'tx:1', fdate: '2026-12-09', amount: 250, merchant: 'BM Shop', row: { a: 1 } }, { fkey: 'tx:2', fdate: '2026-12-09', amount: 99, row: { a: 2 } }, { fkey: 'tx:3', fdate: '2026-12-08', amount: 10, row: { a: 3 } }]);
+  await KVault.setFlags('rrn-check', 'pos', [{ fkey: 'tx:2', status: 'found', result: { sdate: '2026-12-10', how: 'RRN' } }, { fkey: 'tx:3', status: 'wrong_tx', result: { correct_tx: 'TX-9' } }]);
+  check('a BM re-upload of the same transaction from another file adds nothing', (await KVault.saveStatement({ tool: 'rrn-check', channel: 'pos', sdate: '2026-12-09', rows: [BM_H, bm('2026-12-09', '111', 'copy.xlsx')], mode: 'merge', keyCols: 11 })).rows === 2);
+
+  let r = await KArchive.run({ token: 'gtok', scope: 'openid email' }).catch((e) => e);
+  check('without the Drive permission it stops and says so', r instanceof Error && /Drive/.test(r.message), String(r));
+  r = await KArchive.run({ token: 'gtok', scope: SCOPE });
+  check('4 statements archived, no errors', r.statements === 4 && !r.errors.length, r);
+  check('rows tie out: 3 + 2 + 2 + 1 = 8', r.rows === 8, r.rows);
+  check('a year folder for 2026 and one for 2027', !!fileBy('Kashier FinOps · Archive 2026') && !!fileBy('Kashier FinOps · Archive 2027'));
+  const m12 = fileBy('MS Archive 2026-12');
+  check('the month sheet is inside the 2026 folder, with the 4 tabs', m12 && FILES[m12].parents[0] === fileBy('Kashier FinOps · Archive 2026') && FILES[m12].tabs.map((t) => t.title).join() === 'NBE POS,NBE Online,BM POS,BM Online', m12 && FILES[m12].tabs.map((t) => t.title));
+  let np = tab('MS Archive 2026-12', 'NBE POS');
+  check('NBE POS: header + 5 rows, statement date first, in date order', np.length === 6 && np[0][0] === 'Statement date' && np.slice(1).map((x) => x[0]).join() === '2026-12-08,2026-12-08,2026-12-09,2026-12-09,2026-12-09', np.map((x) => x[0]));
+  check('NBE rows are written as saved (text stays text)', np[3].slice(1).join('|') === nbe('2026-12-09', 3, 0)[1].join('|') && typeof np[3][6] === 'string', np[3]);
+  check('BM POS: 2 rows, the header from the tool', tab('MS Archive 2026-12', 'BM POS').length === 3 && tab('MS Archive 2026-12', 'BM POS')[0][10] === 'RRN');
+  check('2027 goes to its own month sheet', !!fileBy('MS Archive 2027-01') && tab('MS Archive 2027-01', 'NBE Online').length === 2);
+  check('every archived statement left the database', T.statements.length === 0, T.statements.map((x) => x.sdate));
+  const reg = (await KArchive.registry());
+  check('the registry knows the folders and month sheets', reg.years['2026'].folder && reg.months['2026-12'] === m12 && reg.months['2027-01'], reg);
+  let idx = T.shared.find((x) => x.tool === 'nbe-online' && x.key === 'archive-days').value;
+  check('NBE day index: 08 = rows 2–3, 09 = rows 4–6, with the net', idx.pos['2026-12-08'].from === 2 && idx.pos['2026-12-08'].to === 3 && idx.pos['2026-12-09'].from === 4 && idx.pos['2026-12-09'].n === 3 && idx.pos['2026-12-09'].net === netOf(nbe('2026-12-09', 3, 0)), idx.pos);
+  check('BM day index kept under rrn-check', !!T.shared.find((x) => x.tool === 'rrn-check' && x.key === 'archive-days').value.pos['2026-12-09']);
+  const fl = tab('Flags 2026', 'BM POS');
+  check('Flags 2026 · BM POS: header + 3 flags in date order', fl && fl.length === 4 && fl[0][0] === 'Flag date' && fl.slice(1).map((x) => x[2]).join() === 'tx:3,tx:1,tx:2', fl && fl.map((x) => x[2]));
+  check('the settled flag shows where it was found', fl[3][1] === 'Settled' && fl[3][7] === '2026-12-10' && fl[3][8] === 'RRN', fl[3]);
+  check('the wrong-transaction flag keeps its status and the right ID', fl[1][1] === 'Settled · wrong transaction ID' && fl[1][9] === 'TX-9', fl[1]);
+  const f2 = T.flags.find((x) => x.fkey === 'tx:2'), f1 = T.flags.find((x) => x.fkey === 'tx:1'), f3 = T.flags.find((x) => x.fkey === 'tx:3');
+  check('settled flag → only its key stays in the database (closed, no row)', f2.status === 'closed' && JSON.stringify(f2.row) === '{}' && JSON.stringify(f2.result) === '{}' && f2.archived_at, f2);
+  check('open and wrong-transaction flags stay whole', f1.status === 'open' && f1.row.a === 1 && f3.status === 'wrong_tx' && f3.result.correct_tx === 'TX-9' && f1.archived_at && f3.archived_at);
+  check('a re-upload does not bring the closed flag back', (await KVault.addFlags('rrn-check', 'pos', [{ fkey: 'tx:2', row: { a: 2 } }, { fkey: 'tx:4', fdate: '2026-12-11', row: { a: 4 } }])) === 1 && T.flags.find((x) => x.fkey === 'tx:2').status === 'closed');
+
+  console.log('Archive: second run (a day loaded again, a BM file with part of a day)');
+  CALLS = [];
+  r = await KArchive.run({ token: 'gtok', scope: SCOPE });
+  check('nothing new → only the new flag is copied', r.statements === 0 && r.flags === 1, r);
+  await KVault.saveStatement({ tool: 'nbe-online', channel: 'pos', sdate: '2026-12-09', rows: nbe('2026-12-09', 2, 20), mode: 'replace', netCents: netOf });
+  await KVault.saveStatement({ tool: 'rrn-check', channel: 'pos', sdate: '2026-12-09', rows: [BM_H, bm('2026-12-09', '111', 'b.xlsx'), bm('2026-12-09', '333', 'b.xlsx')], mode: 'merge', keyCols: 11 });
+  await KVault.setFlags('rrn-check', 'pos', [{ fkey: 'tx:1', status: 'found', result: { sdate: '2026-12-11', how: 'Card + amount' } }]);
+  check('a changed flag is queued for the archive again', T.flags.find((x) => x.fkey === 'tx:1').archived_at === null);
+  r = await KArchive.run({ token: 'gtok', scope: SCOPE });
+  check('2 statements archived again', r.statements === 2 && !r.errors.length, r);
+  np = tab('MS Archive 2026-12', 'NBE POS');
+  check('NBE replaces the whole day: 08 ×2, 09 ×2 (not 5)', np.slice(1).map((x) => x[0]).join() === '2026-12-08,2026-12-08,2026-12-09,2026-12-09' && np.slice(3).every((x) => /^100002[01]$/.test(x[1])), np.map((x) => x[0] + ' ' + x[1]));
+  const bp = tab('MS Archive 2026-12', 'BM POS');
+  check('BM keeps the day and adds only the new transaction (111 once, 222, 333)', bp.length === 4 && bp.slice(1).map((x) => x[10]).sort().join() === '111,222,333', bp.map((x) => x[10]));
+  idx = T.shared.find((x) => x.tool === 'nbe-online' && x.key === 'archive-days').value;
+  check('NBE day index follows the new rows (09 = rows 4–5)', idx.pos['2026-12-09'].from === 4 && idx.pos['2026-12-09'].to === 5 && idx.pos['2026-12-08'].to === 3, idx.pos);
+  const fl2 = tab('Flags 2026', 'BM POS');
+  check('the flag row is updated in place, not added twice', fl2.filter((x) => x[2] === 'tx:1').length === 1 && fl2.find((x) => x[2] === 'tx:1')[1] === 'Settled' && fl2.length === 5, fl2.map((x) => x[2] + ' ' + x[1]));
+  check('…and then closed in the database', T.flags.find((x) => x.fkey === 'tx:1').status === 'closed');
+
+  console.log('Archive: a statement saved again while it was being copied');
+  await KVault.saveStatement({ tool: 'nbe-online', channel: 'online', sdate: '2026-12-10', rows: nbe('2026-12-10', 2, 70), mode: 'replace', netCents: netOf });
+  const realLoad = KVault.loadStatement;
+  KVault.loadStatement = async function (a, b, c) { const s = await realLoad(a, b, c); await realLoad.call(null, a, b, c); await KDB.upsert('statements', [{ tool: a, channel: b, sdate: c, sig: 'changed', rows_n: 9, body: s && 'x' }]); return s; };
+  r = await KArchive.run({ token: 'gtok', scope: SCOPE });
+  KVault.loadStatement = realLoad;
+  check('the newer copy is not deleted (it is copied on the next run)', T.statements.length === 1 && T.statements[0].sig === 'changed', T.statements.map((x) => x.sig));
+  T.statements = [];
+
+  console.log('NBE: archived dates and NOT_MATCHED flags');
+  const a9 = await NV.loadArchived('pos', '2026-12-09');
+  check('an archived NBE date reads back with the same rows and net', a9.rows.length === 3 && a9.rows[0].join() === NBE_H.join() && netOf(a9.rows) === netOf(nbe('2026-12-09', 2, 20)), a9.rows);
+  const sid = idx.pos['2026-12-09'].id;
+  DENY.add(sid);
+  const e403 = await NV.loadArchived('pos', '2026-12-09').catch((e) => e);
+  check('someone without access to the folder is told to ask the Owner', e403 instanceof Error && /share/.test(e403.message), String(e403));
+  DENY.delete(sid);
+  FILES[sid].tabs.find((t) => t.title === 'NBE POS').rows.splice(1, 1);        // the sheet changed by hand
+  const moved = await NV.loadArchived('pos', '2026-12-09').catch((e) => e);
+  check('if the sheet moved, it refuses instead of loading the wrong rows', moved instanceof Error && /moved|tie out/.test(moved.message), String(moved));
+
+  LS['nbe.nm'] = {
+    'pos|K1': { ch: 'pos', id: 'K1', sd: '2026-12-09', mid: '1', name: 'A', net: 50, state: 'open', found: 1 },
+    'pos|K2': { ch: 'pos', id: 'K2', sd: '2026-12-09', mid: '2', name: 'B', net: 70, state: 'matched', matchedAt: 5, matchedBy: 'me', ktx: 'T2', found: 1 },
+    'online|K9': { ch: 'online', id: 'K9', sd: '2026-12-09', state: 'open', found: 1 }
+  };
+  await NV.sync('pos');
+  const n1 = T.flags.find((x) => x.tool === 'nbe-online' && x.fkey === 'K1'), n2 = T.flags.find((x) => x.tool === 'nbe-online' && x.fkey === 'K2');
+  check('NOT_MATCHED → flags: open stays open, matched → found with who/when', n1 && n1.status === 'open' && n1.amount === 50 && n2 && n2.status === 'found' && n2.result.ktx === 'T2', [n1, n2]);
+  check('only this channel was sent', !T.flags.some((x) => x.fkey === 'K9'));
+  /* someone else marks K1 matched; a flag from another computer appears */
+  await KVault.setFlags('nbe-online', 'pos', [{ fkey: 'K1', status: 'found', result: { matchedAt: 9, matchedBy: 'other', ktx: 'T1' } }]);
+  await KVault.addFlags('nbe-online', 'pos', [{ fkey: 'K3', fdate: '2026-12-10', amount: 5, row: { id: 'K3', sd: '2026-12-10', mid: '3', net: 5 } }]);
+  await NV.sync('pos');
+  check('a status set by someone else reaches this browser', LS['nbe.nm']['pos|K1'].state === 'matched' && LS['nbe.nm']['pos|K1'].matchedBy === 'other', LS['nbe.nm']['pos|K1']);
+  check('a flag from another computer is added here', LS['nbe.nm']['pos|K3'] && LS['nbe.nm']['pos|K3'].state === 'open');
+  /* archive: K1, K2 are settled → closed; this browser's old copy must not revive them */
+  r = await KArchive.run({ token: 'gtok', scope: SCOPE });
+  check('NBE flags archived in Flags 2026 · NBE POS', tab('Flags 2026', 'NBE POS').length === 4, tab('Flags 2026', 'NBE POS'));
+  check('matched NOT_MATCHED rows are closed in the database', T.flags.find((x) => x.fkey === 'K1').status === 'closed' && T.flags.find((x) => x.fkey === 'K2').status === 'closed');
+  LS['nbe.nm']['pos|K2'].state = 'open';                                           // someone reopens it in an old browser
+  await NV.sync('pos');
+  check('a closed flag is never sent again from an old browser', T.flags.find((x) => x.fkey === 'K2').status === 'closed');
+  LS['nbe.nm']['pos|K3'].state = 'finance';
+  await NV.sync('pos');
+  check('sent to Finance → settled', T.flags.find((x) => x.fkey === 'K3').status === 'settled');
+
+  console.log('\n' + passed + ' passed, ' + failed.length + ' failed');
+  if (failed.length) { console.log('Failed:\n - ' + failed.join('\n - ')); process.exit(1); }
+})().catch((e) => { console.error(e); process.exit(1); });

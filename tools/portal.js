@@ -28,7 +28,7 @@ KFO.addDict('ar', {
   g_recon: 'المطابقات', g_pay: 'التسويات والتحويلات', g_rec: 'السجلات', recent: 'آخر النشاط', all: 'الكل', loading: 'جارٍ التحميل…',
   tool: 'الأداة', user: 'المستخدم', from: 'من', to: 'إلى', find: 'بحث', more: 'عرض المزيد',
   b_help: 'النسخة الاحتياطية بتشيل داتا أدوات البوابة بس المحفوظة في المتصفح ده (localStorage)، ومبتلمسش داتا أي أبلكيشن تاني على نفس الموقع. بتتعمل تلقائي أول مرة تدخل كل يوم. مكتبة كشوف RRN Check محفوظة جوه الأداة نفسها.',
-  b_now: 'نسخة احتياطية دلوقتي', b_cloud: 'رفع نسخة لشيت الفريق', b_file: 'استرجاع من ملف', b_db: 'استرجاع من الداتابيز',
+  b_now: 'نسخة احتياطية دلوقتي', b_cloud: 'رفع نسخة لشيت الفريق', b_arc: 'أرشفة الكشوف والفلاجز في Drive', b_file: 'استرجاع من ملف', b_db: 'استرجاع من الداتابيز',
   s_team: 'شيت الفريق (نسخة احتياطية)', s_team_help: 'الداتابيز هي الأصل. الشيت نسخة احتياطية بيكتبها المالك أو الأدمن من الداتابيز: السجل والصلاحيات وداتا الأدوات. باقي الفريق مش محتاج يتشير معاه.', s_imp: 'نقل من الشيت للداتابيز (مرة واحدة)', s_imp_help: 'بينقل تاب Access وكل سطور Activity القديمة من شيت الفريق للداتابيز. ينفع يتعاد: اللي موجود بيتحدّث، ومفيش سطر بيتكرر.', s_imp_btn: 'انقل دلوقتي',
   s_sheet: 'لينك الشيت أو الـ ID', s_new: 'عمل شيت جديد في الـ Drive', s_link: 'نسخ لينك الفريق', s_google: 'الدخول', s_domain: 'الدومين المسموح', s_out: 'تسجيل الخروج',
   v_overview: 'الرئيسية', v_activity: 'سجل النشاط', v_backups: 'النسخ الاحتياطية', v_settings: 'الإعدادات', v_access: 'الصلاحيات',
@@ -43,7 +43,7 @@ KFO.addDict('en', {
   g_recon: 'Reconciliation', g_pay: 'Settlements & transfers', g_rec: 'Records', recent: 'Latest activity', all: 'All', loading: 'Loading…',
   tool: 'Tool', user: 'User', from: 'From', to: 'To', find: 'Search', more: 'Show more',
   b_help: 'A backup holds the suite tools’ data saved in this browser (localStorage) and never touches other apps on this site. One is taken automatically on your first visit each day. RRN Check keeps its statement library inside the tool itself.',
-  b_now: 'Back up now', b_cloud: 'Upload a backup to the team sheet', b_file: 'Restore from file', b_db: 'Restore from the database',
+  b_now: 'Back up now', b_cloud: 'Upload a backup to the team sheet', b_arc: 'Archive statements and flags to Drive', b_file: 'Restore from file', b_db: 'Restore from the database',
   s_team: 'Team sheet (backup copy)', s_team_help: 'The database is the source. The sheet is a backup copy the owner or an admin writes from it: the log, the access list and the tools’ data. The rest of the team does not need it shared.', s_imp: 'Move from the sheet to the database (once)', s_imp_help: 'Moves the Access tab and every old Activity line from the team sheet into the database. Safe to run again: existing people are updated, no line is doubled.', s_imp_btn: 'Move now',
   s_sheet: 'Sheet link or ID', s_new: 'Create a new sheet in my Drive', s_link: 'Copy team link', s_google: 'Sign-in', s_domain: 'Allowed domain', s_out: 'Sign out',
   v_access: 'Access', x_add: 'Add a person', x_edit: 'Edit', x_email: 'Email', x_name: 'Name', x_role: 'Role', x_tools: 'Tools they can open', x_new: 'New', x_reload: 'Refresh', x_canadd: 'Can add people (Admin and Editor)',
@@ -105,7 +105,8 @@ var idFrom = function (v) { var m = /\/d\/([A-Za-z0-9_-]{20,})/.exec(v || ''); r
 
 /* ------------------------------ Google ------------------------------ */
 var SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
-var SCOPES = SHEETS_SCOPE + ' openid email profile';
+var DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';   // only files the portal makes: the yearly archive
+var SCOPES = SHEETS_SCOPE + ' ' + DRIVE_SCOPE + ' openid email profile';
 var TOK_KEY = 'kfo.portal.tok';
 var auth = { token: null, exp: 0, scope: '', tc: null, pending: null };
 (function restoreToken() {
@@ -868,8 +869,29 @@ async function syncData(reason) {
   } finally { dataBusy = false; }
 }
 var isToday = function (t) { return !!t && KFO.cairo(t).slice(0, 10) === KFO.cairo().slice(0, 10); };
+/* the Drive archive (tools/archive.js): statements and flags the team saved → monthly sheets, then out of the database */
+async function archive(reason) {
+  if (!window.KArchive || !canBackup() || !tokenValid()) return null;
+  var r = await KArchive.run({ token: auth.token, scope: auth.scope });
+  if (!r) return null;
+  await meta.set('lastArchive', Date.now());
+  if (r.statements || r.flags || r.errors.length) await note(L('أرشيف Drive', 'Drive archive'), r.statements + ' statements / ' + r.rows + ' rows · ' + r.flags + ' flags (' + r.closed + ' closed)' + (r.errors.length ? ' · errors: ' + r.errors.slice(0, 3).join('; ') : '') + (reason ? ' · ' + reason : ''));
+  return r;
+}
+async function archiveNow() {
+  if (!tokenValid() || String(auth.scope).split(' ').indexOf(DRIVE_SCOPE) < 0) { try { await requestToken(false); } catch (e) { KFO.toast(e.message, 'bad'); return; } }
+  var btn = $('bArc'); btn.disabled = true;
+  try {
+    var r = await archive(L('يدوي', 'manual'));
+    if (!r) KFO.toast(L('في أرشفة شغالة دلوقتي', 'An archive run is already going'), 'warn');
+    else KFO.toast(L('اتأرشف ' + r.statements + ' كشف (' + r.rows + ' سطر) و ' + r.flags + ' فلاج', 'Archived ' + r.statements + ' statements (' + r.rows + ' rows) and ' + r.flags + ' flags') + (r.errors.length ? ' · ' + r.errors[0] : ''), r.errors.length ? 'warn' : 'ok');
+  } catch (e) { KFO.toast(e.message, 'bad'); }
+  finally { btn.disabled = false; }
+}
 async function dailySync() {
-  var s = me(); if (!s || !canBackup(s) || !cfg.sheetId) return;
+  var s = me(); if (!s || !canBackup(s)) return;
+  if (tokenValid() && !isToday(await meta.get('lastArchive'))) { try { await archive(L('تلقائي', 'automatic')); } catch (e) { console.error('archive', e); } }
+  if (!cfg.sheetId) return;
   var last = await meta.get('lastDataSync'); if (isToday(last)) return;
   if (!tokenValid()) { KFO.toast(L('نسخة شيت الفريق بتاعة النهارده لسه ما اتعملتش. من "النسخ الاحتياطية" اضغط "رفع نسخة لشيت الفريق".', 'Today’s team sheet copy is not written yet. In Backups, press “Upload a backup to the team sheet”.'), 'warn'); return; }
   try { await syncData(L('تلقائي', 'automatic')); } catch (e) { sync.err = e.message; paintSync(); }
@@ -1217,7 +1239,7 @@ function exportActivity(kind) {
 async function renderBackups() {
   await store();
   var all = (await KFO.db.all(db, 'snaps', 't')).reverse(), c = collect();
-  $('bCloud').hidden = !(cfg.sheetId && canBackup()); $('bDb').hidden = !me() || me().role === 'Viewer';
+  $('bCloud').hidden = !(cfg.sheetId && canBackup()); $('bArc').hidden = !(canBackup() && window.KArchive); $('bDb').hidden = !me() || me().role === 'Viewer';
   var lastDb = await meta.get('lastRecords'), lastSheet = await meta.get('lastDataSync');
   $('bStats').innerHTML = stat(L('داتا الأدوات دلوقتي', 'Tool data now'), fmtBytes(c.bytes), c.keys + ' keys') +
     stat(L('النسخ المحفوظة', 'Backups kept'), String(all.length), L('آخر 30 نسخة', 'last 30 kept')) +
@@ -1451,7 +1473,14 @@ async function signOut() {
 /* ------------------------------ wiring ------------------------------ */
 $('signOut').addEventListener('click', signOut);
 $('sOut').addEventListener('click', signOut);
-$('burger').addEventListener('click', function () { $('app').classList.toggle('nav-open'); });
+/* the menu button: on a phone it slides the menu in; on a wide screen it hides or shows the side list (remembered) */
+var wide = function () { return window.matchMedia('(min-width:981px)').matches; };
+function paintNavHide() { var h = !!prefs.navHide; $('app').classList.toggle('nav-hide', h); $('burger').setAttribute('aria-expanded', String(wide() ? !h : $('app').classList.contains('nav-open'))); $('burger').title = h ? L('إظهار القايمة', 'Show the menu') : L('إخفاء القايمة', 'Hide the menu'); }
+$('burger').addEventListener('click', function () {
+  if (wide()) { prefs.navHide = !prefs.navHide; savePrefs(); paintNavHide(); }
+  else $('app').classList.toggle('nav-open');
+});
+paintNavHide();
 $('scrim').addEventListener('click', function () { $('app').classList.remove('nav-open'); });
 $('sync').addEventListener('click', function () {
   if (!KDB.session()) { signOut(); return; }
@@ -1500,6 +1529,7 @@ $('aCsv').addEventListener('click', function () { exportActivity('csv'); });
 $('aXlsx').addEventListener('click', function () { exportActivity('xlsx'); });
 $('bNow').addEventListener('click', async function () { await snapshot(L('يدوي', 'manual')); KFO.toast(L('اتعملت نسخة احتياطية', 'Backup taken')); renderBackups(); });
 $('bCloud').addEventListener('click', uploadLatest);
+$('bArc').addEventListener('click', archiveNow);
 $('bDb').addEventListener('click', async function () {
   var b = this; b.disabled = true;
   try { var snap = await cloudSnap(); if (!snap.keys) { KFO.toast(L('مفيش داتا ليك في الداتابيز لسه', 'No data of yours in the database yet'), 'warn'); return; } await restore(snap, L('الداتابيز', 'database')); }

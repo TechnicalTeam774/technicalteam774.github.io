@@ -10,6 +10,8 @@
 <script src="../kit.js" data-kfo-guard data-kfo-tool="nbe-online" data-kfo-fixed-lang></script>
 <script src="../sheet.js"></script>
 <script src="../db.js"></script>
+<script src="../vault.js"></script>
+<script src="js/vault-nbe.js"></script>
 <style>
 .nb-wrap{max-width:1240px;margin:0 auto;padding:22px 22px 48px}
 .nb-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}
@@ -439,13 +441,18 @@ async function listSaved(ch, force) {
   try {
     ST.list[ch] = await KDB.select('statements', { select: 'channel,sdate,rows_n,net_cents,saved_by,saved_at', tool: 'eq.nbe-online', channel: 'eq.' + ch, order: 'sdate.desc', limit: 400 });
   } catch (e) { stErr(e); ST.list[ch] = []; }
+  if (window.NV) { ST.arc = await NV.days(force); NV.sync(ch); }
   paintDates();
 }
 function paintDates() {
-  var sel = $('srcDate'), list = ST.list[S.ch] || [], keep = sel.value;
+  var sel = $('srcDate'), keep = sel.value, arc = (ST.arc || {})[S.ch] || {};
+  /* saved in the database, and older dates the portal moved to the Drive archive */
+  var list = (ST.list[S.ch] || []).map(function (r) { return { sdate: r.sdate, n: r.rows_n, where: 'saved' }; });
+  Object.keys(arc).forEach(function (d) { if (!list.some(function (r) { return r.sdate === d; })) list.push({ sdate: d, n: arc[d].n, where: 'Drive archive' }); });
+  list.sort(function (a, b) { return a.sdate < b.sdate ? 1 : -1; });
   sel.hidden = !dbOn() || !list.length;
   sel.innerHTML = '<option value="">Latest in the sheet</option>' + list.map(function (r) {
-    return '<option value="' + r.sdate + '">' + dd(r.sdate) + ' · ' + KFO.num(r.rows_n) + ' rows · saved</option>';
+    return '<option value="' + r.sdate + '">' + dd(r.sdate) + ' · ' + KFO.num(r.n) + ' rows · ' + r.where + '</option>';
   }).join('');
   if (list.some(function (r) { return r.sdate === keep; })) sel.value = keep;
   $('srcLoad').textContent = sel.value ? 'Load ' + dd(sel.value) : 'Load from the sheet';
@@ -467,11 +474,16 @@ async function loadSaved(sd) {
   btn.disabled = true; S.loading = true; $('srcInfo').textContent = 'Loading ' + dd(sd) + '…';
   try {
     var got = await KDB.select('statements', { select: 'sdate,rows_n,net_cents,sig,body,source,saved_by,saved_at', tool: 'eq.nbe-online', channel: 'eq.' + ch, sdate: 'eq.' + sd });
-    var r = got[0]; if (!r) throw new Error('No saved statement for ' + dd(sd) + '.');
-    var rows = JSON.parse(await unGzB64(r.body));
+    var r = got[0], rows;
+    if (r) rows = JSON.parse(await unGzB64(r.body));
+    else if (window.NV && ((ST.arc || {})[ch] || {})[sd]) {                     // moved to the Drive archive: read it back from that month's sheet
+      var a = await NV.loadArchived(ch, sd); rows = a.rows;
+      r = { rows_n: a.n, net_cents: a.net, sig: '', source: 'Drive archive · ' + CH[ch].tab, saved_by: '' };
+    }
+    if (!r) throw new Error('No saved statement for ' + dd(sd) + '.');
     var u8 = new TextEncoder().encode(JSON.stringify(rows)), sig = hash(u8);
     /* tie-out: the copy must match what was saved */
-    if (rows.length - 1 !== r.rows_n || (r.sig && sig !== r.sig) || (r.net_cents !== null && stNet(rows) !== Number(r.net_cents)))
+    if (rows.length - 1 !== r.rows_n || (r.sig && sig !== r.sig) || (r.net_cents !== null && r.net_cents !== undefined && stNet(rows) !== Number(r.net_cents)))
       throw new Error('The saved copy of ' + dd(sd) + ' does not tie out (' + (rows.length - 1) + ' rows vs ' + r.rows_n + ' saved). Load it from the sheet again.');
     var fz = S.f[ch];
     fz.ms = fz.ms.filter(function (x) { return !x.fromSheet; });
@@ -941,7 +953,7 @@ function saveNm(ch, ms) {
     var r = reg[ch + '|' + t.kid];
     if (r && r.state === 'open') { r.state = 'matched'; r.matchedAt = now; r.matchedBy = 'Kashier export'; r.ktx = t.ktx; r.kmid = t.kmid; dirty = true; logs.push(['Not matched → matched', CH[ch].name + ' · ' + bankMid(r.raw) + ' · ' + fm(r.net) + ' → ' + t.ktx]); }
   });
-  if (dirty) { lsSet(NM, reg); renderBadges(); }
+  if (dirty) { lsSet(NM, reg); renderBadges(); if (window.NV) NV.sync(ch); }
   logs.forEach(function (x) { KFO.log(x[0], x[1]); });
 }
 function saveRuns(ch, res) {
@@ -1103,7 +1115,7 @@ function wireFollow(shown, nshown) {
       n++; tot += x.net;
     });
     if (!n) return;
-    lsSet(NM, reg); S.sel.nm = {};
+    lsSet(NM, reg); S.sel.nm = {}; if (window.NV) NV.sync(S.ch);
     KFO.log('Not matched', CH[S.ch].name + ' · ' + n + ' (' + fm(tot) + ') marked ' + (state === 'finance' ? 'sent to Finance' : state === 'matched' ? 'matched' : 'searching'));
     renderBadges(); renderFollow();
   };
@@ -1265,7 +1277,7 @@ Object.keys(ZONES).forEach(function (z) {
 (function whoAmI() { var s = KFO.session(); $('who').textContent = s ? s.email : ''; })();
 KFO.mountToggles('#toggles', { lang: false });
 migrate();
-window.NBE = { state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, setCh: setCh, setTab: setTab, nmid: nmid, pdate: pdate, cents: cents };
+window.NBE = { refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, setCh: setCh, setTab: setTab, nmid: nmid, pdate: pdate, cents: cents };
 var t0 = 'build', c0 = 'online';
 try { t0 = sessionStorage.getItem('nbe.tab') || 'build'; c0 = sessionStorage.getItem('nbe.ch') || (location.hash === '#pos' ? 'pos' : 'online'); } catch (e) {}
 S.ch = CH[c0] ? c0 : 'online';

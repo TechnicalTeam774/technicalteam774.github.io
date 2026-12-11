@@ -235,7 +235,7 @@ async function addMS(files,onlyTool){
   list=t;}
  if(!list.length){alert('No spreadsheet files were found. Drop the folders themselves, or pick the files directly.');return;}
  const bar=$('bar'),lbl=$('subA'),orig=lbl.textContent;bar.style.display='block';
- let i=0,added=0,skipped=0,noRawN=0;const failed=[];
+ let i=0,added=0,skipped=0,noRawN=0;const failed=[],addedNames=[];
  for(const file of list){
   lbl.textContent='Reading '+file.name+'  \u00b7  '+(i+1)+' of '+list.length;
   if(DB[ch].files[file.name]){skipped++;}
@@ -246,7 +246,7 @@ async function addMS(files,onlyTool){
     catch(e){console.warn('raw not kept for',file.name,e);noRaw=true;noRawN++;}
     await putIx(ch,file.name,ix);
     DB[ch].files[file.name]=fmeta(ix,hdr,rows.length,noRaw);
-    added++;}catch(e){console.error(file.name,e);failed.push(file.name+' — '+why(e));}}
+    added++;addedNames.push(file.name);}catch(e){console.error(file.name,e);failed.push(file.name+' — '+why(e));}}
   i++;bar.firstElementChild.style.width=(i/list.length*100)+'%';
   await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));}
  lbl.textContent='Indexing \u2026';
@@ -259,6 +259,7 @@ async function addMS(files,onlyTool){
  if(failed.length)alert(failed.length+' file'+(failed.length>1?'s':'')+' could not be read:\n\n'+failed.slice(0,8).join('\n')+(failed.length>8?'\n\u2026and '+(failed.length-8)+' more.':''));
  lbl.textContent='Saving to this browser \u2026';
  save().then(()=>{lbl.textContent=orig;});
+ if(window.RV&&addedNames.length)RV.statementsAdded(ch,addedNames);   /* team database → Drive archive */
  setTimeout(()=>{bar.style.display='none';bar.firstElementChild.style.width='0';},350);}
 async function addFlags(file){
  const lbl=$('ctB'); lbl.textContent='Reading …';
@@ -297,7 +298,8 @@ async function addFlags(file){
     +(M.chan?'':' Add a Channel column if you want it split.');
    const t=document.querySelector('.tab[data-ch="'+other+'"]');
    if(t){t.click();return;}}}
- paintTabs();paintB();run();}
+ paintTabs();paintB();run();
+ if(window.RV)RV.flagsAdded();}                                     /* keep every flag; a re-upload adds only new ones */
 async function addTX(file){
  const lbl=$('ctC'); lbl.textContent='Reading \u2026';
  let d;try{d=await read(file);}catch(e){readFail(file,e,lbl,CH[ch].name);return;}
@@ -332,7 +334,8 @@ function fixFlags(){
    ctx:t?t.tx:'',cmid:t?t.mid:'',cstore:t?t.store:'',ca:t?t.a:null,cdate:t?t.date:''};});
  const d=CORR.filter(r=>r.st==='diff').length,s=CORR.filter(r=>r.st==='same').length,n=CORR.filter(r=>r.st==='none').length;
  $('fixsub').textContent=plain(d)+' pointing at the wrong transaction \u00b7 '+plain(s)+' already correct \u00b7 '+plain(n)+' with no matching RRN';
- $('fixwrap').hidden=false;drawFix();}
+ $('fixwrap').hidden=false;drawFix();
+ if(window.RV)RV.corrections(ch);}
 function drawFix(){
  const f=$('ffilt').value,q=$('fq').value.trim().toLowerCase();
  const show=CORR.filter(r=>(f==='all'||r.st===f)&&(!q||[r.rrn,r.ftx,r.fmid,r.fstore,r.ctx,r.cmid,r.cstore].join(' ').toLowerCase().includes(q)));
@@ -396,7 +399,8 @@ async function run(){
  $('merch').innerHTML='<option value="all">All merchants ('+plain(mers.length)+')</option>'+
   mers.map(m=>'<option value="'+m.replace(/"/g,'&quot;')+'">'+m+'</option>').join('');
  FST={bad:true,ok:true,unk:true};$('minAmt').value='';$('how').value='all';$('merch').value='all';
- gaps();draw();$('res').hidden=false;paintTabs();toggleSrc(false);}
+ gaps();draw();$('res').hidden=false;paintTabs();toggleSrc(false);
+ if(window.RV)RV.results(ch);}
 function gaps(){
  const need={};
  for(const r of RES)if(r.st==='unk'&&r.date)need[r.date]=(need[r.date]||0)+(r.a||0);
@@ -536,7 +540,8 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
  brand(ch);
  $('q').value='';if(!IX[ch])index(ch);paintTabs();paintA();paintB();paintC();
  if(FL[ch]&&IX[ch].count)run();else{$('res').hidden=true;$('gap').innerHTML='';}
- fixFlags();});
+ fixFlags();
+ if(window.RV)RV.restore(ch);});
 function readDir(dr){return new Promise(res=>{
  const rd=dr.createReader(),acc=[];
  const step=()=>rd.readEntries(es=>{if(!es.length){res(acc);return;}for(const e of es)acc.push(e);step();},()=>res(acc));
@@ -654,5 +659,5 @@ function brand(c){
 }
 brand('pos');
 if(typeof XLSX==='undefined')alert('The spreadsheet engine failed to start. This copy of the page may be damaged.');
-load().then(()=>{index('pos');index('ecom');paintTabs();paintA();paintB();paintC();})
+load().then(()=>{index('pos');index('ecom');paintTabs();paintA();paintB();paintC();if(window.RV)RV.restore(ch);})
  .catch(e=>{console.error(e);alert('Could not open the saved data.\n\n'+why(e));});
