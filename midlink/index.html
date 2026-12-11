@@ -1,4 +1,5 @@
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleusercontent.com https://*.gstatic.com https://accounts.google.com; connect-src 'self' https://mvgwmahckoajxzkveary.supabase.co https://sheets.googleapis.com https://www.googleapis.com https://accounts.google.com https://oauth2.googleapis.com; frame-src 'self' https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script src="../kit.js" data-kfo-sync data-kfo-guard data-kfo-tool="midlink"></script>
 <title>MIDLink — أداة مطابقة الميدات</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1000,8 +1001,9 @@ function paint(){
     '<div class="cnt">'+x[2]+'</div></div>').join('');
   $('#tabs').innerHTML=S.map((s,i)=>{
     const m=s.counts[0]+s.counts[1]+s.counts[2],t=s.counts.slice(0,4).reduce((a,b)=>a+b,0);
-    return '<button class="'+(i===activeTab?'on':'')+'" onclick="setTab('+i+')">'+s.name+'<span class="b">'+m+'/'+t+'</span></button>';
+    return '<button class="'+(i===activeTab?'on':'')+'" data-tab="'+i+'">'+s.name+'<span class="b">'+m+'/'+t+'</span></button>';
   }).join('');
+  if(!$('#tabs').dataset.wired){ $('#tabs').dataset.wired='1'; $('#tabs').addEventListener('click',e=>{ const b=e.target.closest('[data-tab]'); if(b) setTab(+b.dataset.tab); }); }
   buildFilters(); paintTable();
 
   const w=[];
@@ -1152,6 +1154,7 @@ function paintHist(){
   let n=0; show.forEach(r=>n+=(r.missing||[]).length);
   $('#hCount').textContent=show.length+' '+(T('runsN')||'تشغيلة')+' · '+n+' '+(T('missN')||'صف بدون MID');
   if(!show.length){ $('#histList').innerHTML='<div class="empty">'+(T('noRuns')||'مفيش تشغيلات محفوظة لحد دلوقتي')+'</div>'; return; }
+  if(!$('#histList').dataset.wired){ $('#histList').dataset.wired='1'; $('#histList').addEventListener('click',e=>{ const row=e.target.closest('.run-row'); if(!row||e.target.closest('.run-body')) return; row.classList.toggle('open'); }); }
   $('#histList').innerHTML=show.map(r=>{
     const cov=r.total?((r.exact+r.merchant+r.guess)/r.total*100).toFixed(1):0;
     const nm=(r.missing||[]).length;
@@ -1161,12 +1164,12 @@ function paintHist(){
         r.missing.slice(0,200).map(m=>'<tr>'+keys.map(k=>'<td>'+(m.cells[k]||'')+'</td>').join('')+'<td>'+m.sheet+'</td></tr>').join('')+
         '</tbody></table></div>'+(nm>200?'<div class="fcount" style="margin-top:8px">'+(T('showing')||'بيعرض أول 200 من')+' '+nm+' '+(T('exportLog')||'— صدّر السجل عشان تشوفهم كلهم')+'</div>':''))
       :'<div class="empty">'+(T('allMatched')||'كل الصفوف اتطابقت في التشغيلة دي')+'</div>';
-    return '<div class="run-row" onclick="this.classList.toggle(\'open\')">'+
+    return '<div class="run-row">'+
       '<div class="run-head"><span class="d mono">'+r.at+'</span>'+
       '<span class="f">'+(r.target||[]).join(', ')+'</span>'+
       '<span class="s" style="color:var(--hi)">'+cov+'%</span>'+
       '<span class="s" style="color:var(--no)">'+nm+' '+(T('hMissing')||'بدون MID')+'</span></div>'+
-      '<div class="run-body" onclick="event.stopPropagation()">'+
+      '<div class="run-body">'+
       '<div class="fcount" style="margin-bottom:9px">'+(T('mode')||'الوضع')+': '+r.mode+' · '+(T('portal')||'البورتال')+': '+r.portalRows+' '+(T('rowsW')||'صف')+
       (r.portalFrom?(' ('+r.portalFrom+' → '+r.portalTo+')'):'')+' · '+(T('matchedW')||'مطابق')+': '+r.exact+' '+(T('txW')||'معاملة')+' + '+r.merchant+' '+(T('merW')||'تاجر')+'</div>'+
       body+'</div></div>';
