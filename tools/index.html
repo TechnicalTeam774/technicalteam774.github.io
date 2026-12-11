@@ -9,166 +9,7 @@
 <link rel="stylesheet" href="../kit.css">
 <script src="../kit.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<style>
-/* ============================ shell ============================ */
-html,body{height:100%}
-body{overflow:hidden}
-.p-app{display:grid;grid-template-columns:252px minmax(0,1fr);height:100vh}
-.p-rail{background:var(--k-rail);border-inline-end:1px solid var(--k-line);display:flex;flex-direction:column;min-height:0}
-.p-brand{display:flex;align-items:center;gap:11px;padding:18px 18px 16px}
-.p-mark{width:36px;height:36px;border-radius:10px;background:linear-gradient(160deg,#0C7A58,#0B3B2C);display:grid;place-items:center;flex:none;box-shadow:0 6px 14px -8px rgba(11,59,44,.8)}
-.p-mark svg{width:20px;height:20px}
-.p-brand b{display:block;font-size:14px;letter-spacing:-.01em}
-.p-brand small{display:block;font-size:11px;color:var(--k-ink-faint)}
-.p-nav{flex:1;overflow-y:auto;padding:4px 10px 12px}
-.p-grp{font-size:10.5px;font-weight:600;color:var(--k-ink-faint);padding:14px 10px 6px;letter-spacing:.06em;text-transform:uppercase}
-:root[dir="rtl"] .p-grp{letter-spacing:0}
-.p-item{display:flex;align-items:center;gap:11px;width:100%;border:0;background:none;cursor:pointer;color:var(--k-ink-dim);
-  font:500 13px var(--k-font);padding:8px 10px;border-radius:var(--k-r-sm);text-align:start;text-decoration:none;min-height:38px}
-.p-item svg{width:18px;height:18px;flex:none;stroke:currentColor}
-.p-item:hover{background:var(--k-surface-3);color:var(--k-ink)}
-.p-item.on{background:var(--k-accent-soft);color:var(--k-accent-ink);font-weight:600}
-.p-item .p-sub{display:block;font-size:11px;color:var(--k-ink-faint);font-weight:400;line-height:1.3}
-.p-item.on .p-sub{color:inherit;opacity:.75}
-.p-foot{border-top:1px solid var(--k-line);padding:12px 14px;display:flex;align-items:center;gap:10px}
-.p-foot .p-u{min-width:0;flex:1}
-.p-foot .p-u b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.p-foot .p-u small{display:block;font-size:11px;color:var(--k-ink-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:start}
-.p-main{display:flex;flex-direction:column;min-width:0;min-height:0}
-.p-top{display:flex;align-items:center;gap:12px;padding:12px 22px;border-bottom:1px solid var(--k-line);background:var(--k-surface);min-height:62px}
-.p-top h1{font-size:17px}
-.p-top .p-crumb{font-size:11.5px;color:var(--k-ink-faint)}
-.p-burger{display:none}
-.k-btn svg,.p-sync svg{stroke:currentColor;fill:none}
-.p-scrim{display:none;position:fixed;inset:0;background:rgba(9,15,12,.4);z-index:35}
-.p-sync{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--k-ink-dim);border:1px solid var(--k-line);border-radius:999px;padding:4px 11px;background:var(--k-surface-2);cursor:pointer;font-family:inherit;min-height:32px}
-.p-body{flex:1;overflow:auto;min-height:0}
-.p-view{display:none}.p-view.on{display:block}
-.p-pad{padding:22px;max-width:1440px;margin:0 auto}
-#vTool.on{display:flex;height:100%}
-#frame{border:0;width:100%;height:100%;flex:1;background:var(--k-bg)}
-.p-load{position:absolute;inset:0;display:grid;place-items:center;color:var(--k-ink-faint);font-size:13px;background:var(--k-bg)}
-.p-load.gone{display:none}
-
-/* ========================== overview ========================== */
-.p-hello{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:18px}
-.p-hello h2{font-size:22px;letter-spacing:-.02em}
-.p-hello p{color:var(--k-ink-dim);font-size:13px;margin-top:3px}
-.p-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:18px}
-.p-kpi{background:var(--k-surface);border:1px solid var(--k-line);border-radius:var(--k-r-lg);padding:16px 18px;box-shadow:var(--k-shadow);min-width:0}
-.p-kpi .lbl{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--k-ink-dim);font-weight:500}
-.p-kpi .lbl i{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--k-accent-soft);color:var(--k-accent-ink);flex:none}
-.p-kpi .lbl i svg{width:15px;height:15px;stroke:currentColor}
-.p-kpi .v{font-family:var(--k-font-num);font-size:24px;font-weight:600;margin-top:10px;letter-spacing:-.02em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;unicode-bidi:plaintext}
-.p-kpi .v.txt{font-family:var(--k-font);font-size:20px;letter-spacing:0}
-.p-kpi .m{font-size:11.5px;color:var(--k-ink-faint);margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.p-kpi.hero{background:linear-gradient(150deg,#0B3B2C,#0C7A58);border-color:transparent;color:#fff}
-.p-kpi.hero .lbl{color:rgba(255,255,255,.78)}
-.p-kpi.hero .lbl i{background:rgba(255,255,255,.14);color:#fff}
-.p-kpi.hero .m{color:rgba(255,255,255,.72)}
-.p-cols{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:start}
-.p-sec-h{display:flex;align-items:center;gap:10px;margin:2px 0 12px}
-.p-sec-h h3{font-size:14px}
-.p-quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:22px}
-.p-q{position:relative;display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:var(--k-r-lg);background:var(--k-surface);border:1px solid var(--k-line);box-shadow:var(--k-shadow);cursor:pointer;text-align:start;font:inherit;color:inherit;min-width:0;transition:border-color .12s,transform .12s}
-.p-q:hover{border-color:var(--k-accent);transform:translateY(-1px)}
-.p-q .ic{width:40px;height:40px;border-radius:11px;display:grid;place-items:center;background:var(--k-accent-soft);color:var(--k-accent-ink)}
-.p-q .ic svg{width:21px;height:21px;stroke:currentColor}
-.p-q b{font-size:14px;display:block}
-.p-q small{display:block;font-size:11.5px;color:var(--k-ink-faint);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.p-q .st{font-size:12px;color:var(--k-ink-dim);font-variant-numeric:tabular-nums;line-height:1.45;margin-top:auto}
-.nw{white-space:nowrap}
-/* access */
-.x-tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.x-tool{display:flex;align-items:center;gap:8px;padding:9px 11px;border:1px solid var(--k-line);border-radius:var(--k-r);background:var(--k-surface-2);cursor:pointer;font-size:13px;min-width:0}
-.x-tool span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.x-tool input{accent-color:var(--k-accent);width:16px;height:16px;flex:none;margin:0}
-.x-tool.off{opacity:.5;cursor:not-allowed}
-.x-chips{display:flex;flex-wrap:wrap;gap:4px;max-width:440px}
-.x-chip{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--k-accent-soft);color:var(--k-accent-ink);white-space:nowrap}
-.x-role{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap}
-.x-role.Owner{background:var(--k-primary);color:var(--k-on-primary)}
-.x-role.Admin{background:var(--k-info-bg);color:var(--k-info)}
-.x-role.Editor{background:var(--k-ok-bg);color:var(--k-ok)}
-.x-role.Viewer{background:var(--k-warn-bg);color:var(--k-warn)}
-.x-role.Disabled{background:var(--k-surface-3);color:var(--k-ink-faint)}
-.p-item .p-tag{margin-inline-start:auto;font-size:10.5px;color:var(--k-ink-faint);border:1px solid var(--k-line);border-radius:999px;padding:0 6px;line-height:16px}
-.p-t .p-tag,.p-q .p-tag{font-size:10.5px;color:var(--k-warn);background:var(--k-warn-bg);border-radius:999px;padding:1px 7px;margin-inline-start:6px;font-weight:500}
-.p-pin{position:absolute;top:10px;inset-inline-end:10px;border:0;background:none;cursor:pointer;color:var(--k-ink-faint);padding:4px;border-radius:6px;line-height:0}
-.p-pin svg{width:16px;height:16px}
-.p-pin.on{color:#D4A017}
-.p-pin:hover{background:var(--k-surface-3)}
-.p-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:22px}
-.p-t{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:var(--k-r-lg);background:var(--k-surface);border:1px solid var(--k-line);cursor:pointer;text-align:start;font:inherit;color:inherit;min-width:0}
-.p-t:hover{border-color:var(--k-line-strong);background:var(--k-surface-2)}
-.p-t .ic{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;background:var(--k-surface-3);color:var(--k-ink-dim);flex:none}
-.p-t .ic svg{width:19px;height:19px;stroke:currentColor}
-.p-t .tx{min-width:0;flex:1}
-.p-t b{font-size:13.5px}
-.p-t small{display:block;font-size:11.5px;color:var(--k-ink-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.p-t .when{font-size:11px;color:var(--k-ink-faint);white-space:nowrap}
-.p-t .go{color:var(--k-ink-faint);flex:none}
-:root[dir="rtl"] .p-t .go{transform:scaleX(-1)}
-.p-feed{display:flex;flex-direction:column}
-.p-f{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 11px;padding:12px 16px;border-bottom:1px solid var(--k-line)}
-.p-f:last-child{border-bottom:0}
-.p-f .dot{margin-top:6px}
-.p-f b{font-size:12.5px;font-weight:600}
-.p-f .d{font-size:12px;color:var(--k-ink-dim);grid-column:2;word-break:break-word;unicode-bidi:plaintext}
-.p-f .w{font-size:11px;color:var(--k-ink-faint);grid-column:2;unicode-bidi:plaintext}
-.p-today{padding:16px}
-.p-today .amt{font-family:var(--k-font-num);font-size:22px;font-weight:600;margin:8px 0 4px;unicode-bidi:plaintext}
-
-/* =========================== gate =========================== */
-.p-gate{position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);background:var(--k-bg);z-index:50}
-.p-gate-art{background:linear-gradient(160deg,#0B3B2C 0%,#0C7A58 62%,#3FC694 140%);color:#fff;padding:48px;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
-.p-gate-art::before,.p-gate-art::after{content:"";position:absolute;border-radius:50%;background:rgba(255,255,255,.06)}
-.p-gate-art::before{width:520px;height:520px;inset-inline-end:-180px;top:-160px}
-.p-gate-art::after{width:340px;height:340px;inset-inline-start:-120px;bottom:-140px}
-.p-gate-art h2{font-size:30px;letter-spacing:-.02em;line-height:1.25;max-width:460px;position:relative}
-.p-gate-art p{opacity:.8;max-width:430px;margin-top:12px;font-size:14px;position:relative}
-.p-gate-list{display:grid;gap:12px;position:relative;font-size:13px}
-.p-gate-list div{display:flex;gap:10px;align-items:center;opacity:.92}
-.p-gate-list svg{width:18px;height:18px;flex:none}
-.p-gate-form{display:grid;place-items:center;padding:32px}
-.p-gate-card{width:min(400px,100%);display:grid;gap:18px}
-.p-gate-card h1{font-size:22px}
-.p-gbtn{display:flex;align-items:center;justify-content:center;gap:11px;width:100%;min-height:46px;border-radius:var(--k-r);border:1px solid var(--k-line-strong);background:var(--k-surface);color:var(--k-ink);font:600 14px var(--k-font);cursor:pointer;box-shadow:var(--k-shadow)}
-.p-gbtn:hover{background:var(--k-surface-3)}
-.p-gbtn svg{width:19px;height:19px}
-.p-gbtn:disabled{opacity:.5;cursor:wait}
-.p-err{display:none}
-.p-err.on{display:block}
-
-/* ========================= responsive ========================= */
-@media (max-width:1180px){ .p-kpis{grid-template-columns:repeat(2,minmax(0,1fr))} .p-quick{grid-template-columns:repeat(2,minmax(0,1fr))} .p-cols{grid-template-columns:minmax(0,1fr)} }
-@media (max-width:980px){
-  .x-tools{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .p-app{grid-template-columns:minmax(0,1fr)}
-  .p-rail{position:fixed;inset-block:0;inset-inline-start:0;width:272px;z-index:40;transform:translateX(-105%);transition:transform .18s;box-shadow:var(--k-shadow-lg)}
-  :root[dir="rtl"] .p-rail{transform:translateX(105%)}
-  .p-app.nav-open .p-rail{transform:none}
-  .p-burger{display:inline-flex}
-  .p-app.nav-open .p-scrim{display:block}
-  .p-tools{grid-template-columns:minmax(0,1fr)}
-  .p-gate{grid-template-columns:minmax(0,1fr)}
-  .p-gate-art{display:none}
-}
-@media (max-width:560px){
-  .p-pad{padding:14px}
-  .p-top{padding:10px 12px;gap:8px}
-  .p-top .p-crumb,#syncTxt{display:none}
-  .p-sync{padding:4px 11px;gap:0}
-  .p-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-  .p-kpi{padding:13px 14px}
-  .p-kpi.hero,.p-kpi:nth-child(4){grid-column:1/-1}
-  .p-kpi .v{font-size:20px;margin-top:8px}
-  .p-kpi .v.txt{font-size:17px}
-  .p-quick{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-  .p-q{padding:13px;gap:10px}
-  .p-hello h2{font-size:19px}
-}
-</style>
+<link rel="stylesheet" href="portal.css">
 </head>
 <body>
 
@@ -439,7 +280,7 @@ var TOOLS = [
   { id: 'ipn-splitter', g: 'pay', icon: 'bolt', n: 'Instant (IPN)', ar: 'التحويلات اللحظية', en: 'Banque Misr instant bulk payments', keys: /^kashier_ipn/ },
   { id: 'idh-settlement', g: 'pay', icon: 'lab', n: 'IDH Settlement', ar: 'تسوية IDH', en: 'Almokhtabar & Alborg', keys: /^idh\./ },
   { id: 'axispay', g: 'pay', icon: 'axis', n: 'AxisPay', ar: 'تحويل AxisPay', en: 'Daily Banque Misr transfer', keys: /^axispay\./ },
-  { id: 'nbe-online', g: 'recon', icon: 'web', n: 'NBE Online', ar: 'مطابقة الأهلي أونلاين', en: 'NBE e-commerce · MPI & installments', keys: /^nbe\./ }
+  { id: 'nbe-online', g: 'recon', icon: 'web', n: 'NBE Recon', was: ['NBE Online'], ar: 'مطابقة الأهلي', en: 'NBE · Online (MPI) & POS', keys: /^nbe\./ }
 ];
 var VIEWS = { overview: { icon: 'grid', t: 'v_overview' }, activity: { icon: 'list', t: 'v_activity' }, backups: { icon: 'safe', t: 'v_backups' }, access: { icon: 'users', t: 'v_access' }, settings: { icon: 'gear', t: 'v_settings' } };
 var RETIRED = { 'morning-settlement': 'axispay' };
@@ -595,13 +436,16 @@ var qt = function (t) { return "'" + String(t).replace(/'/g, "''") + "'"; };
 var truthy = function (v) { return v === true || /^(true|yes|y|1|✓|✔|x)$/i.test(String(v == null ? '' : v).trim()); };
 var roleName = function (r) { return L({ Owner: 'المالك', Admin: 'أدمن', Editor: 'محرر', Viewer: 'مشاهد', Disabled: 'موقوف' }[r] || r, r); };
 var cleanHead = function (head) { return (head || []).map(function (h) { return String(h == null ? '' : h).trim(); }); };
+/* a tool's Access column: its name, or a name it had before (renamed in place by the owner's portal) */
+var toolCol = function (t, head) { var i = head.indexOf(t.n); (t.was || []).forEach(function (w) { if (i < 0) i = head.indexOf(w); }); return i; };
+var toolOfHead = function (h) { return TOOLS.filter(function (x) { return x.n === h || (x.was || []).indexOf(h) >= 0; })[0]; };
 /* Email, Name and Role are the first three columns; every other column is
    found by its header, so a tool added later (its own new column) never
    shifts anyone's ticks. */
 function parseAccess(rows, head) {                 // rows under the header
   head = cleanHead(head);
   var col = function (name, fallback) { return head.length ? head.indexOf(name) : fallback; };
-  var tc = TOOLS.map(function (t, j) { return col(t.n, 3 + j); });
+  var tc = TOOLS.map(function (t, j) { return head.length ? toolCol(t, head) : 3 + j; });
   var byC = col('Updated by', 3 + TOOLS.length), atC = col('Updated at (Cairo)', 4 + TOOLS.length);
   return (rows || []).map(function (r, i) {
     var email = String(r[0] || '').trim().toLowerCase(); if (!email) return null;
@@ -625,7 +469,7 @@ function accessRow(email, name, role, tools, by, head) {
   var cols = cleanHead(head); if (!cols.length) cols = ACCESS_HEAD;
   return cols.map(function (h, i) {
     if (i === 0) return email; if (i === 1) return name || ''; if (i === 2) return role;
-    var t = TOOLS.filter(function (x) { return x.n === h; })[0]; if (t) return tools.indexOf(t.id) >= 0;
+    var t = toolOfHead(h); if (t) return tools.indexOf(t.id) >= 0;
     if (h === 'Updated by') return by || ''; if (h === 'Updated at (Cairo)') return KFO.cairo();
     return null;
   });
@@ -648,23 +492,28 @@ async function addToolColumns() {
   var acc = await readAccess(), head = cleanHead(acc.head);
   if (!head.length) return acc;
   headChecked = true;
-  var missing = TOOLS.filter(function (t) { return head.indexOf(t.n) < 0; });
-  if (!missing.length) return acc;
+  var renamed = TOOLS.filter(function (t) { return head.indexOf(t.n) < 0 && toolCol(t, head) >= 0; });
+  var missing = TOOLS.filter(function (t) { return toolCol(t, head) < 0; });
+  if (!missing.length && !renamed.length) return acc;
   var m = await sheets('GET', encodeURIComponent(cfg.sheetId), { fields: 'sheets(properties(sheetId,title))' });
   var tab = (m.sheets || []).filter(function (x) { return x.properties.title === 'Access'; })[0]; if (!tab) return acc;
   var sid = tab.properties.sheetId, at = head.indexOf('Updated by'); if (at < 0) at = head.length;
   var span = { sheetId: sid, dimension: 'COLUMNS', startIndex: at, endIndex: at + missing.length };
   var cells = function (row, vals) { return { updateCells: { start: { sheetId: sid, rowIndex: row, columnIndex: at }, rows: [{ values: vals }], fields: 'userEnteredValue' } }; };
+  /* a renamed tool keeps its column and its ticks: only the header changes */
+  var reqs = renamed.map(function (t) { return { updateCells: { start: { sheetId: sid, rowIndex: 0, columnIndex: toolCol(t, head) }, rows: [{ values: [{ userEnteredValue: { stringValue: t.n } }] }], fields: 'userEnteredValue' } }; });
   /* one batch, so the sheet never keeps a column without its header */
-  var reqs = [
-    { insertDimension: { range: span, inheritFromBefore: at > 0 } },
-    cells(0, missing.map(function (t) { return { userEnteredValue: { stringValue: t.n } }; })),
-    { setDataValidation: { range: { sheetId: sid, startRowIndex: 1, endRowIndex: 500, startColumnIndex: at, endColumnIndex: at + missing.length }, rule: { condition: { type: 'BOOLEAN' } } } },
-    { updateDimensionProperties: { range: span, properties: { pixelSize: 118 }, fields: 'pixelSize' } }
-  ];
-  acc.people.forEach(function (p) { if (p.role === 'Owner') reqs.push(cells(p.row - 1, missing.map(function () { return { userEnteredValue: { boolValue: true } }; }))); });
+  if (missing.length) {
+    reqs.push(
+      { insertDimension: { range: span, inheritFromBefore: at > 0 } },
+      cells(0, missing.map(function (t) { return { userEnteredValue: { stringValue: t.n } }; })),
+      { setDataValidation: { range: { sheetId: sid, startRowIndex: 1, endRowIndex: 500, startColumnIndex: at, endColumnIndex: at + missing.length }, rule: { condition: { type: 'BOOLEAN' } } } },
+      { updateDimensionProperties: { range: span, properties: { pixelSize: 118 }, fields: 'pixelSize' } });
+    acc.people.forEach(function (p) { if (p.role === 'Owner') reqs.push(cells(p.row - 1, missing.map(function () { return { userEnteredValue: { boolValue: true } }; }))); });
+  }
   await sh.batch(cfg.sheetId, reqs);
-  note(L('عمود جديد في الصلاحيات', 'New Access column'), missing.map(function (t) { return t.n; }).join(', '));
+  if (missing.length) note(L('عمود جديد في الصلاحيات', 'New Access column'), missing.map(function (t) { return t.n; }).join(', '));
+  if (renamed.length) note(L('عمود اتغير اسمه في الصلاحيات', 'Access column renamed'), renamed.map(function (t) { return t.was.filter(function (w) { return head.indexOf(w) >= 0; })[0] + ' → ' + t.n; }).join(', '));
   return readAccess();
 }
 /** The signed-in Google user's grant, or a refusal the gate shows as it is. */
@@ -749,7 +598,7 @@ async function setupSheet(u) {
   await writeOverview(id, Object.keys(by), by.Overview.properties.sheetId, true);
 }
 /* the cover tab: what each tab holds, live row counts and last save */
-var TAB_ABOUT = { Access: 'Who can sign in, their role and their tools. Edit here or from the portal.', Activity: 'Every action in the portal and the tools: who, what, when.', Backups: 'Full JSON copies of each person’s tool data, for an exact restore.', Settings: 'Each tool’s settings, per person.', 'NBE Online': 'NBE online reconciliations: one row per statement date — merchant statement against the bank, with the exceptions.' };
+var TAB_ABOUT = { Access: 'Who can sign in, their role and their tools. Edit here or from the portal.', Activity: 'Every action in the portal and the tools: who, what, when.', Backups: 'Full JSON copies of each person’s tool data, for an exact restore.', Settings: 'Each tool’s settings, per person.', 'NBE Online': 'NBE Online (MPI) reconciliations: one row per statement date — merchant statement against the bank, with the exceptions.', 'NBE POS': 'NBE POS reconciliations: one row per statement date — merchant statement against the bank, with the exceptions.', 'NBE follow-up': 'NBE MIDs to chase with the bank: not paid, amount differs or missing from the merchant statement — sent or not, and when.', 'NBE not matched': 'Kashier NOT_MATCHED transactions from the NBE statements: still searching, matched, or sent to Finance.' };
 async function writeOverview(id, tabs, sid, look) {
   var order = ['Access', 'Activity'].concat(tabs.filter(function (t) { return ['Overview', 'Access', 'Activity', 'Backups'].indexOf(t) < 0; }).sort()).concat(['Backups']).filter(function (t) { return tabs.indexOf(t) >= 0; });
   var rows = order.map(function (t) {
@@ -894,16 +743,39 @@ function reconTable(ov) {
   });
   return { head: ['Account', 'Date', 'Merchant (EGP)', 'Bank (EGP)', 'Difference (EGP)', 'Comment', 'Status', 'Initials', 'Saved at (Cairo)'], money: ['Merchant (EGP)', 'Bank (EGP)', 'Difference (EGP)'], rows: rows };
 }
-/** NBE Online: one row per statement date — merchant statement against the bank */
-function nbeTable(runs) {
+/** NBE Recon: one row per statement date and channel — merchant statement against the bank */
+function nbeTable(runs, ch) {
   var c = function (v) { return typeof v === 'number' ? v / 100 : ''; };
   var LBL = { unpaid: 'Not paid', diff: 'Differs', bank: 'Bank only', nocover: 'Not covered' };
-  return { head: ['Statement date', 'Bank value date', 'Merchant statement (EGP)', 'Bank credits (EGP)', 'Difference (EGP)', 'MIDs', 'Matched', 'Not paid by bank', 'Amount differs', 'In bank only', 'Exceptions', 'Reconciled by', 'Reconciled at (Cairo)'],
-    money: ['Merchant statement (EGP)', 'Bank credits (EGP)', 'Difference (EGP)'],
-    rows: Object.keys(runs || {}).sort().map(function (k) {
-      var r = runs[k] || {};
+  return { head: ['Statement date', 'Bank value date', 'Merchant statement (EGP)', 'Bank credits (EGP)', 'Bank debits (EGP)', 'Difference (EGP)', 'MIDs', 'Matched', 'Not paid by bank', 'Amount differs', 'In bank only', 'Not matched in Kashier', 'Not matched (EGP)', 'Other bank lines', 'Exceptions', 'Reconciled by', 'Reconciled at (Cairo)'],
+    money: ['Merchant statement (EGP)', 'Bank credits (EGP)', 'Bank debits (EGP)', 'Difference (EGP)', 'Not matched (EGP)'],
+    rows: Object.keys(runs || {}).filter(function (k) { return ((runs[k] || {}).ch || 'online') === ch; }).sort().map(function (k) {
+      var r = runs[k] || {}, cr = typeof r.bankCr === 'number' ? r.bankCr : r.bank, dr = typeof r.bankDr === 'number' ? r.bankDr : 0;
       var ex = (r.ex || []).map(function (x) { return (LBL[x.st] || x.st) + ' ' + x.mid + (x.name ? ' ' + x.name : '') + ': ' + (x.ms === null || x.ms === undefined ? '—' : KFO.money(x.ms / 100)) + ' vs ' + (x.bank === null || x.bank === undefined ? '—' : KFO.money(x.bank / 100)); }).join(' | ');
-      return { key: k, cells: [r.sd || k, r.vd || '', c(r.ms), c(r.bank), typeof r.ms === 'number' && typeof r.bank === 'number' ? (r.ms - r.bank) / 100 : '', r.mids || 0, r.ok || 0, r.unpaid || 0, r.diff || 0, r.bankOnly || 0, ex, r.by || '', r.at ? KFO.cairo(r.at) : ''] };
+      return { key: r.sd || k, cells: [r.sd || k, r.vd || '', c(r.ms), c(cr), c(dr), typeof r.ms === 'number' && typeof r.bank === 'number' ? (r.ms - r.bank) / 100 : '', r.mids || 0, r.ok || 0, r.unpaid || 0, r.diff || 0, r.bankOnly || 0, r.nmN || 0, c(r.nmTot || 0), r.other || 0, ex, r.by || '', r.at ? KFO.cairo(r.at) : ''] };
+    }) };
+}
+var NBE_CH = { online: 'Online', pos: 'POS' };
+/** NBE follow-up: one row per day and MID the bank has to answer for */
+function nbeCasesTable(cases) {
+  var c = function (v) { return typeof v === 'number' ? v / 100 : ''; }, t = function (v) { return v ? KFO.cairo(v) : ''; };
+  var ISSUE = { unpaid: 'Not paid by the bank', diff: 'Amount differs', bank: 'Missing from merchant statement' }, ST = { open: 'Not sent', sent: 'Sent to the bank', resolved: 'Resolved', void: 'Cleared before sending' };
+  return { head: ['Channel', 'Statement date', 'Bank value date', 'MID', 'Merchant', 'Kashier merchant', 'Issue', 'Statement (EGP)', 'Bank (EGP)', 'Difference (EGP)', 'Status', 'Found (Cairo)', 'Sent to bank (Cairo)', 'Sent by', 'Resolved (Cairo)', 'Resolved by', 'What we found'],
+    money: ['Statement (EGP)', 'Bank (EGP)', 'Difference (EGP)'],
+    rows: Object.keys(cases || {}).sort().map(function (k) {
+      var x = cases[k] || {};
+      return { key: k, cells: [NBE_CH[x.ch] || x.ch || '', x.sd || '', x.vd || '', String(x.raw || x.mid || '').replace(/^MER/i, ''), x.name || '', x.kname || '', ISSUE[x.type] || x.type || '', c(x.ms), c(x.bank), c(x.diff), ST[x.state] || x.state || '', t(x.found), t(x.sentAt), x.sentBy || '', t(x.resolvedAt), x.resolvedBy || '', x.note || ''] };
+    }) };
+}
+/** NBE not matched: Kashier's NOT_MATCHED transactions, until they are matched and sent to Finance */
+function nbeNmTable(nm) {
+  var c = function (v) { return typeof v === 'number' ? v / 100 : ''; }, t = function (v) { return v ? KFO.cairo(v) : ''; };
+  var ST = { open: 'Searching', matched: 'Matched', finance: 'Sent to Finance' };
+  return { head: ['Channel', 'Statement date', 'MID', 'Merchant', 'Card', 'Trans. date', 'Approval', 'Amount (EGP)', 'Net (EGP)', 'Status', 'Kashier transaction', 'Kashier row ID', 'Found (Cairo)', 'Matched (Cairo)', 'Sent to Finance (Cairo)', 'By'],
+    money: ['Amount (EGP)', 'Net (EGP)'],
+    rows: Object.keys(nm || {}).sort().map(function (k) {
+      var x = nm[k] || {};
+      return { key: k, cells: [NBE_CH[x.ch] || x.ch || '', x.sd || '', String(x.raw || x.mid || '').replace(/^MER/i, ''), x.name || '', x.card || '', x.td || '', x.appr || '', c(x.amt), c(x.net), ST[x.state] || x.state || '', x.ktx || '', x.id || '', t(x.found), t(x.matchedAt), t(x.financeAt), x.financeBy || x.matchedBy || x.by || ''] };
     }) };
 }
 var permTool = function (k) { var t = toolOfKey(k); return t === 'morning-settlement' ? 'axispay' : t; };
@@ -921,9 +793,12 @@ function dataSets(s) {
   add('ipn-splitter', 'Instant (IPN)', get('kashier_ipn_splitter_ledger_v1') && tabulate(get('kashier_ipn_splitter_ledger_v1')));
   add('midlink', 'MIDLink', get('midlink.history') && tabulate(get('midlink.history')));
   add('event-settlement', 'Event Settlement', get('es.batch') && tabulate(get('es.batch')));
-  add('nbe-online', 'NBE Online', get('nbe.runs') && nbeTable(get('nbe.runs')));
+  add('nbe-online', 'NBE Online', get('nbe.runs') && nbeTable(get('nbe.runs'), 'online'));
+  add('nbe-online', 'NBE POS', get('nbe.runs') && nbeTable(get('nbe.runs'), 'pos'));
+  add('nbe-online', 'NBE follow-up', get('nbe.cases') && nbeCasesTable(get('nbe.cases')));
+  add('nbe-online', 'NBE not matched', get('nbe.nm') && nbeNmTable(get('nbe.nm')));
   /* settings and anything that is not a list: one row per field */
-  var tabled = /^(axispay\.days\.v1|rd\.(overrides|cases|psp|pspdet)|wallet-recon-log-v1|kashier_ipn_splitter_ledger_v1|midlink\.history|es\.batch|nbe\.runs)$/;
+  var tabled = /^(axispay\.days\.v1|rd\.(overrides|cases|psp|pspdet)|wallet-recon-log-v1|kashier_ipn_splitter_ledger_v1|midlink\.history|es\.batch|nbe\.(runs|cases|nm))$/;
   var rows = [];
   for (var i = 0; i < localStorage.length; i++) {
     var k = localStorage.key(i);
@@ -1262,10 +1137,18 @@ function statFor(id) {
     if (id === 'ipn-splitter') { var l = lsGet('kashier_ipn_splitter_ledger_v1', null); var len = l && (Array.isArray(l) ? l.length : Object.keys(l).length); return len ? L(B(len) + ' سجل', B(len) + ' entries') : ''; }
     if (id === 'wallet-reconciliation') { var w = lsGet('wallet-recon-log-v1', null); var wl = w && (Array.isArray(w) ? w.length : Object.keys(w).length); return wl ? L(B(wl) + ' حالة', B(wl) + ' cases') : ''; }
     if (id === 'nbe-online') {
-      var nr = lsGet('nbe.runs', {}) || {}, nk = Object.keys(nr).sort(), lr = nk.length ? nr[nk[nk.length - 1]] : null;
-      if (!lr) return '';
-      var ne = (lr.unpaid || 0) + (lr.diff || 0) + (lr.bankOnly || 0);
-      return L('آخر مطابقة ' + B(KFO.dmy(lr.sd)) + ' · ' + (ne ? B(ne) + ' استثناء' : 'كله مطابق'), 'Last ' + B(KFO.dmy(lr.sd)) + ' · ' + (ne ? B(ne) + (ne === 1 ? ' exception' : ' exceptions') : 'all matched'));
+      var nr = lsGet('nbe.runs', {}) || {}, ncs = lsGet('nbe.cases', {}) || {}, nnm = lsGet('nbe.nm', {}) || {}, now = Date.now();
+      var lr = Object.keys(nr).map(function (k) { return nr[k]; }).sort(function (x, y) { return x.sd < y.sd ? -1 : x.sd > y.sd ? 1 : 0; }).pop();
+      var oc = 0, late = 0, on = 0;
+      Object.keys(ncs).forEach(function (k) { var c = ncs[k]; if (c.state === 'open') { oc++; if (now - c.found > 86400000) late++; } else if (c.state === 'sent' && now - c.sentAt > 3 * 86400000) late++; });
+      Object.keys(nnm).forEach(function (k) { if (nnm[k].state === 'open') on++; });
+      if (!lr && !oc && !on) return '';
+      var parts = [];
+      if (lr) parts.push(L('آخر مطابقة ' + B(KFO.dmy(lr.sd)), 'Last ' + B(KFO.dmy(lr.sd))));
+      if (oc || late) parts.push(L(B(oc) + ' متابعة مع البنك' + (late ? ' · ' + B(late) + ' متأخرة' : ''), B(oc) + (oc === 1 ? ' bank follow-up' : ' bank follow-ups') + (late ? ' · ' + B(late) + ' late' : '')));
+      if (on) parts.push(L(B(on) + ' NOT MATCHED', B(on) + ' not matched'));
+      if (lr && !oc && !on && !late) parts.push(L('كله مطابق', 'all matched'));
+      return parts.join(' · ');
     }
     if (id === 'event-settlement') { var b = lsGet('es.batch', null); return b && Array.isArray(b.lines) ? L(B(b.lines.length) + ' سطر في الباتش', B(b.lines.length) + ' lines in batch') : ''; }
   } catch (e) {}
@@ -1699,7 +1582,14 @@ KFO.onChange(function () { if (me() && db && !$('app').hidden) { renderNav(); go
 if (me()) showApp(); else showGate();
 paintSync();
 window.Portal = { record: record, drain: drain, snapshot: snapshot, flush: flush, collect: collect, cfg: function () { return cfg; }, log: function () { return LOG; }, sync: sync, auth: auth,
-  entries: entries, loadTeam: loadTeam, syncData: syncData, dataSets: function () { return dataSets(me()); }, readAccess: readAccess, tabulate: tabulate };
+  entries: entries, loadTeam: loadTeam, syncData: syncData, dataSets: function () { return dataSets(me()); }, readAccess: readAccess, tabulate: tabulate,
+  /* a tool that reads one of the person's own Google Sheets (NBE Recon: the Merchant Statement Processor) */
+  googleToken: function (interactive) {
+    if (!me()) return Promise.reject(new Error(L('ادخل على البوابة الأول.', 'Sign in to the portal first.')));
+    if (tokenValid() && hasSheets()) return Promise.resolve(auth.token);
+    if (!interactive) return Promise.reject(new Error(L('الدخول على Google انتهى.', 'Your Google sign-in expired.')));
+    return requestToken(false).then(function (t) { if (!hasSheets()) throw new Error(L('لازم توافق على صلاحية Google Sheets.', 'Allow the Google Sheets permission.')); paintSync(); return t; });
+  } };
 })();
 </script>
 </body>
