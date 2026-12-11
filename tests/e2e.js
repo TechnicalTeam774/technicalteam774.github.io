@@ -1,0 +1,419 @@
+/* =====================================================================
+   tests/e2e.js — the portal against a stand-in Google and database
+   Run:  node tests/e2e.js          (Playwright + Chromium)
+   Nothing here reaches the real Google, Supabase or team sheet: every
+   request to them is answered by the fakes below. The site's own files are
+   served from this folder. Exit code 0 = every check passed.
+   ===================================================================== */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { chromium } = require('playwright');
+
+const ROOT = path.resolve(__dirname, '..');
+const SITE = 'https://portal.test';
+const SB = 'https://mvgwmahckoajxzkveary.supabase.co';
+const CLIENT = '70393119624-fcrkknbsubmp2td2o4memo81hp0hiu6r.apps.googleusercontent.com';
+const OWNER = 'owner@example.com', EDITOR = 'editor@example.com', ADMIN = 'admin@example.com', STRANGER = 'stranger@example.com', GONE = 'gone@example.com';
+const TOOL_IDS = ['recondesk', 'wallet-reconciliation', 'rrn-check', 'midlink', 'event-settlement', 'ipn-splitter', 'idh-settlement', 'axispay', 'nbe-online'];
+
+/* ------------------------------ results ------------------------------ */
+let passed = 0; const failed = [];
+function check(name, ok, info) {
+  if (ok) { passed++; console.log('  ✓ ' + name); }
+  else { failed.push(name); console.log('  ✗ ' + name + (info !== undefined ? '  → ' + JSON.stringify(info).slice(0, 400) : '')); }
+}
+
+/* ------------------------------ fake database ------------------------------ */
+function freshDb() {
+  return {
+    members: [
+      { email: OWNER, name: 'Owner', role: 'Owner', tools: [], updated_by: '', updated_at: new Date().toISOString() },
+      { email: EDITOR, name: 'Ed', role: 'Editor', tools: ['axispay', 'midlink'], updated_by: '', updated_at: new Date().toISOString() },
+      { email: ADMIN, name: 'Ad', role: 'Admin', tools: [], updated_by: '', updated_at: new Date().toISOString() },
+      { email: GONE, name: 'Gone', role: 'Disabled', tools: ['axispay'], updated_by: '', updated_at: new Date().toISOString() }
+    ],
+    activity: [], records: [], sessions: {}, calls: []
+  };
+}
+let DB = freshDb();
+const roleOf = (email) => { const m = DB.members.find((x) => x.email === email); return m && m.role !== 'Disabled' ? m.role : null; };
+const toolsOf = (email) => { const m = DB.members.find((x) => x.email === email); return m && m.role !== 'Disabled' ? m.tools : []; };
+const b64url = (o) => Buffer.from(JSON.stringify(o)).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+const json = (status, body, headers) => ({ status, headers: Object.assign({ 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'Content-Range' }, headers || {}), body: body === undefined ? '' : JSON.stringify(body) });
+
+function filterRows(rows, params) {
+  let out = rows.slice();
+  for (const [k, v] of params) {
+    if (['select', 'order', 'limit', 'offset', 'on_conflict'].includes(k)) continue;
+    let m;
+    if ((m = /^eq\.(.*)$/.exec(v))) out = out.filter((r) => String(r[k]) === m[1]);
+    else if ((m = /^in\.\((.*)\)$/.exec(v))) { const set = m[1].split(',').map((x) => x.replace(/^"|"$/g, '')); out = out.filter((r) => set.includes(String(r[k]))); }
+  }
+  const order = params.get('order');
+  if (order) {
+    const keys = order.split(',').map((x) => x.split('.'));
+    out.sort((a, b) => { for (const [f, d] of keys) { if (a[f] < b[f]) return d === 'desc' ? 1 : -1; if (a[f] > b[f]) return d === 'desc' ? -1 : 1; } return 0; });
+  }
+  const off = Number(params.get('offset') || 0), lim = params.get('limit') ? Number(params.get('limit')) : 1000;
+  return out.slice(off, off + Math.min(lim, 1000));
+}
+/* the same rules as the live Row Level Security, written plainly */
+function canRead(table, me, r) {
+  const role = roleOf(me);
+  if (table === 'members') return r.email === me || role === 'Owner';     // a member always reads their own row, even when stopped
+  if (!role) return false;
+  if (table === 'activity') return r.user_email === me || role === 'Owner' || role === 'Admin' || toolsOf(me).includes(r.tool);
+  if (table === 'records') return r.user_email === me || role === 'Owner';
+  return false;
+}
+function canWriteRecord(me, r) {
+  const role = roleOf(me);
+  return ['Owner', 'Admin', 'Editor'].includes(role) && (r.user_email === me || role === 'Owner') && (r.tool === 'portal' || role === 'Owner' || role === 'Admin' || toolsOf(me).includes(r.tool));
+}
+function fakeSupabase(req) {
+  const u = new URL(req.url()), method = req.method();
+  if (method === 'OPTIONS') return json(204, undefined, { 'access-control-allow-methods': '*', 'access-control-allow-headers': '*' });
+  let body = null; try { body = req.postData() ? JSON.parse(req.postData()) : null; } catch (e) {}
+  DB.calls.push(method + ' ' + u.pathname + u.search);
+  if (u.pathname === '/auth/v1/token') {
+    const grant = u.searchParams.get('grant_type');
+    if (grant === 'id_token') {
+      const p = JSON.parse(Buffer.from(body.id_token.split('.')[1], 'base64').toString());
+      const want = crypto.createHash('sha256').update(body.nonce || '').digest('hex');
+      if (p.aud !== CLIENT || p.nonce !== want) return json(400, { error_code: 'bad_nonce', msg: 'Nonces mismatch' });
+      const at = 'at.' + p.email + '.' + crypto.randomBytes(4).toString('hex');
+      DB.sessions[at] = p.email;
+      return json(200, { access_token: at, refresh_token: 'rt.' + p.email, expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: 'u-' + p.email, email: p.email } });
+    }
+    if (grant === 'refresh_token') {
+      const email = String(body.refresh_token).slice(3), at = 'at.' + email + '.' + crypto.randomBytes(4).toString('hex');
+      DB.sessions[at] = email;
+      return json(200, { access_token: at, refresh_token: 'rt.' + email, expires_in: 3600, user: { email } });
+    }
+  }
+  if (u.pathname === '/auth/v1/logout') return json(204);
+  const tok = (req.headers()['authorization'] || '').replace(/^Bearer /, ''), me = DB.sessions[tok];
+  if (!me) return json(401, { message: 'JWT expired' });
+  const table = u.pathname.replace('/rest/v1/', ''), rows = DB[table];
+  if (!Array.isArray(rows)) return json(404, { message: 'no table' });
+  if (method === 'GET' || method === 'HEAD') {
+    const vis = rows.filter((r) => canRead(table, me, r));
+    if (method === 'HEAD') { const n = filterRows(vis, new URLSearchParams([...u.searchParams].filter(([k]) => k !== 'limit'))).length; return json(200, undefined, { 'content-range': '*/' + n }); }
+    return json(200, filterRows(vis, u.searchParams));
+  }
+  const role = roleOf(me), list = Array.isArray(body) ? body : [body];
+  if (method === 'POST' && table === 'activity') {
+    if (!role) return json(403, { code: '42501', message: 'new row violates row-level security policy' });
+    for (const r of list) {
+      if (rows.some((x) => x.id === r.id)) continue;                      // ON CONFLICT DO NOTHING
+      rows.push(Object.assign({}, r, { user_email: role === 'Owner' && r.user_email ? r.user_email.toLowerCase() : me, inserted_at: new Date().toISOString() }));
+    }
+    return json(201);
+  }
+  if (method === 'POST' && table === 'members') {
+    if (role !== 'Owner') return json(403, { code: '42501', message: 'new row violates row-level security policy' });
+    for (const r of list) {
+      const i = rows.findIndex((x) => x.email === r.email), row = Object.assign({}, i >= 0 ? rows[i] : {}, r, { updated_by: me, updated_at: new Date().toISOString() });
+      if (i >= 0) rows[i] = row; else rows.push(row);
+    }
+    return json(201);
+  }
+  if (method === 'POST' && table === 'records') {
+    for (const r0 of list) {
+      const r = Object.assign({}, r0, { user_email: role === 'Owner' && r0.user_email ? r0.user_email : me, updated_at: new Date().toISOString() });
+      if (!canWriteRecord(me, r)) return json(403, { code: '42501', message: 'new row violates row-level security policy' });
+      const i = rows.findIndex((x) => x.user_email === r.user_email && x.key === r.key);
+      if (i >= 0) rows[i] = r; else rows.push(r);
+    }
+    return json(201);
+  }
+  if (method === 'DELETE' && table === 'records') {
+    const hit = filterRows(rows.filter((r) => r.user_email === me || role === 'Owner'), u.searchParams);
+    DB.records = rows.filter((r) => !hit.includes(r));
+    return json(200, hit);
+  }
+  return json(405, { message: 'not in the fake' });
+}
+
+/* ------------------------------ fake team sheet ------------------------------ */
+let SHEET = null;
+function freshSheet() {
+  return { id: 'SHEET1', title: 'Team', tabs: {
+    Access: [['Email', 'Name', 'Role', 'ReconDesk', 'Wallets', 'RRN Check', 'MIDLink', 'Event Settlement', 'Instant (IPN)', 'IDH Settlement', 'AxisPay', 'NBE Online', 'Updated by', 'Updated at (Cairo)'],
+      [OWNER, 'Owner', 'Owner', true, true, true, true, true, true, true, true, true, '', ''],
+      ['new.person@example.com', 'New Person', 'Editor', true, false, false, false, false, false, false, true, false, '', ''],
+      ['old.owner@example.com', 'Old Owner', 'Owner', true, true, true, true, true, true, true, true, true, '', ''],
+      ['viewer@example.com', 'Vi', 'viewer', false, false, false, false, false, false, false, true, true, '', '']],
+    Activity: [['Time (Cairo)', 'User', 'Tool', 'Action', 'Detail', 'ID'],
+      ['2026-12-01 09:15', 'new.person@example.com', 'AxisPay', 'Transfer sent', '1,250.00 EGP', 'old1'],
+      ['2026-12-02 10:00', OWNER, 'ReconDesk', 'Recon done', 'POS 120', 'old2'],
+      ['2026-12-02 10:01', OWNER, 'ReconDesk', 'Recon done', 'POS 120 again', 'old2'],
+      ['2026-12-03 11:30', 'new.person@example.com', 'Portal', 'Signed in', '', ''],
+      ['2026-12-04 12:45', 'viewer@example.com', 'NBE Recon', 'Viewed', '', 'old3']],
+    Backups: [['Backup ID', 'Part', 'Parts', 'Time (Cairo)', 'User', 'Keys', 'Bytes', 'Data']],
+    Overview: [] } };
+}
+const colN = (s) => s.split('').reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
+function parseRange(a1) {
+  const i = a1.lastIndexOf('!'), tab = a1.slice(0, i).replace(/^'|'$/g, '').replace(/''/g, "'"), ref = a1.slice(i + 1);
+  const m = /^([A-Z]*)(\d*)(?::([A-Z]*)(\d*))?$/.exec(ref);
+  return { tab, c1: m[1] ? colN(m[1]) : 1, r1: m[2] ? Number(m[2]) : 1, c2: m[3] ? colN(m[3]) : (m[1] && m[3] === undefined && m[4] === undefined ? colN(m[1]) : 9999), r2: m[4] ? Number(m[4]) : (m[2] && m[3] === undefined ? Number(m[2]) : 99999) };
+}
+function fakeSheets(req) {
+  const u = new URL(req.url()), method = req.method();
+  let body = null; try { body = req.postData() ? JSON.parse(req.postData()) : null; } catch (e) {}
+  const p = decodeURIComponent(u.pathname.replace('/v4/spreadsheets/', ''));
+  const tabs = SHEET.tabs, ensure = (t) => tabs[t] || (tabs[t] = []);
+  const meta = () => ({ spreadsheetId: SHEET.id, properties: { title: SHEET.title }, sheets: Object.keys(tabs).map((t, i) => ({ properties: { sheetId: i + 1, title: t, index: i }, protectedRanges: [], bandedRanges: [] })) });
+  const put = (r, values) => { const g = parseRange(r), t = ensure(g.tab); values.forEach((row, i) => { const y = g.r1 - 1 + i; t[y] = t[y] || []; row.forEach((v, j) => { if (v !== null) t[y][g.c1 - 1 + j] = v; }); }); };
+  if (method === 'GET' && p === SHEET.id) return json(200, meta());
+  if (method === 'GET' && p === SHEET.id + '/values:batchGet') {
+    return json(200, { valueRanges: u.searchParams.getAll('ranges').map((r) => {
+      const g = parseRange(r), t = tabs[g.tab]; if (!t) return { range: r };
+      const vals = t.slice(g.r1 - 1, Math.min(g.r2, t.length)).map((row) => (row || []).slice(g.c1 - 1, Math.min(g.c2, (row || []).length)));
+      while (vals.length && !vals[vals.length - 1].some((x) => x !== '' && x != null)) vals.pop();
+      return vals.length ? { range: r, values: vals } : { range: r };
+    }) });
+  }
+  if (method === 'POST' && p === SHEET.id + '/values:batchUpdate') { body.data.forEach((d) => put(d.range, d.values)); return json(200, {}); }
+  if (method === 'POST' && p === SHEET.id + '/values:batchClear') { body.ranges.forEach((r) => { const g = parseRange(r), t = ensure(g.tab); for (let y = g.r1 - 1; y < Math.min(g.r2, t.length); y++) if (t[y]) for (let x = g.c1 - 1; x < Math.min(g.c2, t[y].length); x++) t[y][x] = ''; }); return json(200, {}); }
+  let m;
+  if (method === 'POST' && (m = /^SHEET1\/values\/(.+):append$/.exec(p))) {
+    const g = parseRange(m[1]), t = ensure(g.tab);
+    while (t.length && !(t[t.length - 1] || []).some((x) => x !== '' && x != null)) t.pop();
+    body.values.forEach((row) => t.push(row.slice()));
+    return json(200, { updates: { updatedRows: body.values.length } });
+  }
+  if (method === 'POST' && p === SHEET.id + ':batchUpdate') {
+    return json(200, { replies: body.requests.map((q) => { if (q.addSheet) { ensure(q.addSheet.properties.title); return { addSheet: { properties: { sheetId: Object.keys(tabs).length, title: q.addSheet.properties.title } } }; } return {}; }) });
+  }
+  return json(404, { error: { message: 'not in the fake: ' + method + ' ' + p } });
+}
+
+/* ------------------------------ fake Google Identity Services ------------------------------ */
+const FAKE_GSI = `
+(function () {
+  var cfg = {};
+  function b64(o) { return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_'); }
+  window.google = { accounts: {
+    id: {
+      initialize: function (c) { cfg = c; window.__gsiInit = (window.__gsiInit || 0) + 1; },
+      renderButton: function (el) {
+        var b = document.createElement('button'); b.type = 'button'; b.id = 'fakeGoogle'; b.textContent = 'Sign in with Google (test)';
+        b.addEventListener('click', function () {
+          var email = window.__as || 'owner@example.com';
+          var jwt = b64({ alg: 'RS256' }) + '.' + b64({ iss: 'https://accounts.google.com', aud: cfg.client_id, email: email, email_verified: true, name: 'Test ' + email.split('@')[0], picture: '', nonce: window.__badNonce ? 'x' : cfg.nonce }) + '.sig';
+          cfg.callback({ credential: jwt });
+        });
+        el.appendChild(b);
+      },
+      disableAutoSelect: function () {}
+    },
+    oauth2: {
+      initTokenClient: function (o) { return { requestAccessToken: function () { setTimeout(function () { o.callback({ access_token: 'gtok', expires_in: 3600, scope: o.scope }); }, 10); } }; },
+      revoke: function (t, cb) { cb && cb(); }
+    }
+  } };
+})();`;
+
+/* ------------------------------ harness ------------------------------ */
+const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+async function route(r) {
+  const req = r.request(), u = new URL(req.url());
+  if (u.origin === SITE) {
+    let f = path.join(ROOT, decodeURIComponent(u.pathname)); if (u.pathname.endsWith('/')) f = path.join(f, 'index.html');
+    if (!f.startsWith(ROOT) || !fs.existsSync(f)) return r.fulfill({ status: 404, body: 'nf' });
+    return r.fulfill({ status: 200, headers: { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' }, body: fs.readFileSync(f) });
+  }
+  if (u.href.startsWith('https://accounts.google.com/gsi/client')) return r.fulfill({ status: 200, headers: { 'content-type': 'application/javascript' }, body: FAKE_GSI });
+  if (u.origin === SB) return r.fulfill(fakeSupabase(req));
+  if (u.origin === 'https://sheets.googleapis.com') return r.fulfill(fakeSheets(req));
+  if (u.origin === 'https://fonts.googleapis.com' || u.origin === 'https://fonts.gstatic.com') return r.fulfill({ status: 200, body: '' });
+  return r.fulfill({ status: 599, body: 'blocked in tests: ' + u.href });
+}
+async function newPage(browser, opts) {
+  const ctx = await browser.newContext(Object.assign({ viewport: { width: 1280, height: 860 } }, opts || {}));
+  await ctx.route('**/*', route);
+  const page = await ctx.newPage();
+  page.errors = [];
+  page.on('pageerror', (e) => page.errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error' && !/favicon|599|Failed to load resource/.test(m.text())) page.errors.push(m.text()); });
+  return { ctx, page };
+}
+async function signIn(page, email) {
+  await page.goto(SITE + '/tools/');
+  await page.waitForSelector('#fakeGoogle', { timeout: 10000 });
+  await page.evaluate((e) => { window.__as = e; }, email);
+  await page.click('#fakeGoogle');
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Date.now() < end) { if (await fn()) return true; await wait(100); } return false; }
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    /* ---------- files ---------- */
+    console.log('Files');
+    for (const f of ['tools/index.html', 'tools/portal.js', 'db.js', 'kit.js', 'kit.css', 'sheet.js']) {
+      const n = fs.statSync(path.join(ROOT, f)).size; check(f + ' under 135 KB (' + Math.round(n / 1024) + ' KB)', n < 135 * 1024);
+    }
+    const html = fs.readFileSync(path.join(ROOT, 'tools/index.html'), 'utf8');
+    check('portal page has no inline script', !/<script(?![^>]*\bsrc=)[^>]*>/i.test(html));
+    check('portal page has no inline on…= handler', !/\son[a-z]+\s*=\s*["']/i.test(html));
+    check("portal CSP has no 'unsafe-inline' for scripts", /script-src 'self' https:\/\/accounts\.google\.com\/gsi\/client;/.test(html));
+    const all = ['db.js', 'tools/portal.js'].map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
+    check('no service-role key or secret in the code', !/service_role|sb_secret_|GOCSPX-/.test(all));
+
+    /* ---------- sign-in ---------- */
+    console.log('Sign-in');
+    let { ctx, page } = await newPage(browser);
+    await signIn(page, STRANGER);
+    check('someone not in members is refused', await until(async () => /لسه ما اتضافش|has not been added/.test(await page.textContent('#gErr'))));
+    check('…and no database session is kept', !(await page.evaluate(() => localStorage.getItem('kfo.auth'))));
+    await signIn(page, GONE);
+    check('a Disabled member is refused', await until(async () => /متوقفة|paused/.test(await page.textContent('#gErr'))));
+    await page.evaluate(() => { window.__badNonce = true; });
+    await page.evaluate((e) => { window.__as = e; }, OWNER); await page.click('#fakeGoogle');
+    check('a token with the wrong nonce is refused', await until(async () => (await page.textContent('#gErr')).length > 0 && await page.isVisible('#gate')));
+    await page.evaluate(() => { window.__badNonce = false; });
+    await ctx.close();
+
+    ({ ctx, page } = await newPage(browser));
+    await signIn(page, OWNER);
+    check('the owner gets in', await until(() => page.isVisible('#app')));
+    const sess = await page.evaluate(() => JSON.parse(localStorage.getItem('kfo.session')));
+    check('owner session: role Owner, every tool', sess && sess.role === 'Owner' && TOOL_IDS.every((t) => sess.tools.includes(t)), sess);
+    check('"Signed in" reaches the activity table', await until(() => DB.activity.some((a) => a.user_email === OWNER && /Signed in|تسجيل دخول/.test(a.action))), DB.activity);
+    check('sync chip says saved to the database', await until(async () => /الداتابيز|database/i.test(await page.textContent('#syncTxt'))));
+
+    /* ---------- access (owner) ---------- */
+    console.log('Access');
+    await page.evaluate(() => { location.hash = 'access'; });
+    check('access list comes from the members table', await until(async () => (await page.textContent('#xTable')).includes(EDITOR)));
+    await page.fill('#xEmail', 'new.hire@example.com'); await page.fill('#xName', 'New Hire');
+    await page.selectOption('#xRole', 'Editor');
+    await page.check('#xTools input[value="rrn-check"]');
+    await page.click('#xSave');
+    check('owner adds a person', await until(() => DB.members.some((m) => m.email === 'new.hire@example.com' && m.role === 'Editor' && m.tools.join() === 'rrn-check')), DB.members);
+    page.once('dialog', (d) => d.accept());
+    await page.click('[data-xoff="new.hire@example.com"]');
+    check('owner stops a person (Disabled)', await until(() => DB.members.some((m) => m.email === 'new.hire@example.com' && m.role === 'Disabled')));
+
+    /* ---------- tool data → records ---------- */
+    console.log('Tool data');
+    await page.evaluate(() => { localStorage.setItem('axispay.days.v1', JSON.stringify({ '2026-12-10': { amount: 1250.5 } })); localStorage.setItem('midlink.history', '[1,2,3]'); });
+    await page.evaluate(() => Portal.pushRecords());
+    check('changed keys are copied to records', DB.records.some((r) => r.key === 'axispay.days.v1' && r.tool === 'axispay' && r.user_email === OWNER) && DB.records.some((r) => r.key === 'midlink.history'), DB.records);
+    const posts = DB.calls.filter((c) => c.startsWith('POST /rest/v1/records')).length;
+    await page.evaluate(() => Portal.pushRecords());
+    check('nothing is sent again when nothing changed', DB.calls.filter((c) => c.startsWith('POST /rest/v1/records')).length === posts);
+    await page.evaluate(() => { localStorage.removeItem('midlink.history'); });
+    await page.evaluate(() => Portal.pushRecords());
+    check('a removed key is removed from records', !DB.records.some((r) => r.key === 'midlink.history'));
+    check('no session or token key is ever copied', !DB.records.some((r) => /auth|session|tok/.test(r.key)));
+
+    /* ---------- one-time move from the sheet ---------- */
+    console.log('Move from the sheet');
+    SHEET = freshSheet();
+    await page.evaluate(() => { localStorage.setItem('kfo.portal.cfg', JSON.stringify({ sheetId: 'SHEET1' })); });
+    await page.reload(); await until(() => page.isVisible('#app'));
+    await page.evaluate(() => { location.hash = 'settings'; });
+    await until(() => page.isVisible('#sImport'));
+    page.once('dialog', (d) => d.accept());
+    await page.click('#sImport');
+    check('move reports a full tie-out', await until(async () => /3 منهم موجودين|3 of them are in the database/.test(await page.textContent('#sImportMsg')), 10000), await page.textContent('#sImportMsg'));
+    const np = DB.members.find((m) => m.email === 'new.person@example.com');
+    check('people moved with their tools', np && np.role === 'Editor' && np.tools.sort().join() === 'axispay,recondesk', np);
+    check('a second Owner in the sheet becomes Admin', (DB.members.find((m) => m.email === 'old.owner@example.com') || {}).role === 'Admin');
+    check('role text is read case-blind (viewer → Viewer)', (DB.members.find((m) => m.email === 'viewer@example.com') || {}).role === 'Viewer');
+    check('the owner row is not touched', DB.members.find((m) => m.email === OWNER).role === 'Owner');
+    const moved = DB.activity.filter((a) => /^old/.test(a.id));
+    check('activity moved once each, rows without ID skipped', moved.length === 3 && moved.filter((a) => a.id === 'old2').length === 1, moved);
+    check('moved lines keep who did them and the time', moved.some((a) => a.id === 'old1' && a.user_email === 'new.person@example.com' && a.tool === 'axispay' && a.at === '2026-12-01T07:15:00.000Z'), moved.find((a) => a.id === 'old1'));
+    page.once('dialog', (d) => d.accept());
+    await page.click('#sImport');
+    await until(async () => /3 منهم|3 of them/.test(await page.textContent('#sImportMsg')));
+    check('running the move again doubles nothing', DB.activity.filter((a) => /^old/.test(a.id)).length === 3);
+
+    /* ---------- team sheet backup ---------- */
+    console.log('Team sheet copy');
+    await page.evaluate(() => Portal.googleToken(true));
+    const before = SHEET.tabs.Activity.length;
+    const r1 = await page.evaluate(() => Portal.syncData('test'));
+    const ids = SHEET.tabs.Activity.slice(1).map((r) => r[5]).filter(Boolean);
+    check('every database line is in the Activity tab once', DB.activity.every((a) => ids.includes(a.id)) && new Set(ids).size === ids.length - 1 /* old2 was twice in the sheet already */, { r1, n: ids.length, before });
+    check('Access tab rewritten from members', SHEET.tabs.Access.slice(1).filter((r) => r[0]).map((r) => r[0]).sort().join() === DB.members.map((m) => m.email).sort().join(), SHEET.tabs.Access);
+    check('records copied as JSON to Backups', SHEET.tabs.Backups.some((r) => r[4] === OWNER && /axispay\.days\.v1/.test(r[7])));
+    const n1 = SHEET.tabs.Activity.length, b1 = SHEET.tabs.Backups.length;
+    await page.evaluate(() => Portal.syncData('again'));
+    const added2 = SHEET.tabs.Activity.length - n1;
+    check('a second copy adds only the new lines', added2 <= 2, added2);
+    check('records unchanged → no second JSON copy', SHEET.tabs.Backups.length === b1);
+    await ctx.close();
+
+    /* ---------- editor ---------- */
+    console.log('Editor');
+    ({ ctx, page } = await newPage(browser));
+    await signIn(page, EDITOR);
+    await until(() => page.isVisible('#app'));
+    const es = await page.evaluate(() => JSON.parse(localStorage.getItem('kfo.session')));
+    check('editor session holds only their tools', es.role === 'Editor' && es.tools.sort().join() === 'axispay,midlink', es);
+    const nav = await page.textContent('#nav');
+    check('editor menu shows their tools and no Access page', /AxisPay/.test(nav) && /MIDLink/.test(nav) && !/ReconDesk/.test(nav) && !/(الصلاحيات|Access)\b/.test(nav), nav);
+    await page.evaluate(() => { localStorage.setItem('rd.cases', '[{"a":1}]'); localStorage.setItem('axispay.settings.v1', '{"x":1}'); });
+    await page.evaluate(() => Portal.pushRecords());
+    check('editor data for their tools is saved', DB.records.some((r) => r.user_email === EDITOR && r.key === 'axispay.settings.v1'));
+    check('data of a tool they do not have is not sent', !DB.records.some((r) => r.user_email === EDITOR && r.key === 'rd.cases'));
+    const p2 = await ctx.newPage(); await p2.goto(SITE + '/recondesk/');
+    check('opening a tool they do not have sends them back to the portal', await until(async () => /\/tools\/(\?denied=recondesk|#overview)/.test(p2.url()) && await p2.isVisible('#deniedNote')), p2.url());
+    await p2.close();
+    /* owner switches the editor off: the next check signs them out */
+    DB.members.find((m) => m.email === EDITOR).role = 'Disabled';
+    await page.evaluate(() => { location.hash = 'overview'; }); await page.reload();
+    check('a member switched off is signed out on the next visit', await until(async () => await page.isVisible('#gate') && /متوقفة|اتغيرت|paused|changed/.test(await page.textContent('#gErr'))), await page.textContent('#gErr'));
+    DB.members.find((m) => m.email === EDITOR).role = 'Editor';
+    await ctx.close();
+
+    /* ---------- new device: restore from the database ---------- */
+    console.log('New device');
+    ({ ctx, page } = await newPage(browser));
+    await signIn(page, OWNER);
+    await until(() => page.isVisible('#app'));
+    await page.evaluate(() => { location.hash = 'backups'; });
+    await until(() => page.isVisible('#bDb'));
+    page.once('dialog', (d) => d.accept());
+    await page.click('#bDb');
+    check('restore brings the saved values back', await until(() => page.evaluate(() => !!localStorage.getItem('axispay.days.v1'))));
+    check('restored value is exact', await page.evaluate(() => localStorage.getItem('axispay.days.v1')) === JSON.stringify({ '2026-12-10': { amount: 1250.5 } }));
+
+    /* ---------- session renewal and sign-out ---------- */
+    console.log('Session');
+    await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('kfo.auth')); s.expires_at = Date.now() - 1000; localStorage.setItem('kfo.auth', JSON.stringify(s)); });
+    const okRenew = await page.evaluate(() => KDB.select('members', { select: 'email', email: 'eq.owner@example.com' }).then((r) => r.length === 1, () => false));
+    check('an expired session is renewed on its own', okRenew);
+    await page.evaluate(() => { localStorage.setItem('kfo.auth', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('kfo.auth')), { access_token: 'stale' }))); });
+    const ok401 = await page.evaluate(() => KDB.select('members', { select: 'email' }).then(() => true, () => false));
+    check('a refused token is renewed and the call retried', ok401);
+    await page.click('#signOut');
+    check('sign-out clears both sessions', await until(() => page.evaluate(() => !localStorage.getItem('kfo.auth') && !localStorage.getItem('kfo.session'))));
+
+    /* ---------- phone width ---------- */
+    console.log('Phone');
+    await ctx.close();
+    ({ ctx, page } = await newPage(browser, { viewport: { width: 390, height: 844 }, isMobile: true }));
+    await signIn(page, OWNER); await until(() => page.isVisible('#app'));
+    for (const v of ['overview', 'activity', 'backups', 'access', 'settings']) {
+      await page.evaluate((h) => { location.hash = h; }, v); await wait(300);
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      check('no sideways overflow on ' + v + ' (Android width)', over <= 1, over);
+    }
+    check('no script errors on any page', page.errors.length === 0, page.errors);
+    await ctx.close();
+  } catch (e) {
+    failed.push('crashed: ' + e.message); console.log(e);
+  } finally { await browser.close(); }
+  console.log('\n' + passed + ' passed · ' + failed.length + ' failed');
+  process.exit(failed.length ? 1 : 0);
+})();
