@@ -428,7 +428,8 @@
     var st = document.createElement('style');
     st.textContent = '#suiteNav{background:#0B3B2C!important;color:#fff!important}' +
       ':root[data-k-theme=dark] #suiteNav{background:#3FC694!important;color:#04170F!important}' +
-      ':root[data-k-theme=dark] #suiteNav svg{fill:#04170F}';
+      ':root[data-k-theme=dark] #suiteNav svg{fill:#04170F}' +
+      '#suiteNav:hover,#suiteNav:focus-visible{opacity:1!important}';   /* was onmouseover/onmouseout: blocked by the CSP */
     document.head.appendChild(st);
   }
   function boot() { apply(); watchOwnToggle(); suiteNav(); }
