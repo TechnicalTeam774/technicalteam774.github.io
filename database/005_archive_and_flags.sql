@@ -1,4 +1,4 @@
--- 005 · archive_and_flags — NOT applied yet (needs the owner's go-ahead)
+-- 005 · archive_and_flags — applied 2026-12-11 (live rls_tests 69/69)
 -- 1. statements also keeps Banque Misr statements (RRN Check, tool rrn-check),
 --    and remembers when the Owner/Admin portal copied each one to the
 --    yearly Google Drive archive (a sheet per month, a tab per bank+channel).
