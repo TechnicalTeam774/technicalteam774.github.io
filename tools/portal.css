@@ -157,3 +157,6 @@ body{overflow:hidden}
   .p-q{padding:13px;gap:10px}
   .p-hello h2{font-size:19px}
 }
+/* Google's own sign-in button (drawn by Google in its frame) */
+.p-gid{min-height:44px;display:flex;justify-content:center}
+.p-gid iframe{max-width:100%}
