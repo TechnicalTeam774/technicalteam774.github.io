@@ -13,6 +13,84 @@
 (function (root) {
   'use strict';
 
+  /* ---------------------------- hardening ---------------------------- */
+  /* 1. Another website can't show these pages inside its own frame
+        (clickjacking). The portal framing its own tools is fine. */
+  (function noForeignFrame() {
+    if (root.top === root.self) return;
+    var same = false;
+    try { same = root.top.location.origin === root.location.origin; } catch (e) { same = false; }
+    if (same) return;
+    document.documentElement.style.display = 'none';
+    try { root.top.location = root.location.href; } catch (e) {}
+  })();
+  /* 2. HTML the pages write can never run code. Whatever a bank file, an
+        export or a saved record contains, <script>, frames and on…=
+        handlers are taken out before anything reaches the page. */
+  (function safeHTML() {
+    var EP = root.Element && root.Element.prototype, RP = root.Range && root.Range.prototype;
+    if (!EP || !RP || EP.__kfoSafe) return;
+    var IH = Object.getOwnPropertyDescriptor(EP, 'innerHTML'), OH = Object.getOwnPropertyDescriptor(EP, 'outerHTML');
+    var IAH = EP.insertAdjacentHTML, CCF = RP.createContextualFragment;
+    if (!IH || !IH.set || !OH || !OH.set || !IAH || !CCF) return;
+    var BAD = /^(script|iframe|frame|frameset|object|embed|applet|base|meta|link|portal|noscript|template|animate|animatemotion|animatetransform|set|handler|listener)$/i;
+    var URLISH = /^(href|xlink:href|src|srcset|action|formaction|data|poster|background|ping|lowsrc|dynsrc|cite|longdesc|codebase|to|from|values|by)$/i;
+    var JS = /^(javascript|vbscript|livescript):/i;
+    var RAW = /^(textarea|title|style|script|xmp|noembed|noframes|plaintext|iframe|noscript)$/i;
+    var GOOGLE = /^https:\/\/accounts\.google\.com\//i;
+    function keepEl(n) {
+      var t = (n.localName || '').toLowerCase();
+      /* Google's sign-in button draws its own frame */
+      if (t === 'iframe') return GOOGLE.test(n.getAttribute('src') || '') && !n.hasAttribute('srcdoc');
+      return !BAD.test(t);
+    }
+    function clean(root_) {
+      if (!root_ || !root_.querySelectorAll) return root_;
+      var all = root_.querySelectorAll('*');
+      for (var i = all.length - 1; i >= 0; i--) {
+        var n = all[i];
+        if (!keepEl(n)) { if (n.parentNode) n.parentNode.removeChild(n); continue; }
+        var at = n.attributes;
+        for (var j = at.length - 1; j >= 0; j--) {
+          var nm = String(at[j].name).toLowerCase();
+          var v = String(at[j].value).replace(/[\u0000-\u0020\u007f-\u00a0\u1680\u180e\u2000-\u2029\u205f\u3000\ufeff]+/g, '');
+          if (nm.slice(0, 2) === 'on' || nm === 'srcdoc' || (URLISH.test(nm) && JS.test(v)) || (nm === 'attributename' && /href/i.test(v))) n.removeAttribute(at[j].name);
+        }
+      }
+      return root_;
+    }
+    function build(ctx, html, select) {
+      var r = document.createRange();
+      if (select) r.selectNode(ctx); else r.selectNodeContents(ctx);
+      return clean(CCF.call(r, String(html)));
+    }
+    Object.defineProperty(EP, 'innerHTML', { configurable: true, enumerable: IH.enumerable, get: IH.get, set: function (html) {
+      var s = html == null ? '' : String(html);
+      if (s.indexOf('<') < 0 || RAW.test(this.localName || '')) return IH.set.call(this, s);   /* text only: nothing to strip */
+      if ((this.localName || '') === 'template') { IH.set.call(this, s); clean(this.content); return; }
+      var f = build(this, s);
+      IH.set.call(this, '');
+      this.appendChild(f);
+    } });
+    Object.defineProperty(EP, 'outerHTML', { configurable: true, enumerable: OH.enumerable, get: OH.get, set: function (html) {
+      var p = this.parentNode;
+      if (!p || p.nodeType !== 1) return OH.set.call(this, html);
+      p.replaceChild(build(this, html, true), this);
+    } });
+    EP.insertAdjacentHTML = function (pos, html) {
+      var w = String(pos).toLowerCase(), out = w === 'beforebegin' || w === 'afterend';
+      var ctx = out ? this.parentNode : this;
+      if (!ctx || ctx.nodeType !== 1 || !/^(beforebegin|afterbegin|beforeend|afterend)$/.test(w)) return IAH.call(this, pos, html);
+      var f = build(ctx, html);
+      if (w === 'beforebegin') ctx.insertBefore(f, this);
+      else if (w === 'afterbegin') this.insertBefore(f, this.firstChild);
+      else if (w === 'beforeend') this.appendChild(f);
+      else ctx.insertBefore(f, this.nextSibling);
+    };
+    RP.createContextualFragment = function (html) { return clean(CCF.call(this, html)); };
+    Object.defineProperty(EP, '__kfoSafe', { value: true });
+  })();
+
   var KEY = 'kfo.ui';                  // theme + language, shared by every page
   var SESSION = 'kfo.session';         // who is signed in, written by the portal
   var INBOX = 'kfo.log.inbox';         // activity written by tools, drained by the portal
