@@ -686,10 +686,17 @@ setInterval(function () { if (me() && KDB.session()) flush(); }, 30000);
    row per key, the value exactly as stored). Only what changed is sent:
    the portal keeps a fingerprint of what the database already has. A key a
    tool removes is removed there too. */
-var REC = { busy: false, timer: 0, again: false };
+var REC = { busy: false, timer: 0, again: false, first: 0 };
 function fnv(s) { var h = 0x811c9dc5; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + '.' + s.length; }
 var recTool = function (k) { return PORTAL_KEEP.test(k) ? 'portal' : permTool(k); };
-function scheduleRecords() { clearTimeout(REC.timer); REC.timer = setTimeout(pushRecords, 5000); }
+/* 5 s after the last save, but never more than 30 s after the first one: a tool that saves all the time still gets copied */
+function scheduleRecords() {
+  var now = Date.now(); if (!REC.first) REC.first = now;
+  clearTimeout(REC.timer);
+  REC.timer = setTimeout(function () { REC.first = 0; pushRecords(); }, Math.max(0, Math.min(5000, REC.first + 30000 - now)));
+}
+setInterval(function () { if (me() && KDB.session()) pushRecords(); }, 120000);
+addEventListener('pagehide', function () { if (REC.timer && me()) { clearTimeout(REC.timer); REC.first = 0; pushRecords(); } });
 async function pushRecords() {
   var s = me(); if (!s || s.role === 'Viewer' || !KDB.session()) return null;
   if (REC.busy) { REC.again = true; return null; }
