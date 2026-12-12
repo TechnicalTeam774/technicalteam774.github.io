@@ -55,30 +55,34 @@
     var f = await gfetch(tok, 'POST', 'https://www.googleapis.com/drive/v3/files?fields=id', { name: 'Kashier FinOps · Archive ' + year, mimeType: 'application/vnd.google-apps.folder' });
     y.folder = f.id; await saveRegistry(reg); return f.id;
   }
-  async function newSheet(tok, folder, title, tabs) {
+  /* cols: the grid width. Google counts every cell of the grid (26 columns by default) toward
+     the 20M-cell limit, so each tab is made exactly as wide as its rows. */
+  async function newSheet(tok, folder, title, tabs, cols) {
     var f = await gfetch(tok, 'POST', 'https://www.googleapis.com/drive/v3/files?fields=id', { name: title, mimeType: 'application/vnd.google-apps.spreadsheet', parents: [folder] });
     var m = await S(tok, 'GET', encodeURIComponent(f.id) + '?fields=sheets.properties(sheetId,title)');
     var first = m.sheets[0].properties.sheetId;
     /* names only: no formatting of any kind (owner's rule — rows exactly as uploaded) */
-    var req = [{ updateSheetProperties: { properties: { sheetId: first, title: tabs[0] }, fields: 'title' } }]
-      .concat(tabs.slice(1).map(function (t) { return { addSheet: { properties: { title: t } } }; }));
+    var grid = { columnCount: cols };
+    var req = [{ updateSheetProperties: { properties: { sheetId: first, title: tabs[0], gridProperties: grid }, fields: 'title,gridProperties.columnCount' } }]
+      .concat(tabs.slice(1).map(function (t) { return { addSheet: { properties: { title: t, gridProperties: grid } } }; }));
     await S(tok, 'POST', encodeURIComponent(f.id) + ':batchUpdate', { requests: req });
     return f.id;
   }
-  async function msSheet(tok, reg, title, tab) {
+  async function msSheet(tok, reg, title, tab, cols) {
     if (reg.files[title]) return reg.files[title];
-    var id = await newSheet(tok, await folderFor(tok, reg, /(\d{4})(-\d{2})?$/.exec(title)[1]), title, [tab]);
+    var id = await newSheet(tok, await folderFor(tok, reg, /(\d{4})(-\d{2})?$/.exec(title)[1]), title, [tab], cols);
     reg.files[title] = id; await saveRegistry(reg); return id;
   }
   async function flagsSheet(tok, reg, year) {
     var y = reg.years[year] = reg.years[year] || {};
     if (y.flags) return y.flags;
-    var id = await newSheet(tok, await folderFor(tok, reg, year), 'Flags ' + year, TABS);
+    var id = await newSheet(tok, await folderFor(tok, reg, year), 'Flags ' + year, TABS, FLAG_HEAD.length);
     y.flags = id; await saveRegistry(reg); return id;
   }
   async function tabIds(tok, id) {
-    var m = await S(tok, 'GET', encodeURIComponent(id) + '?fields=sheets.properties(sheetId,title)'), o = {};
-    (m.sheets || []).forEach(function (s) { o[s.properties.title] = s.properties.sheetId; });
+    var m = await S(tok, 'GET', encodeURIComponent(id) + '?fields=sheets.properties(sheetId,title,gridProperties.columnCount)'), o = {}, cols = {};
+    (m.sheets || []).forEach(function (s) { o[s.properties.title] = s.properties.sheetId; cols[s.properties.title] = (s.properties.gridProperties || {}).columnCount || 26; });
+    Object.defineProperty(o, 'cols', { value: cols });                // grid width per tab (not a tab name)
     return o;
   }
   var vals = async function (tok, id, a1, render) {
@@ -97,8 +101,9 @@
     var st = await KVault.loadStatement(head.tool, head.channel, head.sdate);
     if (!st || !st.rows) return { skipped: true };
     var bm = head.tool === 'rrn-check', tab = TAB[head.tool + '|' + head.channel], sd = head.sdate;
-    var id = await msSheet(tok, reg, fileTitle(head.tool, head.channel, sd), tab), tabs = await tabIds(tok, id), sid = tabs[tab];
     var W = bm ? 11 : st.rows[0].length + 1;                       // BM: every column but "Source file" (keeps BM POS under the cell limit)
+    var id = await msSheet(tok, reg, fileTitle(head.tool, head.channel, sd), tab, W), tabs = await tabIds(tok, id), sid = tabs[tab];
+    if (tabs.cols[tab] < W) await S(tok, 'POST', encodeURIComponent(id) + ':batchUpdate', { requests: [{ appendDimension: { sheetId: sid, dimension: 'COLUMNS', length: W - tabs.cols[tab] } }] });
     var hdr = bm ? st.rows[0].slice(0, 11) : ['Statement date'].concat(st.rows[0]);
     var data = st.rows.slice(1).map(function (r) { return bm ? r.slice(0, 11) : [sd].concat(r); });
     var idx = await days(head.tool), chd = idx[head.channel] = idx[head.channel] || {};

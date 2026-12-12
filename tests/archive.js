@@ -87,24 +87,25 @@ function read(f, a1) {
   while (vals.length && !vals[vals.length - 1].length) vals.pop();
   return vals;
 }
-function write(f, a1, values) { const g = range(a1), t = f.tabs.find((x) => x.title === g.tab); values.forEach((row, i) => { const y = g.r1 - 1 + i; t.rows[y] = t.rows[y] || []; row.forEach((v, j) => { t.rows[y][g.c1 - 1 + j] = cell(v); }); }); }
+function write(f, a1, values) { const g = range(a1), t = f.tabs.find((x) => x.title === g.tab); if (values.some((r) => g.c1 - 1 + r.length > t.cols)) throw new Error('beyond the grid width ' + t.cols); values.forEach((row, i) => { const y = g.r1 - 1 + i; t.rows[y] = t.rows[y] || []; row.forEach((v, j) => { t.rows[y][g.c1 - 1 + j] = cell(v); }); }); }
 const ok = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) });
 const bad = (s, m) => ({ ok: false, status: s, json: async () => ({ error: { message: m } }), text: async () => JSON.stringify({ error: { message: m } }) });
 async function fetchFake(url, opt) {
   opt = opt || {}; const u = new URL(url), method = opt.method || 'GET', body = opt.body ? JSON.parse(opt.body) : null;
   CALLS.push(method + ' ' + u.pathname);
   if (u.pathname === '/drive/v3/files' && method === 'POST') {
-    const id = 'F' + (++seq); FILES[id] = { name: body.name, mimeType: body.mimeType, parents: body.parents || [], tabs: body.mimeType.endsWith('spreadsheet') ? [{ sheetId: 0, title: 'Sheet1', rows: [] }] : null };
+    const id = 'F' + (++seq); FILES[id] = { name: body.name, mimeType: body.mimeType, parents: body.parents || [], tabs: body.mimeType.endsWith('spreadsheet') ? [{ sheetId: 0, title: 'Sheet1', rows: [], cols: 26 }] : null };
     return ok({ id });
   }
   const m = /^\/v4\/spreadsheets\/([^/:]+)(.*)$/.exec(decodeURIComponent(u.pathname)); if (!m) return bad(404, 'not in the fake ' + url);
   const f = FILES[m[1]], rest = m[2]; if (!f || !f.tabs) return bad(404, 'no spreadsheet');
   if (DENY.has(m[1])) return bad(403, 'no access');
-  if (method === 'GET' && rest === '') return ok({ sheets: f.tabs.map((t) => ({ properties: { sheetId: t.sheetId, title: t.title } })) });
+  if (method === 'GET' && rest === '') return ok({ sheets: f.tabs.map((t) => ({ properties: { sheetId: t.sheetId, title: t.title, gridProperties: { columnCount: t.cols } } })) });
   if (method === 'POST' && rest === ':batchUpdate') {
     body.requests.forEach((q) => {
-      if (q.updateSheetProperties) f.tabs.find((t) => t.sheetId === q.updateSheetProperties.properties.sheetId).title = q.updateSheetProperties.properties.title;
-      else if (q.addSheet) f.tabs.push({ sheetId: f.tabs.length + 100, title: q.addSheet.properties.title, rows: [] });
+      if (q.updateSheetProperties) { const p = q.updateSheetProperties.properties, t = f.tabs.find((x) => x.sheetId === p.sheetId); t.title = p.title; if (p.gridProperties && p.gridProperties.columnCount) t.cols = p.gridProperties.columnCount; }
+      else if (q.addSheet) f.tabs.push({ sheetId: f.tabs.length + 100, title: q.addSheet.properties.title, rows: [], cols: (q.addSheet.properties.gridProperties || {}).columnCount || 26 });
+      else if (q.appendDimension) { f.tabs.find((x) => x.sheetId === q.appendDimension.sheetId).cols += q.appendDimension.length; }
       else if (q.insertDimension) { const r = q.insertDimension.range, t = f.tabs.find((x) => x.sheetId === r.sheetId); t.rows.splice(r.startIndex, 0, ...Array.from({ length: r.endIndex - r.startIndex }, () => [])); }
       else if (q.deleteDimension) { const r = q.deleteDimension.range, t = f.tabs.find((x) => x.sheetId === r.sheetId); t.rows.splice(r.startIndex, r.endIndex - r.startIndex); }
       else if (q.sortRange) { const r = q.sortRange.range, t = f.tabs.find((x) => x.sheetId === r.sheetId), head = t.rows.slice(0, r.startRowIndex), body2 = t.rows.slice(r.startRowIndex).filter((x) => x && x.length);
@@ -116,7 +117,7 @@ async function fetchFake(url, opt) {
   if (method === 'GET' && rest === '/values:batchGet') return ok({ valueRanges: u.searchParams.getAll('ranges').map((r) => ({ range: r, values: read(f, r) })) });
   if (method === 'POST' && rest === '/values:batchUpdate') { body.data.forEach((d) => write(f, d.range, d.values)); return ok({}); }
   let v;
-  if ((v = /^\/values\/(.+):append$/.exec(rest))) { const t = f.tabs.find((x) => x.title === range(v[1]).tab); while (t.rows.length && !(t.rows[t.rows.length - 1] || []).length) t.rows.pop(); body.values.forEach((r) => t.rows.push(r.map(cell))); return ok({}); }
+  if ((v = /^\/values\/(.+):append$/.exec(rest))) { const t = f.tabs.find((x) => x.title === range(v[1]).tab); if (body.values.some((r) => r.length > t.cols)) return bad(400, 'beyond the grid width'); while (t.rows.length && !(t.rows[t.rows.length - 1] || []).length) t.rows.pop(); body.values.forEach((r) => t.rows.push(r.map(cell))); return ok({}); }
   if ((v = /^\/values\/(.+)$/.exec(rest))) { if (method === 'PUT') { write(f, v[1], body.values); return ok({}); } return ok({ values: read(f, v[1]) }); }
   return bad(404, 'not in the fake ' + method + ' ' + rest);
 }
@@ -167,6 +168,7 @@ const netOf = (rows) => rows.slice(1).reduce((c, r) => c + win.cents(r[11]), 0);
   check('a year folder for 2026 and one for 2027', !!fileBy('Kashier FinOps · Archive 2026') && !!fileBy('Kashier FinOps · Archive 2027'));
   const m12 = fileBy('NBE POS 2026-12'), bmf = fileBy('BM POS 2026');
   check('one file per bank + channel (NBE POS per month), inside the 2026 folder, one tab each', m12 && bmf && FILES[m12].parents[0] === fileBy('Kashier FinOps · Archive 2026') && FILES[bmf].parents[0] === FILES[m12].parents[0] && FILES[m12].tabs.map((t) => t.title).join() === 'NBE POS' && FILES[bmf].tabs.map((t) => t.title).join() === 'BM POS', Object.values(FILES).map((f) => f.name));
+  check('each tab is exactly as wide as its rows (Google counts every grid cell toward the 20M limit)', FILES[bmf].tabs[0].cols === 11 && FILES[m12].tabs[0].cols === tab('NBE POS 2026-12', 'NBE POS')[0].length, [FILES[bmf].tabs[0].cols, FILES[m12].tabs[0].cols]);
   let np = tab('NBE POS 2026-12', 'NBE POS');
   check('NBE POS: header + 5 rows, statement date first, in date order', np.length === 6 && np[0][0] === 'Statement date' && np.slice(1).map((x) => x[0]).join() === '2026-12-08,2026-12-08,2026-12-09,2026-12-09,2026-12-09', np.map((x) => x[0]));
   check('NBE rows are written as saved (text stays text)', np[3].slice(1).join('|') === nbe('2026-12-09', 3, 0)[1].join('|') && typeof np[3][6] === 'string', np[3]);
@@ -179,6 +181,7 @@ const netOf = (rows) => rows.slice(1).reduce((c, r) => c + win.cents(r[11]), 0);
   check('NBE day index: 08 = rows 2–3, 09 = rows 4–6, with the net', idx.pos['2026-12-08'].from === 2 && idx.pos['2026-12-08'].to === 3 && idx.pos['2026-12-09'].from === 4 && idx.pos['2026-12-09'].n === 3 && idx.pos['2026-12-09'].net === netOf(nbe('2026-12-09', 3, 0)), idx.pos);
   check('BM day index kept under rrn-check', !!T.shared.find((x) => x.tool === 'rrn-check' && x.key === 'archive-days').value.pos['2026-12-09']);
   const fl = tab('Flags 2026', 'BM POS');
+  check('Flags 2026 tabs are 12 columns wide', FILES[fileBy('Flags 2026')].tabs.every((t) => t.cols === 12), FILES[fileBy('Flags 2026')].tabs.map((t) => t.cols));
   check('Flags 2026 · BM POS: header + 3 flags in date order', fl && fl.length === 4 && fl[0][0] === 'Flag date' && fl.slice(1).map((x) => x[2]).join() === 'tx:3,tx:1,tx:2', fl && fl.map((x) => x[2]));
   check('the settled flag shows where it was found', fl[3][1] === 'Settled' && fl[3][7] === '2026-12-10' && fl[3][8] === 'RRN', fl[3]);
   check('the wrong-transaction flag keeps its status and the right ID', fl[1][1] === 'Settled · wrong transaction ID' && fl[1][9] === 'TX-9', fl[1]);
