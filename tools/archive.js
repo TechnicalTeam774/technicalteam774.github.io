@@ -186,15 +186,13 @@
       await S(tok, 'POST', encodeURIComponent(id) + ':batchUpdate', { requests: [{ sortRange: { range: { sheetId: tabs[tab], startRowIndex: 1 }, sortSpecs: [{ dimensionIndex: 0, sortOrder: 'ASCENDING' }] } }] });
       /* marked as copied; settled or closed ones keep only their key in the database */
       var stamp = now();
-      for (var i = 0; i < list.length; i += 500) {
-        var part = list.slice(i, i + 500);
-        await KDB.upsert('flags', part.map(function (f) {
-          var done = f.status === 'found' || f.status === 'settled' || f.status === 'closed';
-          var r = { tool: f.tool, channel: f.channel, fkey: f.fkey, archived_at: stamp, archive_id: id };
-          if (done) { r.status = 'closed'; r.row = {}; r.result = {}; out.closed++; }
-          return r;
-        }), 'tool,channel,fkey');
-      }
+      /* two batches: one upsert must send the same columns in every row */
+      var isDone = function (f) { return f.status === 'found' || f.status === 'settled' || f.status === 'closed'; };
+      var shut = list.filter(isDone), open = list.filter(function (f) { return !isDone(f); });
+      for (var i = 0; i < shut.length; i += 500)
+        await KDB.upsert('flags', shut.slice(i, i + 500).map(function (f) { out.closed++; return { tool: f.tool, channel: f.channel, fkey: f.fkey, archived_at: stamp, archive_id: id, status: 'closed', row: {}, result: {} }; }), 'tool,channel,fkey');
+      for (var j = 0; j < open.length; j += 500)
+        await KDB.upsert('flags', open.slice(j, j + 500).map(function (f) { return { tool: f.tool, channel: f.channel, fkey: f.fkey, archived_at: stamp, archive_id: id }; }), 'tool,channel,fkey');
       out.flags += list.length;
     }
     return out;

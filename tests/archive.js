@@ -62,7 +62,7 @@ const KDB = {
     return clone(out);
   },
   insert: async (table, rows, ignore) => { put(table, rows, ignore); return []; },
-  upsert: async (table, rows) => { put(table, rows, false); return []; },
+  upsert: async (table, rows) => { const k0 = Object.keys(rows[0] || {}).sort().join(); if (rows.some(r => Object.keys(r).sort().join() !== k0)) throw new Error('All object keys must match'); put(table, rows, false); return []; },
   update: async (table, q, patch) => { const hit = T[table].filter((r) => match(r, q)); hit.forEach((r) => { const i = T[table].indexOf(r); T[table][i] = stamp(table, r, Object.assign({}, r, patch)); }); return clone(hit); },
   remove: async (table, q) => { const hit = T[table].filter((r) => match(r, q)); T[table] = T[table].filter((r) => !hit.includes(r)); return clone(hit); }
 };
