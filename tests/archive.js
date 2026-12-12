@@ -105,6 +105,7 @@ async function fetchFake(url, opt) {
     body.requests.forEach((q) => {
       if (q.updateSheetProperties) f.tabs.find((t) => t.sheetId === q.updateSheetProperties.properties.sheetId).title = q.updateSheetProperties.properties.title;
       else if (q.addSheet) f.tabs.push({ sheetId: f.tabs.length + 100, title: q.addSheet.properties.title, rows: [] });
+      else if (q.insertDimension) { const r = q.insertDimension.range, t = f.tabs.find((x) => x.sheetId === r.sheetId); t.rows.splice(r.startIndex, 0, ...Array.from({ length: r.endIndex - r.startIndex }, () => [])); }
       else if (q.deleteDimension) { const r = q.deleteDimension.range, t = f.tabs.find((x) => x.sheetId === r.sheetId); t.rows.splice(r.startIndex, r.endIndex - r.startIndex); }
       else if (q.sortRange) { const r = q.sortRange.range, t = f.tabs.find((x) => x.sheetId === r.sheetId), head = t.rows.slice(0, r.startRowIndex), body2 = t.rows.slice(r.startRowIndex).filter((x) => x && x.length);
         body2.sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : String(a[0]) > String(b[0]) ? 1 : 0)); t.rows = head.concat(body2); }
@@ -123,14 +124,20 @@ async function fetchFake(url, opt) {
 /* ------------------------------ load the site's own files ------------------------------ */
 const LS = {};
 const win = { KDB, fetch: fetchFake, console, setTimeout, Response, Blob, CompressionStream, DecompressionStream, TextEncoder, btoa, atob, URL, encodeURIComponent, Set, Promise, JSON, Date, Math, Object, Array, String, Number, RegExp, Error, isFinite,
-  KFO: { cairo: (t) => new Date(t == null ? Date.now() : t).toISOString().replace('T', ' ').slice(0, 16) } };
+  KFO: { num: (n) => String(n), money: (n) => Number(n).toFixed(2), toast: () => {}, log: () => {}, cairo: (t) => new Date(t == null ? Date.now() : t).toISOString().replace('T', ' ').slice(0, 16) } };
 win.window = win;
 /* what NBE's page gives vault-nbe.js */
-Object.assign(win, { NM: 'nbe.nm', lsGet: (k, d) => (k in LS ? clone(LS[k]) : d), lsSet: (k, v) => { LS[k] = clone(v); return true; }, dd: (s) => s,
-  cents: (v) => Math.round(Number(String(v == null ? '' : v).replace(/,/g, '')) * 100) || 0, googleToken: async () => 'gtok' });
+const centsOf = (v) => Math.round(Number(String(v == null ? '' : v).replace(/,/g, '')) * 100) || 0;
+win.cents = centsOf;
+/* what NBE's page exports on window.NBE (its own script runs inside a closure) */
+win.NBE = { NM: 'nbe.nm', lsGet: (k, d) => (k in LS ? clone(LS[k]) : d), lsSet: (k, v) => { LS[k] = clone(v); return true; }, dd: (s) => s, cents: centsOf, googleToken: async () => 'gtok',
+  state: { ch: 'pos' }, CH: { pos: { name: 'POS' }, online: { name: 'Online' } }, pdate: (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : ''), colIsMdy: () => false,
+  readFile: async (f) => ({ sheets: [{ name: 'S', rows: f.rows }] }),
+  msTable: (sheets) => { const rows = sheets[0].rows, h = rows[0].map((x) => String(x).toLowerCase()); return h.includes('card') ? { rows, hi: 0, m: { card: h.indexOf('card'), tdate: h.indexOf('trans date'), appr: h.indexOf('approval'), amt: h.indexOf('amount'), net: h.indexOf('net') } } : null; } };
+win.document = { getElementById: () => null };
 const ctx = vm.createContext(win);
-['vault.js', 'tools/archive.js', 'nbe-online/js/vault-nbe.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f }));
-const { KVault, KArchive, NV } = win;
+['vault.js', 'tools/archive.js', 'nbe-online/js/vault-nbe.js', 'nbe-online/js/flags-nbe.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f }));
+const { KVault, KArchive, NV, NF } = win;
 const SCOPE = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file openid email profile';
 const fileBy = (name) => Object.keys(FILES).find((id) => FILES[id].name === name);
 const tab = (name, t) => { const id = fileBy(name); return id ? FILES[id].tabs.find((x) => x.title === t).rows.map((r) => (r || []).map((x) => (x === undefined ? '' : x))) : null; };
@@ -158,16 +165,16 @@ const netOf = (rows) => rows.slice(1).reduce((c, r) => c + win.cents(r[11]), 0);
   check('4 statements archived, no errors', r.statements === 4 && !r.errors.length, r);
   check('rows tie out: 3 + 2 + 2 + 1 = 8', r.rows === 8, r.rows);
   check('a year folder for 2026 and one for 2027', !!fileBy('Kashier FinOps · Archive 2026') && !!fileBy('Kashier FinOps · Archive 2027'));
-  const m12 = fileBy('MS Archive 2026-12');
-  check('the month sheet is inside the 2026 folder, with the 4 tabs', m12 && FILES[m12].parents[0] === fileBy('Kashier FinOps · Archive 2026') && FILES[m12].tabs.map((t) => t.title).join() === 'NBE POS,NBE Online,BM POS,BM Online', m12 && FILES[m12].tabs.map((t) => t.title));
-  let np = tab('MS Archive 2026-12', 'NBE POS');
+  const m12 = fileBy('NBE POS 2026-12'), bmf = fileBy('BM POS 2026');
+  check('one file per bank + channel (NBE POS per month), inside the 2026 folder, one tab each', m12 && bmf && FILES[m12].parents[0] === fileBy('Kashier FinOps · Archive 2026') && FILES[bmf].parents[0] === FILES[m12].parents[0] && FILES[m12].tabs.map((t) => t.title).join() === 'NBE POS' && FILES[bmf].tabs.map((t) => t.title).join() === 'BM POS', Object.values(FILES).map((f) => f.name));
+  let np = tab('NBE POS 2026-12', 'NBE POS');
   check('NBE POS: header + 5 rows, statement date first, in date order', np.length === 6 && np[0][0] === 'Statement date' && np.slice(1).map((x) => x[0]).join() === '2026-12-08,2026-12-08,2026-12-09,2026-12-09,2026-12-09', np.map((x) => x[0]));
   check('NBE rows are written as saved (text stays text)', np[3].slice(1).join('|') === nbe('2026-12-09', 3, 0)[1].join('|') && typeof np[3][6] === 'string', np[3]);
-  check('BM POS: 2 rows, the header from the tool', tab('MS Archive 2026-12', 'BM POS').length === 3 && tab('MS Archive 2026-12', 'BM POS')[0][10] === 'RRN');
-  check('2027 goes to its own month sheet', !!fileBy('MS Archive 2027-01') && tab('MS Archive 2027-01', 'NBE Online').length === 2);
+  check('BM POS: 2 rows, 11 columns (no file name), the header from the tool', tab('BM POS 2026', 'BM POS').length === 3 && tab('BM POS 2026', 'BM POS')[0][10] === 'RRN' && tab('BM POS 2026', 'BM POS').every((r) => r.length <= 11));
+  check('2027 goes to its own year file', !!fileBy('NBE Online 2027') && FILES[fileBy('NBE Online 2027')].parents[0] === fileBy('Kashier FinOps · Archive 2027') && tab('NBE Online 2027', 'NBE Online').length === 2);
   check('every archived statement left the database', T.statements.length === 0, T.statements.map((x) => x.sdate));
   const reg = (await KArchive.registry());
-  check('the registry knows the folders and month sheets', reg.years['2026'].folder && reg.months['2026-12'] === m12 && reg.months['2027-01'], reg);
+  check('the registry knows the folders and files', reg.years['2026'].folder && reg.files['NBE POS 2026-12'] === m12 && reg.files['BM POS 2026'] === bmf && reg.files['NBE Online 2027'], reg);
   let idx = T.shared.find((x) => x.tool === 'nbe-online' && x.key === 'archive-days').value;
   check('NBE day index: 08 = rows 2–3, 09 = rows 4–6, with the net', idx.pos['2026-12-08'].from === 2 && idx.pos['2026-12-08'].to === 3 && idx.pos['2026-12-09'].from === 4 && idx.pos['2026-12-09'].n === 3 && idx.pos['2026-12-09'].net === netOf(nbe('2026-12-09', 3, 0)), idx.pos);
   check('BM day index kept under rrn-check', !!T.shared.find((x) => x.tool === 'rrn-check' && x.key === 'archive-days').value.pos['2026-12-09']);
@@ -190,15 +197,29 @@ const netOf = (rows) => rows.slice(1).reduce((c, r) => c + win.cents(r[11]), 0);
   check('a changed flag is queued for the archive again', T.flags.find((x) => x.fkey === 'tx:1').archived_at === null);
   r = await KArchive.run({ token: 'gtok', scope: SCOPE });
   check('2 statements archived again', r.statements === 2 && !r.errors.length, r);
-  np = tab('MS Archive 2026-12', 'NBE POS');
+  np = tab('NBE POS 2026-12', 'NBE POS');
   check('NBE replaces the whole day: 08 ×2, 09 ×2 (not 5)', np.slice(1).map((x) => x[0]).join() === '2026-12-08,2026-12-08,2026-12-09,2026-12-09' && np.slice(3).every((x) => /^100002[01]$/.test(x[1])), np.map((x) => x[0] + ' ' + x[1]));
-  const bp = tab('MS Archive 2026-12', 'BM POS');
+  const bp = tab('BM POS 2026', 'BM POS');
   check('BM keeps the day and adds only the new transaction (111 once, 222, 333)', bp.length === 4 && bp.slice(1).map((x) => x[10]).sort().join() === '111,222,333', bp.map((x) => x[10]));
   idx = T.shared.find((x) => x.tool === 'nbe-online' && x.key === 'archive-days').value;
   check('NBE day index follows the new rows (09 = rows 4–5)', idx.pos['2026-12-09'].from === 4 && idx.pos['2026-12-09'].to === 5 && idx.pos['2026-12-08'].to === 3, idx.pos);
   const fl2 = tab('Flags 2026', 'BM POS');
   check('the flag row is updated in place, not added twice', fl2.filter((x) => x[2] === 'tx:1').length === 1 && fl2.find((x) => x[2] === 'tx:1')[1] === 'Settled' && fl2.length === 5, fl2.map((x) => x[2] + ' ' + x[1]));
   check('…and then closed in the database', T.flags.find((x) => x.fkey === 'tx:1').status === 'closed');
+
+  console.log('Archive: a late statement goes in its place');
+  await KVault.saveStatement({ tool: 'rrn-check', channel: 'pos', sdate: '2026-02-05', rows: [BM_H, bm('2026-02-05', '555', 'feb.xlsx'), bm('2026-02-05', '556', 'feb.xlsx')], mode: 'merge', keyCols: 11 });
+  await KVault.saveStatement({ tool: 'rrn-check', channel: 'pos', sdate: '2026-06-30', rows: [BM_H, bm('2026-06-30', '600', 'jun.xlsx')], mode: 'merge', keyCols: 11 });
+  r = await KArchive.run({ token: 'gtok', scope: SCOPE });
+  const bp2 = tab('BM POS 2026', 'BM POS');
+  check('5 Feb and 30 Jun land before 9 Dec, in date order', r.statements === 2 && !r.errors.length && bp2.slice(1).map((x) => x[0]).join() === '2026-02-05,2026-02-05,2026-06-30,2026-12-09,2026-12-09,2026-12-09', [r, bp2.map((x) => x[0])]);
+  const bix = T.shared.find((x) => x.tool === 'rrn-check' && x.key === 'archive-days').value.pos;
+  check('the BM index moved with them (Feb 2–3, Jun 4, Dec 5–7)', bix['2026-02-05'].from === 2 && bix['2026-06-30'].from === 4 && bix['2026-12-09'].from === 5 && bix['2026-12-09'].to === 7, bix);
+  FILES[bmf].tabs[0].rows.push(['2026-12-31', 'typed by hand']);
+  await KVault.saveStatement({ tool: 'rrn-check', channel: 'pos', sdate: '2026-03-01', rows: [BM_H, bm('2026-03-01', '700', 'mar.xlsx')], mode: 'merge', keyCols: 11 });
+  r = await KArchive.run({ token: 'gtok', scope: SCOPE });
+  check('a sheet edited by hand is not touched, and the statement stays in the database', r.statements === 0 && /edited by hand/.test(r.errors.join()) && T.statements.some((x) => x.sdate === '2026-03-01'), r);
+  FILES[bmf].tabs[0].rows.pop(); T.statements = T.statements.filter((x) => x.sdate !== '2026-03-01');
 
   console.log('Archive: a statement saved again while it was being copied');
   await KVault.saveStatement({ tool: 'nbe-online', channel: 'online', sdate: '2026-12-10', rows: nbe('2026-12-10', 2, 70), mode: 'replace', netCents: netOf });
@@ -246,6 +267,27 @@ const netOf = (rows) => rows.slice(1).reduce((c, r) => c + win.cents(r[11]), 0);
   LS['nbe.nm']['pos|K3'].state = 'finance';
   await NV.sync('pos');
   check('sent to Finance → settled', T.flags.find((x) => x.fkey === 'K3').status === 'settled');
+
+  console.log('NBE flags: card + auth + amount + date');
+  const MSH = ['MID', 'Card', 'Trans Date', 'Approval', 'Amount', 'Net'];
+  await KVault.saveStatement({ tool: 'nbe-online', channel: 'pos', sdate: '2026-12-11', rows: [MSH, ['1555001', '512345******1234', '2026-12-10', '001234', '150.00', '147.00'], ['1555001', '400011******9999', '2026-12-10', '777777', '-80.00', '-80.00']], mode: 'replace' });
+  await KVault.saveStatement({ tool: 'nbe-online', channel: 'pos', sdate: '2026-12-12', rows: [MSH, ['1555002', '512345******1234', '2026-12-10', '1234', '150.00', '147.00']], mode: 'replace' });
+  const FH = ['Transaction ID', 'Date', 'Amount', 'Card Number', 'Authorization Code', 'Channel', 'Store Name', 'Type'];
+  await NF.addFile({ name: 'flags.xlsx', rows: [FH,
+    ['T-1', '2026-12-10', '150', '5123 45XX XXXX 1234', '1234', 'POS', 'Shop A', 'Payment'],     // statement has it (auth with leading zeros)
+    ['T-2', '2026-12-10', '150', '512345******1234', '1234', 'POS', 'Shop A', 'Payment'],       // the same four again: matches the second statement row only
+    ['T-3', '2026-12-10', '80', '400011******9999', '777777', 'POS', 'Shop B', 'Refund'],       // a refund
+    ['T-4', '2026-12-10', '150', '512345******1234', '9999', 'POS', 'Shop A', 'Payment'],       // wrong auth: not settled
+    ['T-5', '2026-12-10', '151', '512345******1234', '1234', 'Online', 'Shop C', 'Payment']]}); // online: no online statements
+  const nf = (k, ch) => T.flags.find((x) => x.tool === 'nbe-online' && x.channel === (ch || 'pos') && x.fkey === k);
+  check('a flag with all four matching is settled, with the statement date', nf('tx:T-1').status === 'found' && /^2026-12-1[12]$/.test(nf('tx:T-1').result.sdate), nf('tx:T-1'));
+  check('two flags with the same four use two statement rows (no double counting)', nf('tx:T-2').status === 'found' && nf('tx:T-2').result.sdate !== nf('tx:T-1').result.sdate, [nf('tx:T-1').result, nf('tx:T-2').result]);
+  check('a refund matches on the amount without its sign, and is kept as a refund', nf('tx:T-3').status === 'found' && nf('tx:T-3').row.refund === true && Number(nf('tx:T-3').amount) === -80, nf('tx:T-3'));
+  check('a different auth code is not settled (open until the statements are in)', nf('tx:T-4').status === 'open', nf('tx:T-4'));
+  check('online flags go to the online side', !!nf('tx:T-5', 'online') && !nf('tx:T-5'));
+  const again = await KVault.addFlags('nbe-online', 'pos', [{ fkey: 'tx:T-1', row: {} }]);
+  check('a re-upload adds nothing and keeps the status', again === 0 && nf('tx:T-1').status === 'found');
+  check('NOT_MATCHED sync leaves these flags alone', (await NV.sync('pos'), !Object.keys(LS['nbe.nm']).some((k) => /T-/.test(k))));
 
   console.log('\n' + passed + ' passed, ' + failed.length + ' failed');
   if (failed.length) { console.log('Failed:\n - ' + failed.join('\n - ')); process.exit(1); }

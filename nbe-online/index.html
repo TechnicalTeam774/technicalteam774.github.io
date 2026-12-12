@@ -12,6 +12,7 @@
 <script src="../db.js"></script>
 <script src="../vault.js"></script>
 <script src="js/vault-nbe.js"></script>
+<script src="js/flags-nbe.js"></script>
 <style>
 .nb-wrap{max-width:1240px;margin:0 auto;padding:22px 22px 48px}
 .nb-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}
@@ -111,6 +112,7 @@ body:not(.embedded){padding-bottom:60px}
       <button type="button" role="tab" id="tBuild" data-tab="build" aria-selected="true" aria-controls="pBuild"><span class="n">1</span><span class="lg">Merchant statement</span><span class="sh">Statement</span></button>
       <button type="button" role="tab" id="tRec" data-tab="rec" aria-selected="false" aria-controls="pRec"><span class="n">2</span><span class="lg">Bank reconciliation</span><span class="sh">Bank</span></button>
       <button type="button" role="tab" id="tFollow" data-tab="follow" aria-selected="false" aria-controls="pFollow">Follow-up <span class="cnt" id="followCnt"></span></button>
+      <button type="button" role="tab" id="tFlags" data-tab="flags" aria-selected="false" aria-controls="pFlags">Flags</button>
       <button type="button" role="tab" id="tHist" data-tab="hist" aria-selected="false" aria-controls="pHist">History</button>
     </nav>
   </div>
@@ -173,6 +175,11 @@ body:not(.embedded){padding-bottom:60px}
   <!-- ===================== follow-up ===================== -->
   <section id="pFollow" role="tabpanel" aria-labelledby="tFollow" hidden>
     <div class="nb-stack" id="fOut" style="margin-top:0"></div>
+  </section>
+
+  <!-- ===================== flags (js/flags-nbe.js) ===================== -->
+  <section id="pFlags" role="tabpanel" aria-labelledby="tFlags" hidden>
+    <div class="nb-stack" id="flOut" style="margin-top:0"></div>
   </section>
 
   <!-- ===================== history ===================== -->
@@ -465,6 +472,7 @@ async function saveStatement(ch, sd, rows, sig, source) {
     var body = await gzB64(JSON.stringify(rows));
     await KDB.upsert('statements', [{ tool: 'nbe-online', channel: ch, sdate: sd, rows_n: rows.length - 1, net_cents: stNet(rows), sig: sig, body: body, source: source }], 'tool,channel,sdate');
     await listSaved(ch, true);
+    try { if (window.parent !== window && parent.Portal && parent.Portal.kick) parent.Portal.kick(); } catch (e) {}   // straight to the Drive sheet
     return 'Saved ' + dd(sd) + ' in the team database' + (have ? ' (replaced the earlier copy)' : '') + ', so it can be picked later.';
   } catch (e) { var m = stErr(e); return m ? 'Not saved in the database: ' + m : ''; }
 }
@@ -1246,12 +1254,12 @@ function renderFiles() {
 }
 function render() {
   document.querySelectorAll('.nb-seg [data-ch]').forEach(function (b) { b.setAttribute('aria-checked', b.getAttribute('data-ch') === S.ch ? 'true' : 'false'); });
-  if (S.tab === 'build') renderBuild(); else if (S.tab === 'rec') renderRec(); else if (S.tab === 'follow') renderFollow(); else renderHist();
+  if (S.tab === 'build') renderBuild(); else if (S.tab === 'rec') renderRec(); else if (S.tab === 'follow') renderFollow(); else if (S.tab === 'flags') { if (window.NF) NF.paint(); } else renderHist();
   renderFiles(); renderBadges();
 }
 function setTab(t) {
   S.tab = t;
-  [['build', 'tBuild', 'pBuild'], ['rec', 'tRec', 'pRec'], ['follow', 'tFollow', 'pFollow'], ['hist', 'tHist', 'pHist']].forEach(function (x) {
+  [['build', 'tBuild', 'pBuild'], ['rec', 'tRec', 'pRec'], ['follow', 'tFollow', 'pFollow'], ['flags', 'tFlags', 'pFlags'], ['hist', 'tHist', 'pHist']].forEach(function (x) {
     var on = x[0] === t; $(x[1]).setAttribute('aria-selected', on ? 'true' : 'false'); $(x[2]).hidden = !on;
   });
   try { sessionStorage.setItem('nbe.tab', t); } catch (e) {}
@@ -1277,11 +1285,11 @@ Object.keys(ZONES).forEach(function (z) {
 (function whoAmI() { var s = KFO.session(); $('who').textContent = s ? s.email : ''; })();
 KFO.mountToggles('#toggles', { lang: false });
 migrate();
-window.NBE = { refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, setCh: setCh, setTab: setTab, nmid: nmid, pdate: pdate, cents: cents };
+window.NBE = { lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, setCh: setCh, setTab: setTab, nmid: nmid, pdate: pdate, cents: cents };
 var t0 = 'build', c0 = 'online';
 try { t0 = sessionStorage.getItem('nbe.tab') || 'build'; c0 = sessionStorage.getItem('nbe.ch') || (location.hash === '#pos' ? 'pos' : 'online'); } catch (e) {}
 S.ch = CH[c0] ? c0 : 'online';
-setTab(['build', 'rec', 'follow', 'hist'].indexOf(t0) >= 0 ? t0 : 'build');
+setTab(['build', 'rec', 'follow', 'flags', 'hist'].indexOf(t0) >= 0 ? t0 : 'build');
 })();
 </script>
 </body>

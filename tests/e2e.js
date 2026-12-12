@@ -34,7 +34,7 @@ function freshDb() {
       { email: ADMIN, name: 'Ad', role: 'Admin', tools: [], updated_by: '', updated_at: new Date().toISOString() },
       { email: GONE, name: 'Gone', role: 'Disabled', tools: ['axispay'], updated_by: '', updated_at: new Date().toISOString() }
     ],
-    activity: [], records: [], statements: [], sessions: {}, calls: []
+    activity: [], records: [], statements: [], flags: [{ tool: 'rrn-check', channel: 'pos', fkey: 'tx:K-77', fdate: '2026-12-10', amount: 250, merchant: 'Shop Z', row: {}, status: 'missing', result: {} }], shared: [], sessions: {}, calls: []
   };
 }
 let DB = freshDb();
@@ -69,7 +69,8 @@ function canRead(table, me, r) {
   if (!role) return false;
   if (table === 'activity') return r.user_email === me || role === 'Owner' || role === 'Admin' || toolsOf(me).includes(r.tool);
   if (table === 'records') return r.user_email === me || role === 'Owner';
-  if (table === 'statements') return role === 'Owner' || role === 'Admin' || toolsOf(me).includes(r.tool);
+  if (table === 'statements' || table === 'flags') return role === 'Owner' || role === 'Admin' || toolsOf(me).includes(r.tool);
+  if (table === 'shared') return role === 'Owner' || role === 'Admin' || toolsOf(me).includes(r.tool);
   return false;
 }
 function canWriteRecord(me, r) {
@@ -149,6 +150,16 @@ function fakeSupabase(req) {
       const r = Object.assign({}, r0, { saved_by: me, saved_at: new Date().toISOString() });
       const i = rows.findIndex((x) => x.tool === r.tool && x.channel === r.channel && x.sdate === r.sdate);
       if (i >= 0) rows[i] = r; else rows.push(r);
+    }
+    return json(201);
+  }
+  if (method === 'POST' && table === 'flags') {
+    const ignore = /ignore-duplicates/.test(req.headers()['prefer'] || '');
+    for (const r0 of list) {
+      if (!(role === 'Owner' || role === 'Admin' || (role === 'Editor' && toolsOf(me).includes(r0.tool)))) return json(403, { code: '42501', message: 'new row violates row-level security policy' });
+      const i = rows.findIndex((x) => x.tool === r0.tool && x.channel === r0.channel && x.fkey === r0.fkey);
+      if (i >= 0) { if (!ignore) rows[i] = Object.assign({}, rows[i], r0, { updated_by: me }); }
+      else rows.push(Object.assign({ merchant: '', row: {}, status: 'open', result: {}, note: '', archived_at: null }, r0, { updated_by: me, first_seen: new Date().toISOString() }));
     }
     return json(201);
   }
@@ -368,6 +379,16 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await nb.selectOption('#srcDate', '2026-12-08'); await nb.click('#srcLoad');
     check('a saved copy that does not tie out is refused', await until(async () => /does not tie out/.test(await nb.textContent('body'))) && await nb.evaluate(() => NBE.state.f.pos.ms.length === 0));
     st8.rows_n = 250;
+    /* NBE flags: card + auth + amount + date, checked with the tool's own column reader */
+    await nb.click('#tFlags');
+    check('NBE has a Flags tab', await until(async () => /Add Kashier flags file/.test(await nb.textContent('#flOut'))));
+    const csvf = 'Transaction ID,Date,Amount,Card Number,Authorization Code,Channel,Store Name\nNF-1,2026-12-09,100,400000XXXXXX0000,100005,POS,Test Shop\nNF-2,2026-12-09,100,400000XXXXXX0000,999,POS,Test Shop\n';
+    await nb.setInputFiles('#flFile', { name: 'nbe-flags.csv', mimeType: 'text/csv', buffer: Buffer.from(csvf) });
+    const nf1 = () => DB.flags.find((f) => f.tool === 'nbe-online' && f.fkey === 'tx:NF-1');
+    check('the flag whose card, auth, amount and date are in the 9 Dec statement is settled', await until(() => nf1() && nf1().status === 'found', 10000) && nf1().result.sdate === '2026-12-09', nf1());
+    const nf2 = DB.flags.find((f) => f.tool === 'nbe-online' && f.fkey === 'tx:NF-2');
+    check('a different auth code stays open', nf2 && nf2.status === 'open', nf2);
+    check('the Flags tab shows both', await until(async () => /POS flags · 2/.test(await nb.textContent('#flOut'))), await nb.textContent('#flOut'));
     check('no script errors in NBE Reconciliation', nb.errors.length === 0, nb.errors);
     await nb.close();
 
@@ -439,6 +460,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('data of a tool they do not have is not sent', !DB.records.some((r) => r.user_email === EDITOR && r.key === 'rd.cases'));
     await page.evaluate(() => { location.hash = 'backups'; });
     check('an Editor does not get the Drive archive button', !(await page.isVisible('#bArc')));
+    check('an Editor without RRN Check or NBE has no Flags page', !(await page.$('#nav a[href="#flags"]')));
     const p2 = await ctx.newPage(); await p2.goto(SITE + '/recondesk/');
     check('opening a tool they do not have sends them back to the portal', await until(async () => /\/tools\/(\?denied=recondesk|#overview)/.test(p2.url()) && await p2.isVisible('#deniedNote')), p2.url());
     await p2.close();
@@ -491,6 +513,15 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('restore brings the saved values back', await until(() => page.evaluate(() => !!localStorage.getItem('axispay.days.v1'))));
     check('restored value is exact', await page.evaluate(() => localStorage.getItem('axispay.days.v1')) === JSON.stringify({ '2026-12-10': { amount: 1250.5 } }));
     check('the Owner sees “Archive statements and flags to Drive”', await page.isVisible('#bArc'));
+    /* the Flags page */
+    check('the menu has the Flags page', !!(await page.$('#nav a[href="#flags"]')));
+    await page.evaluate(() => { location.hash = 'flags'; });
+    check('Flags lists the owed Banque Misr flag', await until(async () => /Shop Z/.test(await page.textContent('#fTable'))), await page.textContent('#fCount'));
+    await page.selectOption('#fBank', 'rrn-check');
+    check('filtering to Banque Misr shows just it', await until(async () => /^1 flag$/.test(await page.textContent('#fCount'))), await page.textContent('#fCount'));
+    await page.selectOption('#fBank', 'nbe-online'); await page.selectOption('#fStat', 'missing');
+    check('NBE owed: none', await until(async () => /No flags/.test(await page.textContent('#fTable'))));
+    await page.evaluate(() => { location.hash = 'backups'; });
     /* sidebar toggle (wide screen): hides the tool list, then brings it back, and remembers */
     await page.click('#burger');
     check('the menu button hides the tool list', await until(async () => !(await page.isVisible('#rail'))));

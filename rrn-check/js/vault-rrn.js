@@ -48,6 +48,7 @@
       } catch (e) { console.error('archive', names[i], e); failed.push(names[i] + ' — ' + (e.message || e)); }
     }
     try { await save(); } catch (e) {}
+    try { if (done && window.parent !== window && parent.Portal && parent.Portal.kick) parent.Portal.kick(); } catch (e) {}   // straight to the Drive sheet
     say('addmsg', done ? 'Saved ' + plain(done) + ' file' + (done === 1 ? '' : 's') + ' (' + plain(rows) + ' rows, ' + plain(days) + ' statement date' + (days === 1 ? '' : 's') + ') for the team archive.' + (failed.length ? ' ' + failed.length + ' not saved: ' + failed.slice(0, 3).join('; ') : '') : (failed.length ? 'Not saved for the archive: ' + failed.slice(0, 3).join('; ') : ''));
     paintVault();
   }

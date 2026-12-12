@@ -5,8 +5,9 @@
    what is settled from the database (the owner's rule: nothing settled
    stays there):
    · a folder per year: "Kashier FinOps · Archive 2026"
-   · a spreadsheet per month: "MS Archive 2026-12", tabs NBE POS, NBE Online,
-     BM POS, BM Online — every row, in statement-date order
+   · a spreadsheet per bank + channel for the year: "BM POS 2026",
+     "BM Online 2026", "NBE Online 2026"; NBE POS one per month
+     ("NBE POS 2026-12") — every row, in statement-date order
    · a spreadsheet per year for flags: "Flags 2026", the same four tabs,
      one row per flag, its status kept up to date
    A statement is deleted from the database once its rows are in the sheet;
@@ -33,12 +34,20 @@
   }
   var S = function (tok, method, path, body) { return gfetch(tok, method, 'https://sheets.googleapis.com/v4/spreadsheets/' + path, body); };
 
-  /* ---------- where things are: one registry row in the database (shared · portal · archive) ---------- */
+  /* ---------- where things are: one registry row in the database (shared · portal · archive) ----------
+     v2 (owner's choice, 2026-12-11): one spreadsheet per bank + channel for the year —
+     "BM POS 2026", "BM Online 2026", "NBE Online 2026" — and NBE POS one per month
+     ("NBE POS 2026-12"), because a year of NBE POS is far over Google's 20M cells. */
   async function registry() {
     var r = await KDB.select('shared', { select: 'value', tool: 'eq.portal', key: 'eq.archive' });
-    var v = (r[0] && r[0].value) || {}; v.years = v.years || {}; v.months = v.months || {}; return v;
+    var v = (r[0] && r[0].value) || {}; v.years = v.years || {}; v.files = v.files || {}; return v;
   }
   function saveRegistry(v) { return KDB.upsert('shared', [{ tool: 'portal', key: 'archive', value: v }], 'tool,key'); }
+  /** which file a statement date goes to */
+  function fileTitle(tool, channel, sdate) {
+    var tab = TAB[tool + '|' + channel];
+    return tab + ' ' + (tool === 'nbe-online' && channel === 'pos' ? sdate.slice(0, 7) : sdate.slice(0, 4));
+  }
 
   async function folderFor(tok, reg, year) {
     var y = reg.years[year] = reg.years[year] || {};
@@ -46,24 +55,24 @@
     var f = await gfetch(tok, 'POST', 'https://www.googleapis.com/drive/v3/files?fields=id', { name: 'Kashier FinOps · Archive ' + year, mimeType: 'application/vnd.google-apps.folder' });
     y.folder = f.id; await saveRegistry(reg); return f.id;
   }
-  async function newSheet(tok, folder, title) {
+  async function newSheet(tok, folder, title, tabs) {
     var f = await gfetch(tok, 'POST', 'https://www.googleapis.com/drive/v3/files?fields=id', { name: title, mimeType: 'application/vnd.google-apps.spreadsheet', parents: [folder] });
     var m = await S(tok, 'GET', encodeURIComponent(f.id) + '?fields=sheets.properties(sheetId,title)');
     var first = m.sheets[0].properties.sheetId;
-    var req = [{ updateSheetProperties: { properties: { sheetId: first, title: TABS[0], gridProperties: { frozenRowCount: 1 } }, fields: 'title,gridProperties.frozenRowCount' } }]
-      .concat(TABS.slice(1).map(function (t) { return { addSheet: { properties: { title: t, gridProperties: { frozenRowCount: 1 } } } }; }));
+    var req = [{ updateSheetProperties: { properties: { sheetId: first, title: tabs[0], gridProperties: { frozenRowCount: 1 } }, fields: 'title,gridProperties.frozenRowCount' } }]
+      .concat(tabs.slice(1).map(function (t) { return { addSheet: { properties: { title: t, gridProperties: { frozenRowCount: 1 } } } }; }));
     await S(tok, 'POST', encodeURIComponent(f.id) + ':batchUpdate', { requests: req });
     return f.id;
   }
-  async function monthSheet(tok, reg, ym) {
-    if (reg.months[ym]) return reg.months[ym];
-    var id = await newSheet(tok, await folderFor(tok, reg, ym.slice(0, 4)), 'MS Archive ' + ym);
-    reg.months[ym] = id; await saveRegistry(reg); return id;
+  async function msSheet(tok, reg, title, tab) {
+    if (reg.files[title]) return reg.files[title];
+    var id = await newSheet(tok, await folderFor(tok, reg, /(\d{4})(-\d{2})?$/.exec(title)[1]), title, [tab]);
+    reg.files[title] = id; await saveRegistry(reg); return id;
   }
   async function flagsSheet(tok, reg, year) {
     var y = reg.years[year] = reg.years[year] || {};
     if (y.flags) return y.flags;
-    var id = await newSheet(tok, await folderFor(tok, reg, year), 'Flags ' + year);
+    var id = await newSheet(tok, await folderFor(tok, reg, year), 'Flags ' + year, TABS);
     y.flags = id; await saveRegistry(reg); return id;
   }
   async function tabIds(tok, id) {
@@ -71,57 +80,79 @@
     (m.sheets || []).forEach(function (s) { o[s.properties.title] = s.properties.sheetId; });
     return o;
   }
-  var colA = async function (tok, id, tab) {
-    var r = await S(tok, 'GET', encodeURIComponent(id) + '/values/' + encodeURIComponent(qt(tab) + '!A:A') + '?valueRenderOption=FORMATTED_VALUE');
-    return (r.values || []).map(function (x) { return String(x[0] == null ? '' : x[0]); });
+  var vals = async function (tok, id, a1, render) {
+    var r = await S(tok, 'GET', encodeURIComponent(id) + '/values/' + encodeURIComponent(a1) + '?valueRenderOption=' + (render || 'UNFORMATTED_VALUE'));
+    return r.values || [];
   };
   var append = function (tok, id, tab, values) {
     return S(tok, 'POST', encodeURIComponent(id) + '/values/' + encodeURIComponent(qt(tab) + '!A1') + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { values: values });
   };
 
-  /* ---------- statements → the month's sheet ---------- */
+  /* ---------- statements → their bank + channel sheet, in date order ----------
+     The day index (shared · <tool> · archive-days) says which rows each date holds,
+     so a late statement (say 5 Feb) is inserted in its place without reading or
+     sorting the whole tab (BM POS reaches ~1.6M rows a year). */
   async function archiveStatement(tok, reg, head) {
     var st = await KVault.loadStatement(head.tool, head.channel, head.sdate);
     if (!st || !st.rows) return { skipped: true };
-    var tab = TAB[head.tool + '|' + head.channel], ym = head.sdate.slice(0, 7);
-    var id = await monthSheet(tok, reg, ym), tabs = await tabIds(tok, id);
-    var bm = head.tool === 'rrn-check';
-    /* NBE rows get the ISO statement date in front so the tab sorts; BM rows already start with it */
-    var hdr = bm ? st.rows[0] : ['Statement date'].concat(st.rows[0]);
-    var data = st.rows.slice(1).map(function (r) { return bm ? r : [head.sdate].concat(r); });
-    var a = await colA(tok, id, tab);
-    if (!a.length || !a[0]) await S(tok, 'PUT', encodeURIComponent(id) + '/values/' + encodeURIComponent(qt(tab) + '!A1') + '?valueInputOption=RAW', { values: [hdr] });
-    /* the same date already in the sheet: NBE is a whole day (replace it), BM files can hold part of a day (keep both, once) */
-    var at = []; for (var i = 1; i < a.length; i++) if (a[i] === head.sdate) at.push(i);
-    if (at.length) {
+    var bm = head.tool === 'rrn-check', tab = TAB[head.tool + '|' + head.channel], sd = head.sdate;
+    var id = await msSheet(tok, reg, fileTitle(head.tool, head.channel, sd), tab), tabs = await tabIds(tok, id), sid = tabs[tab];
+    var W = bm ? 11 : st.rows[0].length + 1;                       // BM: every column but "Source file" (keeps BM POS under the cell limit)
+    var hdr = bm ? st.rows[0].slice(0, 11) : ['Statement date'].concat(st.rows[0]);
+    var data = st.rows.slice(1).map(function (r) { return bm ? r.slice(0, 11) : [sd].concat(r); });
+    var idx = await days(head.tool), chd = idx[head.channel] = idx[head.channel] || {};
+    var mine = Object.keys(chd).filter(function (d) { return chd[d].id === id; });
+    var lastRow = mine.reduce(function (m, d) { return Math.max(m, chd[d].to); }, 1);
+    /* the sheet must look the way the index says, or nothing is touched */
+    var edge = await vals(tok, id, qt(tab) + '!A' + lastRow + ':A' + (lastRow + 1), 'FORMATTED_VALUE');
+    if (lastRow === 1 && !edge.length) await S(tok, 'PUT', encodeURIComponent(id) + '/values/' + encodeURIComponent(qt(tab) + '!A1') + '?valueInputOption=RAW', { values: [hdr] });
+    else if (edge.length !== 1 || (lastRow > 1 ? !chd[String(edge[0][0])] : String(edge[0][0]) !== 'Statement date'))
+      throw new Error(tab + ': the sheet does not end at row ' + lastRow + ' as the index says (was it edited by hand?). Nothing was changed.');
+    var shift = function (from, by) { mine.forEach(function (d) { if (chd[d] && chd[d].from >= from) { chd[d].from += by; chd[d].to += by; } }); };
+    var old = chd[sd] && chd[sd].id === id ? chd[sd] : null;
+    if (old) {
+      /* NBE: a day loaded again replaces it. BM: files can hold part of a day — keep both, each transaction once */
       if (bm) {
-        var lo = at[0] + 1, hi = at[at.length - 1] + 1;
-        var old = await S(tok, 'GET', encodeURIComponent(id) + '/values/' + encodeURIComponent(qt(tab) + '!A' + lo + ':' + 'L' + hi) + '?valueRenderOption=UNFORMATTED_VALUE');
-        /* the same transaction in two files counts once: compare every column but the file name */
-        var key = function (r) { return JSON.stringify(r.slice(0, 11).map(String)); };
-        var seen = new Set(data.map(key));
-        (old.values || []).forEach(function (r) { if (String(r[0]) !== head.sdate) return; var k = key(r); if (!seen.has(k)) { seen.add(k); data.push(r); } });
+        var prev = await vals(tok, id, qt(tab) + '!A' + old.from + ':K' + old.to);
+        var key = function (r) { var a = r.slice(0, 11).map(function (c) { return c == null ? '' : String(c); }); while (a.length < 11) a.push(''); return JSON.stringify(a); };
+        var seen = new Set(prev.map(key)), add = data.filter(function (r) { var k = key(r); if (seen.has(k)) return false; seen.add(k); return true; });
+        if (!add.length) { await done(head, st, id); return { tab: tab, sdate: sd, rows: 0, sheet: id, same: true }; }
+        data = prev.concat(add);
       }
-      var blocks = []; at.forEach(function (i) { var b = blocks[blocks.length - 1]; if (b && b[1] === i) b[1] = i + 1; else blocks.push([i, i + 1]); });
-      blocks.reverse();
-      await S(tok, 'POST', encodeURIComponent(id) + ':batchUpdate', { requests: blocks.map(function (b) { return { deleteDimension: { range: { sheetId: tabs[tab], dimension: 'ROWS', startIndex: b[0], endIndex: b[1] } } }; }) });
+      await S(tok, 'POST', encodeURIComponent(id) + ':batchUpdate', { requests: [{ deleteDimension: { range: { sheetId: sid, dimension: 'ROWS', startIndex: old.from - 1, endIndex: old.to } } }] });
+      delete chd[sd]; mine = mine.filter(function (d) { return d !== sd; }); shift(old.to + 1, -old.n); lastRow -= old.n;
     }
-    for (var j = 0; j < data.length; j += 20000) await append(tok, id, tab, data.slice(j, j + 20000));
-    await S(tok, 'POST', encodeURIComponent(id) + ':batchUpdate', { requests: [{ sortRange: { range: { sheetId: tabs[tab], startRowIndex: 1 }, sortSpecs: [{ dimensionIndex: 0, sortOrder: 'ASCENDING' }] } }] });
-    /* tie-out: the rows for this date in the sheet now */
-    var after = await colA(tok, id, tab), n = after.filter(function (x) { return x === head.sdate; }).length;
-    if (bm ? n < st.rows.length - 1 : n !== st.rows.length - 1) throw new Error(tab + ' ' + head.sdate + ': the sheet holds ' + n + ' rows, the database ' + (st.rows.length - 1) + '. Nothing was deleted.');
-    /* where each date sits in this tab now, so the tools can still open an archived date (shared · <tool> · archive-days) */
-    var idx = await days(head.tool), chd = idx[head.channel] = idx[head.channel] || {}, rng = {};
-    for (var k = 1; k < after.length; k++) { var d = after[k]; if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue; var x = rng[d] || (rng[d] = { from: k + 1, to: k + 1 }); x.to = k + 1; }
-    Object.keys(rng).forEach(function (d) { var old = chd[d] || {}; chd[d] = { id: id, tab: tab, from: rng[d].from, to: rng[d].to, n: rng[d].to - rng[d].from + 1, net: d === head.sdate ? (bm ? null : st.net_cents) : (old.net === undefined ? null : old.net) }; });
-    await KDB.upsert('shared', [{ tool: head.tool, key: 'archive-days', value: idx }], 'tool,key');
-    /* in the sheet → out of the database (only if nobody saved it again meanwhile) */
+    /* where it goes: before the first later date in this file, else at the end */
+    var next = mine.filter(function (d) { return d > sd; }).sort()[0], at = next ? chd[next].from : lastRow + 1, n = data.length;
+    if (next) {
+      await S(tok, 'POST', encodeURIComponent(id) + ':batchUpdate', { requests: [{ insertDimension: { range: { sheetId: sid, dimension: 'ROWS', startIndex: at - 1, endIndex: at - 1 + n }, inheritFromBefore: at > 2 } }] });
+      shift(at, n);
+      for (var j = 0; j < n; j += 20000) await S(tok, 'PUT', encodeURIComponent(id) + '/values/' + encodeURIComponent(qt(tab) + '!A' + (at + j)) + '?valueInputOption=RAW', { values: data.slice(j, j + 20000) });
+    } else {
+      for (var k = 0; k < n; k += 20000) await append(tok, id, tab, data.slice(k, k + 20000));
+    }
+    chd[sd] = { id: id, tab: tab, from: at, to: at + n - 1, n: n, net: bm ? null : st.net_cents };
+    /* tie-out: the rows now in the sheet for this date, and their neighbours */
+    var chk = await vals(tok, id, qt(tab) + '!A' + Math.max(1, at - 1) + ':A' + (at + n), 'FORMATTED_VALUE'), off = at > 1 ? 1 : 0;
+    var got = chk.slice(off, off + n).filter(function (r) { return String(r[0]) === sd; }).length;
+    var after = chk[off + n] ? String(chk[off + n][0]) : '';
+    var before = off ? String(chk[0][0]) : '';
+    if (got !== n || (after && after <= sd) || (before && before !== 'Statement date' && before >= sd)) {
+      await saveDays(head.tool);
+      throw new Error(tab + ' ' + sd + ': the sheet holds ' + got + ' of ' + n + ' rows in place. Nothing was deleted from the database.');
+    }
+    if (bm ? n < st.rows.length - 1 : n !== st.rows.length - 1) throw new Error(tab + ' ' + sd + ': ' + n + ' rows written, the database has ' + (st.rows.length - 1) + '. Nothing was deleted.');
+    await saveDays(head.tool);
+    await done(head, st, id);
+    return { tab: tab, sdate: sd, rows: n, sheet: id };
+  }
+  /* in the sheet → out of the database (only if nobody saved it again meanwhile) */
+  async function done(head, st, id) {
     var q = { tool: 'eq.' + head.tool, channel: 'eq.' + head.channel, sdate: 'eq.' + head.sdate, sig: 'eq.' + st.sig };
     await KDB.update('statements', q, { archived_at: now(), archive_id: id });
     await KDB.remove('statements', Object.assign({ archived_at: 'not.is.null' }, q));
-    return { tab: tab, sdate: head.sdate, rows: n, sheet: id };
   }
+  function saveDays(tool) { return KDB.upsert('shared', [{ tool: tool, key: 'archive-days', value: DAYS[tool] }], 'tool,key'); }
 
   var DAYS = {};
   async function days(tool) {

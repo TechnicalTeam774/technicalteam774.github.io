@@ -31,7 +31,7 @@ KFO.addDict('ar', {
   b_now: 'نسخة احتياطية دلوقتي', b_cloud: 'رفع نسخة لشيت الفريق', b_arc: 'أرشفة الكشوف والفلاجز في Drive', b_file: 'استرجاع من ملف', b_db: 'استرجاع من الداتابيز',
   s_team: 'شيت الفريق (نسخة احتياطية)', s_team_help: 'الداتابيز هي الأصل. الشيت نسخة احتياطية بيكتبها المالك أو الأدمن من الداتابيز: السجل والصلاحيات وداتا الأدوات. باقي الفريق مش محتاج يتشير معاه.', s_imp: 'نقل من الشيت للداتابيز (مرة واحدة)', s_imp_help: 'بينقل تاب Access وكل سطور Activity القديمة من شيت الفريق للداتابيز. ينفع يتعاد: اللي موجود بيتحدّث، ومفيش سطر بيتكرر.', s_imp_btn: 'انقل دلوقتي',
   s_sheet: 'لينك الشيت أو الـ ID', s_new: 'عمل شيت جديد في الـ Drive', s_link: 'نسخ لينك الفريق', s_google: 'الدخول', s_domain: 'الدومين المسموح', s_out: 'تسجيل الخروج',
-  v_overview: 'الرئيسية', v_activity: 'سجل النشاط', v_backups: 'النسخ الاحتياطية', v_settings: 'الإعدادات', v_access: 'الصلاحيات',
+  v_overview: 'الرئيسية', v_activity: 'سجل النشاط', v_backups: 'النسخ الاحتياطية', v_settings: 'الإعدادات', v_access: 'الصلاحيات', v_flags: 'الفلاجز',
   x_add: 'إضافة شخص', x_edit: 'تعديل', x_email: 'الإيميل', x_name: 'الاسم', x_role: 'الدور', x_tools: 'الأدوات اللي يفتحها', x_new: 'جديد', x_reload: 'تحديث', x_canadd: 'يقدر يضيف أشخاص (للأدمن والمحرر)'
 });
 KFO.addDict('en', {
@@ -47,7 +47,7 @@ KFO.addDict('en', {
   s_team: 'Team sheet (backup copy)', s_team_help: 'The database is the source. The sheet is a backup copy the owner or an admin writes from it: the log, the access list and the tools’ data. The rest of the team does not need it shared.', s_imp: 'Move from the sheet to the database (once)', s_imp_help: 'Moves the Access tab and every old Activity line from the team sheet into the database. Safe to run again: existing people are updated, no line is doubled.', s_imp_btn: 'Move now',
   s_sheet: 'Sheet link or ID', s_new: 'Create a new sheet in my Drive', s_link: 'Copy team link', s_google: 'Sign-in', s_domain: 'Allowed domain', s_out: 'Sign out',
   v_access: 'Access', x_add: 'Add a person', x_edit: 'Edit', x_email: 'Email', x_name: 'Name', x_role: 'Role', x_tools: 'Tools they can open', x_new: 'New', x_reload: 'Refresh', x_canadd: 'Can add people (Admin and Editor)',
-  v_overview: 'Overview', v_activity: 'Activity log', v_backups: 'Backups', v_settings: 'Settings'
+  v_overview: 'Overview', v_activity: 'Activity log', v_backups: 'Backups', v_settings: 'Settings', v_flags: 'Flags'
 });
 var AR = function () { return KFO.lang === 'ar'; };
 var L = function (ar, en) { return AR() ? ar : en; };
@@ -65,7 +65,7 @@ var TOOLS = [
   { id: 'axispay', g: 'pay', icon: 'axis', n: 'AxisPay', ar: 'تحويل AxisPay', en: 'Daily Banque Misr transfer', keys: /^axispay\./ },
   { id: 'nbe-online', g: 'recon', icon: 'web', n: 'NBE Reconciliation', was: ['NBE Recon', 'NBE Online'], ar: 'مطابقة الأهلي', en: 'NBE · Online (MPI) & POS', keys: /^nbe\./ }
 ];
-var VIEWS = { overview: { icon: 'grid', t: 'v_overview' }, activity: { icon: 'list', t: 'v_activity' }, backups: { icon: 'safe', t: 'v_backups' }, access: { icon: 'users', t: 'v_access' }, settings: { icon: 'gear', t: 'v_settings' } };
+var VIEWS = { overview: { icon: 'grid', t: 'v_overview' }, activity: { icon: 'list', t: 'v_activity' }, backups: { icon: 'safe', t: 'v_backups' }, access: { icon: 'users', t: 'v_access' }, settings: { icon: 'gear', t: 'v_settings' }, flags: { icon: 'check', t: 'v_flags' } };
 var RETIRED = { 'morning-settlement': 'axispay' };
 var tool = function (id) { for (var i = 0; i < TOOLS.length; i++) if (TOOLS[i].id === id) return TOOLS[i]; return null; };
 var sub = function (t) { return AR() ? t.ar : t.en; };
@@ -878,6 +878,20 @@ async function archive(reason) {
   if (r.statements || r.flags || r.errors.length) await note(L('أرشيف Drive', 'Drive archive'), r.statements + ' statements / ' + r.rows + ' rows · ' + r.flags + ' flags (' + r.closed + ' closed)' + (r.errors.length ? ' · errors: ' + r.errors.slice(0, 3).join('; ') : '') + (reason ? ' · ' + reason : ''));
   return r;
 }
+/* uploads reach the sheets right away: a tool that saved a statement or flags pokes the portal, and it also looks every 2 minutes */
+var arcSoon = null, arcWarned = false;
+function kickArchive(ms) {
+  if (!window.KArchive || !canBackup()) return;
+  clearTimeout(arcSoon);
+  arcSoon = setTimeout(function () {
+    if (!tokenValid() || String(auth.scope).split(' ').indexOf(DRIVE_SCOPE) < 0) {
+      if (!arcWarned) { arcWarned = true; KFO.toast(L('في كشوف مستنية تتكتب في شيتات Drive. من "النسخ الاحتياطية" اضغط "أرشفة الكشوف والفلاجز في Drive".', 'Statements are waiting for the Drive sheets. In Backups, press “Archive statements and flags to Drive”.'), 'warn'); }
+      return;
+    }
+    archive(L('تلقائي', 'automatic')).catch(function (e) { console.error('archive', e); });
+  }, ms == null ? 3000 : ms);
+}
+setInterval(function () { if (me() && tokenValid()) KDB.count('statements', {}).then(function (n) { if (n) kickArchive(0); }, function () {}); }, 120000);
 async function archiveNow() {
   if (!tokenValid() || String(auth.scope).split(' ').indexOf(DRIVE_SCOPE) < 0) { try { await requestToken(false); } catch (e) { KFO.toast(e.message, 'bad'); return; } }
   var btn = $('bArc'); btn.disabled = true;
@@ -1084,6 +1098,7 @@ function renderNav() {
     group('recon') + group('pay') +
     '<div class="p-grp">' + KFO.t('g_rec') + '</div>' +
     item('#activity', 'list', KFO.t('v_activity'), '', route.view === 'activity' && !route.filter) +
+    (canSee('rrn-check') || canSee('nbe-online') ? item('#flags', 'check', KFO.t('v_flags'), '', route.view === 'flags') : '') +
     item('#backups', 'safe', KFO.t('v_backups'), '', route.view === 'backups') +
     (canAddPeople() ? item('#access', 'users', KFO.t('v_access'), '', route.view === 'access') : '') +
     item('#settings', 'gear', KFO.t('v_settings'), '', route.view === 'settings');
@@ -1272,9 +1287,9 @@ function go() {
   if (/^activity:/.test(h)) { filt = h.slice(9); h = 'activity'; }
   if (RETIRED[h]) { route = { view: 'overview', tool: null, retired: h }; }
   else if (tool(h)) route = canUse(h) ? { view: 'tool', tool: h } : { view: 'overview', tool: null, denied: h };
-  else route = { view: VIEWS[h] && (h !== 'access' || canAddPeople()) ? h : 'overview', tool: null, filter: filt && canSee(filt) ? filt : null };
+  else route = { view: VIEWS[h] && (h !== 'access' || canAddPeople()) && (h !== 'flags' || canSee('rrn-check') || canSee('nbe-online')) ? h : 'overview', tool: null, filter: filt && canSee(filt) ? filt : null };
   if (pendingDenied && route.view === 'overview') { route.denied = pendingDenied; pendingDenied = null; }
-  ['vOverview', 'vTool', 'vActivity', 'vBackups', 'vAccess', 'vSettings'].forEach(function (v) { $(v).classList.remove('on'); });
+  ['vOverview', 'vTool', 'vActivity', 'vBackups', 'vAccess', 'vSettings', 'vFlags'].forEach(function (v) { $(v).classList.remove('on'); });
   var t = tool(route.tool);
   $('openTab').hidden = !t;
   if (t) {
@@ -1288,6 +1303,7 @@ function go() {
     $('title').textContent = KFO.t(VIEWS[key].t); $('crumb').textContent = 'Kashier · Financial Ops';
     if (key === 'overview') renderOverview();
     else if (key === 'activity') { renderActivity(route.filter); loadTeam().then(function (ch) { if (ch && route.view === 'activity') renderActivity(); }); }
+    else if (key === 'flags') { if (window.KFlags) KFlags.render(); }
     else if (key === 'backups') renderBackups(); else if (key === 'access') renderAccess(); else renderSettings();
   }
   $('retired').innerHTML = route.retired ? '<div class="k-note warn" style="max-width:520px">' + L('Morning Settlement اتشالت من البوابة. الجزء اللي لسه شغال منها — تحويل AxisPay — بقى أداة لوحده. ', 'Morning Settlement has been retired. The part still in use — the AxisPay transfer — is its own tool now. ') + (canUse('axispay') ? '<a href="#axispay">AxisPay</a>' : '') + '</div>'
@@ -1581,7 +1597,7 @@ if (me() && KDB.session()) showApp(); else { endSession(); showGate(); }
 /* signed out in another tab */
 addEventListener('storage', function (e) { if (e.key === KDB.STORE && !e.newValue && me() && !$('app').hidden) { endSession(); $('frame').src = 'about:blank'; showGate(); } });
 paintSync();
-window.Portal = { record: record, drain: drain, snapshot: snapshot, flush: flush, collect: collect, cfg: function () { return cfg; }, log: function () { return LOG; }, sync: sync, auth: auth,
+window.Portal = { kick: kickArchive, record: record, drain: drain, snapshot: snapshot, flush: flush, collect: collect, cfg: function () { return cfg; }, log: function () { return LOG; }, sync: sync, auth: auth,
   entries: entries, loadTeam: loadTeam, syncData: syncData, dataSets: function () { return dataSets(me()); }, readAccess: readAccess, tabulate: tabulate, pushRecords: pushRecords, readMembers: readMembers, importFromSheet: importFromSheet, me: function () { return me(); },
   /* a tool that reads one of the person's own Google Sheets (NBE Recon: the Merchant Statement Processor) */
   googleToken: function (interactive) {

@@ -159,6 +159,23 @@
         </div>
       </div></section>
 
+      <!-- ============ flags (tools/flags.js) ============ -->
+      <section class="p-view" id="vFlags"><div class="p-pad">
+        <div class="k-card" style="margin-bottom:14px"><div class="k-card-b">
+          <div class="k-filters">
+            <div class="k-field"><label for="fBank">Bank</label><select id="fBank"><option value="">All</option><option value="rrn-check">Banque Misr</option><option value="nbe-online">NBE</option></select></div>
+            <div class="k-field"><label for="fChan">Channel</label><select id="fChan"><option value="">All</option><option value="pos">POS</option><option value="online">Online</option></select></div>
+            <div class="k-field"><label for="fStat">Status</label><select id="fStat"><option value="live">Open + owed + wrong ID</option><option value="">All</option><option value="open">Open</option><option value="missing">Owed</option><option value="found">Settled</option><option value="wrong_tx">Wrong transaction ID</option><option value="closed">Closed</option></select></div>
+            <div class="k-field"><label for="fQ">Search</label><input type="search" id="fQ" placeholder="Key, merchant, amount"></div>
+          </div>
+        </div></div>
+        <div class="k-stats" id="fStats"></div>
+        <div class="k-card">
+          <div class="k-card-h"><h3 id="fCount">—</h3><span class="k-spacer"></span><button class="k-btn k-btn-sm" type="button" id="fReload">Refresh</button><button class="k-btn k-btn-sm k-btn-primary" type="button" id="fCsv">CSV</button></div>
+          <div class="k-tablewrap" id="fTable"></div>
+        </div>
+      </div></section>
+
       <!-- ============ backups ============ -->
       <section class="p-view" id="vBackups"><div class="p-pad">
         <div class="k-stats" id="bStats" style="margin-bottom:14px"></div>
@@ -233,6 +250,7 @@
 <script src="../db.js"></script>
 <script src="../vault.js"></script>
 <script src="archive.js"></script>
+<script src="flags.js"></script>
 <script src="portal.js"></script>
 </body>
 </html>

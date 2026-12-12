@@ -5,7 +5,7 @@
       (searching / matched / sent to Finance) reaches everyone.
    2. A saved statement that the Owner/Admin portal moved to the Drive archive
       can still be picked by date: it is read back from that month's sheet.
-   Uses the page's globals (NM, lsGet, lsSet, dd, cents, googleToken). */
+   Uses what the page exports on window.NBE (its script runs inside a closure). */
 (function () {
   'use strict';
   var TOOL = 'nbe-online';
@@ -23,7 +23,7 @@
     busy[ch] = true;
     try {
       var db = {}; (await KVault.listFlags(TOOL, ch)).forEach(function (f) { db[f.fkey] = f; });
-      var reg = lsGet(NM, {}) || {}, add = [], chg = [], dirty = false, mine = {};
+      var reg = NBE.lsGet(NBE.NM, {}) || {}, add = [], chg = [], dirty = false, mine = {};
       Object.keys(reg).forEach(function (k) {
         var x = reg[k]; if (x.ch !== ch) return;
         var key = fkey(k), d = db[key], st = MAP[x.state] || 'open'; mine[key] = 1;
@@ -46,7 +46,7 @@
       });
       if (add.length) await KVault.addFlags(TOOL, ch, add);
       if (chg.length) await KVault.setFlags(TOOL, ch, chg);
-      if (dirty) { lsSet(NM, reg); if (window.NBE && NBE.refresh) NBE.refresh(); }
+      if (dirty) { NBE.lsSet(NBE.NM, reg); if (window.NBE && NBE.refresh) NBE.refresh(); }
     } catch (e) { console.error('NBE flags', e); }
     finally { busy[ch] = false; if (again[ch]) { again[ch] = false; sync(ch); } }
   }
@@ -63,18 +63,18 @@
   /** rows of one archived date, header first, as they were saved (the archive's date column taken off) */
   async function loadArchived(ch, sd) {
     var a = ((await days()) [ch] || {})[sd];
-    if (!a) throw new Error('No archived statement for ' + dd(sd) + '.');
-    var tok = await googleToken(true);
+    if (!a) throw new Error('No archived statement for ' + NBE.dd(sd) + '.');
+    var tok = await NBE.googleToken(true);
     var q = function (r) { return 'ranges=' + encodeURIComponent("'" + a.tab.replace(/'/g, "''") + "'!" + r); };
     var res = await fetch('https://sheets.googleapis.com/v4/spreadsheets/' + encodeURIComponent(a.id) + '/values:batchGet?' + q('1:1') + '&' + q(a.from + ':' + a.to) + '&valueRenderOption=UNFORMATTED_VALUE', { headers: { Authorization: 'Bearer ' + tok } });
-    if (res.status === 403 || res.status === 404) throw new Error('You cannot open the archive sheet for ' + dd(sd) + '. Ask the Owner to share the “Kashier FinOps · Archive ' + sd.slice(0, 4) + '” Drive folder with you.');
+    if (res.status === 403 || res.status === 404) throw new Error('You cannot open the archive sheet for ' + NBE.dd(sd) + '. Ask the Owner to share the “Kashier FinOps · Archive ' + sd.slice(0, 4) + '” Drive folder with you.');
     if (!res.ok) throw new Error('Google Sheets did not answer (' + res.status + ').');
     var v = (await res.json()).valueRanges || [], head = ((v[0] && v[0].values) || [[]])[0], body = (v[1] && v[1].values) || [];
     /* tie-out: every row is this date, the count and the net are what was archived */
     if (body.some(function (r) { return String(r[0]) !== sd; }) || body.length !== a.n)
-      throw new Error('The archive for ' + dd(sd) + ' moved since it was indexed (' + body.length + ' rows vs ' + a.n + '). Ask the Owner/Admin to press “Archive statements and flags to Drive”, then try again.');
+      throw new Error('The archive for ' + NBE.dd(sd) + ' moved since it was indexed (' + body.length + ' rows vs ' + a.n + '). Ask the Owner/Admin to press “Archive statements and flags to Drive”, then try again.');
     var rows = [head.slice(1)].concat(body.map(function (r) { return r.slice(1).map(function (c) { return c == null ? '' : typeof c === 'number' ? c : String(c); }); }));
-    if (a.net !== null && a.net !== undefined) { var c = 0; for (var i = 1; i < rows.length; i++) c += cents(rows[i][11]); if (c !== Number(a.net)) throw new Error('The archive for ' + dd(sd) + ' does not tie out: net ' + (c / 100).toFixed(2) + ' vs ' + (Number(a.net) / 100).toFixed(2) + ' archived.'); }
+    if (a.net !== null && a.net !== undefined) { var c = 0; for (var i = 1; i < rows.length; i++) c += NBE.cents(rows[i][11]); if (c !== Number(a.net)) throw new Error('The archive for ' + NBE.dd(sd) + ' does not tie out: net ' + (c / 100).toFixed(2) + ' vs ' + (Number(a.net) / 100).toFixed(2) + ' archived.'); }
     return { rows: rows, n: a.n, net: a.net, sheet: a.id };
   }
 
