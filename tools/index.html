@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleusercontent.com https://*.gstatic.com https://accounts.google.com; connect-src 'self' https://mvgwmahckoajxzkveary.supabase.co https://sheets.googleapis.com https://www.googleapis.com https://accounts.google.com https://oauth2.googleapis.com; frame-src 'self' https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleusercontent.com https://*.gstatic.com https://accounts.google.com; connect-src 'self' https://mvgwmahckoajxzkveary.supabase.co https://sheets.googleapis.com https://www.googleapis.com https://accounts.google.com https://oauth2.googleapis.com https://gmail.googleapis.com; frame-src 'self' https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <title>Kashier · Financial Ops</title>
@@ -204,6 +204,7 @@
             </div>
             <div><div class="k-sm k-dim" style="margin-bottom:8px" data-t="x_tools">الأدوات اللي يفتحها</div><div class="x-tools" id="xTools"></div></div>
             <label class="x-tool" id="xCanAddRow" style="max-width:420px"><input type="checkbox" id="xCanAdd"><span data-t="x_canadd">يقدر يضيف أشخاص (للأدمن والمحرر)</span></label>
+            <label class="x-tool" id="xInviteRow" style="max-width:420px"><input type="checkbox" id="xInvite" checked><span data-t="x_invite">ابعتله إيميل بالدور والأدوات ولينك البوابة</span></label>
             <div class="k-note" id="xHelp"></div>
             <div class="k-row"><button class="k-btn k-btn-primary" type="button" id="xSave" data-t="save">حفظ</button><button class="k-btn" type="button" id="xNew" data-t="x_new">جديد</button></div>
             <div id="xMsg"></div>
@@ -251,6 +252,7 @@
 <script src="../vault.js"></script>
 <script src="archive.js"></script>
 <script src="flags.js"></script>
+<script src="invite.js"></script>
 <script src="portal.js"></script>
 </body>
 </html>

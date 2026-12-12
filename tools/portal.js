@@ -32,7 +32,7 @@ KFO.addDict('ar', {
   s_team: 'شيت الفريق (نسخة احتياطية)', s_team_help: 'الداتابيز هي الأصل. الشيت نسخة احتياطية بيكتبها المالك أو الأدمن من الداتابيز: السجل والصلاحيات وداتا الأدوات. باقي الفريق مش محتاج يتشير معاه.', s_imp: 'نقل من الشيت للداتابيز (مرة واحدة)', s_imp_help: 'بينقل تاب Access وكل سطور Activity القديمة من شيت الفريق للداتابيز. ينفع يتعاد: اللي موجود بيتحدّث، ومفيش سطر بيتكرر.', s_imp_btn: 'انقل دلوقتي',
   s_sheet: 'لينك الشيت أو الـ ID', s_new: 'عمل شيت جديد في الـ Drive', s_link: 'نسخ لينك الفريق', s_google: 'الدخول', s_domain: 'الدومين المسموح', s_out: 'تسجيل الخروج',
   v_overview: 'الرئيسية', v_activity: 'سجل النشاط', v_backups: 'النسخ الاحتياطية', v_settings: 'الإعدادات', v_access: 'الصلاحيات', v_flags: 'الفلاجز',
-  x_add: 'إضافة شخص', x_edit: 'تعديل', x_email: 'الإيميل', x_name: 'الاسم', x_role: 'الدور', x_tools: 'الأدوات اللي يفتحها', x_new: 'جديد', x_reload: 'تحديث', x_canadd: 'يقدر يضيف أشخاص (للأدمن والمحرر)'
+  x_add: 'إضافة شخص', x_edit: 'تعديل', x_email: 'الإيميل', x_name: 'الاسم', x_role: 'الدور', x_tools: 'الأدوات اللي يفتحها', x_new: 'جديد', x_reload: 'تحديث', x_canadd: 'يقدر يضيف أشخاص (للأدمن والمحرر)', x_invite: 'ابعتله إيميل بالدور والأدوات ولينك البوابة'
 });
 KFO.addDict('en', {
   g_h: 'Every Financial Ops tool on one dashboard', g_p: 'Banque Misr and wallet reconciliations, settlements and transfers, and a record of everything done — for the people the owner added.',
@@ -46,7 +46,7 @@ KFO.addDict('en', {
   b_now: 'Back up now', b_cloud: 'Upload a backup to the team sheet', b_arc: 'Archive statements and flags to Drive', b_file: 'Restore from file', b_db: 'Restore from the database',
   s_team: 'Team sheet (backup copy)', s_team_help: 'The database is the source. The sheet is a backup copy the owner or an admin writes from it: the log, the access list and the tools’ data. The rest of the team does not need it shared.', s_imp: 'Move from the sheet to the database (once)', s_imp_help: 'Moves the Access tab and every old Activity line from the team sheet into the database. Safe to run again: existing people are updated, no line is doubled.', s_imp_btn: 'Move now',
   s_sheet: 'Sheet link or ID', s_new: 'Create a new sheet in my Drive', s_link: 'Copy team link', s_google: 'Sign-in', s_domain: 'Allowed domain', s_out: 'Sign out',
-  v_access: 'Access', x_add: 'Add a person', x_edit: 'Edit', x_email: 'Email', x_name: 'Name', x_role: 'Role', x_tools: 'Tools they can open', x_new: 'New', x_reload: 'Refresh', x_canadd: 'Can add people (Admin and Editor)',
+  v_access: 'Access', x_add: 'Add a person', x_edit: 'Edit', x_email: 'Email', x_name: 'Name', x_role: 'Role', x_tools: 'Tools they can open', x_new: 'New', x_reload: 'Refresh', x_canadd: 'Can add people (Admin and Editor)', x_invite: 'Email them the role, tools and portal link',
   v_overview: 'Overview', v_activity: 'Activity log', v_backups: 'Backups', v_settings: 'Settings', v_flags: 'Flags'
 });
 var AR = function () { return KFO.lang === 'ar'; };
@@ -137,11 +137,12 @@ function tokenClient() {
   return (auth.tc = google.accounts.oauth2.initTokenClient(opts));
 }
 /** Must run inside a click: it opens Google's window. */
-function requestToken(choose) {
+function requestToken(choose, extra) {
   return new Promise(function (res, rej) {
     if (!gReady()) { rej(new Error(L('Google sign-in ما اتحملش. اتأكد من النت واعمل reload.', 'Google sign-in did not load. Check the connection and reload.'))); return; }
     auth.pending = { resolve: res, reject: rej };
-    tokenClient().requestAccessToken({ prompt: choose ? 'select_account' : '', login_hint: me() ? me().email : undefined });
+    var o = { prompt: choose ? 'select_account' : '', login_hint: me() ? me().email : undefined }; if (extra) o.scope = SCOPES + ' ' + extra;
+    tokenClient().requestAccessToken(o);
   });
 }
 function userInfo() {
@@ -1342,7 +1343,7 @@ function xmsg(kind, html) { $('xMsg').innerHTML = html ? '<div class="k-note ' +
 function fillForm(p) {
   $('xEmail').value = p ? p.email : ''; $('xEmail').readOnly = !!p; $('xName').value = p ? p.name : '';
   roleOptions(); $('xRole').value = p && p.role !== 'Disabled' && p.role !== 'Owner' ? p.role : 'Editor';
-  $('xCanAdd').checked = !!(p && p.canAdd);
+  $('xCanAdd').checked = !!(p && p.canAdd); $('xInvite').checked = !p;
   toolBoxes(p ? p.tools : []); paintRoleHelp(); xmsg();
   $('xFormTitle').textContent = p ? KFO.t('x_edit') + ' · ' + (p.name || p.email) : KFO.t('x_add');
 }
@@ -1387,6 +1388,8 @@ async function saveMember(stop) {
   if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) { xmsg('bad', esc(L('الإيميل ده مش مظبوط.', 'That email does not look right.'))); return; }
   if (!stop && ['Admin', 'Editor', 'Viewer'].indexOf(role) < 0) { xmsg('bad', esc(L('اختار الدور.', 'Pick a role.'))); return; }
   if (!stop && role !== 'Admin' && !tools.length) { xmsg('bad', esc(L('اختار أداة واحدة على الأقل.', 'Pick at least one tool.'))); return; }
+  var inv = !stop && window.KInvite && $('xInvite').checked, invErr = null;
+  if (inv && !(tokenValid() && String(auth.scope).split(' ').indexOf(KInvite.SCOPE) >= 0)) { try { await requestToken(false, KInvite.SCOPE); } catch (e) { invErr = e; } }
   btn.disabled = true; xmsg('info', esc(L('بيحفظ…', 'Saving…')));
   try {
     var people = ACC.people || await readMembers(), cur = people.filter(function (p) { return p.email === email; })[0];
@@ -1403,6 +1406,15 @@ async function saveMember(stop) {
     if (!saved || saved.role !== role) throw new Error(L('الداتابيز ما حفظتش التعديل. اعمل تحديث وجرّب تاني.', 'The database did not keep the change. Refresh and try again.'));
     await note(L('صلاحيات', 'Access'), email + ' → ' + role + (stop || role === 'Admin' ? '' : ' · ' + keepTools.map(toolName).join(', ')) + (row.can_add ? ' · ' + L('يضيف أشخاص', 'adds people') : ''));
     if (stop) xmsg('ok', esc(L('اتوقف ' + email + '. مش هيقدر يدخل البوابة ولا يقرا أو يكتب في الداتابيز. لو كان متشير معاه شيت الفريق، شيله من زرار Share في الشيت.', email + ' was stopped. They can no longer sign in or read or write the database. If the team sheet was shared with them, remove them with the sheet’s Share button.')));
+    else if (inv) {
+      try {
+        if (invErr) throw invErr;
+        if (String(auth.scope).split(' ').indexOf(KInvite.SCOPE) < 0) throw new Error(L('صلاحية Gmail ما اتعلّمش عليها في نافذة Google.', 'The Gmail permission was not ticked in Google’s window.'));
+        await KInvite.send(auth.token, KInvite.message({ to: email, name: nm, role: role, tools: keepTools.map(toolName), link: portalLink(), fromName: s.name, fromEmail: s.email, update: !!(cur && cur.role !== 'Disabled'), canAdd: !!row.can_add }).raw);
+        await note(L('صلاحيات', 'Access'), L('إيميل دعوة اتبعت لـ ', 'Invite email sent to ') + email);
+        xmsg('ok', esc(L('اتحفظ واتبعتله إيميل على ' + email + ' فيه الدور والأدوات ولينك البوابة.', 'Saved, and an email with the role, tools and portal link went to ' + email + '.')));
+      } catch (e) { xmsg('warn', esc(L('اتحفظ، بس الإيميل ما اتبعتش (' + e.message + '). ابعتله لينك البوابة: ', 'Saved, but the email was not sent (' + e.message + '). Send them the portal link: ')) + '<bdi dir="ltr">' + esc(portalLink()) + '</bdi>'); }
+    }
     else xmsg('ok', esc(L('اتحفظ. ابعتله لينك البوابة: ', 'Saved. Send them the portal link: ')) + '<bdi dir="ltr">' + esc(portalLink()) + '</bdi>');
     if (!stop) { $('xEmail').readOnly = true; $('xFormTitle').textContent = KFO.t('x_edit') + ' · ' + (nm || email); }
     paintPeople();
@@ -1605,5 +1617,13 @@ window.Portal = { kick: kickArchive, record: record, drain: drain, snapshot: sna
     if (tokenValid() && hasSheets()) return Promise.resolve(auth.token);
     if (!interactive) return Promise.reject(new Error(L('الدخول على Google انتهى.', 'Your Google sign-in expired.')));
     return requestToken(false).then(function (t) { if (!hasSheets()) throw new Error(L('لازم توافق على صلاحية Google Sheets.', 'Allow the Google Sheets permission.')); paintSync(); return t; });
+  },
+  /* a token that can send mail and make Gmail drafts (gmail.compose), asked once on top of the others */
+  gmailToken: function (interactive) {
+    var G = KInvite.SCOPE, has = function () { return String(auth.scope).split(' ').indexOf(G) >= 0; };
+    if (!me()) return Promise.reject(new Error(L('ادخل على البوابة الأول.', 'Sign in to the portal first.')));
+    if (tokenValid() && has()) return Promise.resolve(auth.token);
+    if (!interactive) return Promise.reject(new Error(L('محتاج إذن Gmail.', 'Gmail permission needed.')));
+    return requestToken(false, G).then(function (t) { if (!has()) throw new Error(L('لازم توافق على صلاحية Gmail.', 'Allow the Gmail permission.')); return t; });
   } };
 })();

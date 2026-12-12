@@ -246,7 +246,7 @@ const FAKE_GSI = `
       disableAutoSelect: function () {}
     },
     oauth2: {
-      initTokenClient: function (o) { return { requestAccessToken: function () { setTimeout(function () { o.callback({ access_token: 'gtok', expires_in: 3600, scope: o.scope }); }, 10); } }; },
+      initTokenClient: function (o) { return { requestAccessToken: function (ov) { setTimeout(function () { o.callback({ access_token: 'gtok', expires_in: 3600, scope: (ov && ov.scope) || o.scope }); }, 10); } }; },
       revoke: function (t, cb) { cb && cb(); }
     }
   } };
@@ -254,6 +254,12 @@ const FAKE_GSI = `
 
 /* ------------------------------ harness ------------------------------ */
 const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const MAIL = [];
+const mimeText = (raw) => {        // the text/plain part of a base64url MIME message
+  const m = Buffer.from(raw.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+  const part = /Content-Type: text\/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]*?)\r\n--/.exec(m);
+  return { head: m.split('\r\n\r\n')[0], text: part ? Buffer.from(part[1].replace(/\s+/g, ''), 'base64').toString('utf8') : '' };
+};
 async function route(r) {
   const req = r.request(), u = new URL(req.url());
   if (u.origin === SITE) {
@@ -264,6 +270,7 @@ async function route(r) {
   if (u.href.startsWith('https://accounts.google.com/gsi/client')) return r.fulfill({ status: 200, headers: { 'content-type': 'application/javascript' }, body: FAKE_GSI });
   if (u.origin === SB) return r.fulfill(fakeSupabase(req));
   if (u.origin === 'https://sheets.googleapis.com') return r.fulfill(fakeSheets(req));
+  if (u.origin === 'https://gmail.googleapis.com') { MAIL.push({ url: u.pathname, auth: req.headers().authorization, body: JSON.parse(req.postData() || '{}') }); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'm' + MAIL.length }) }); }
   if (u.origin === 'https://fonts.googleapis.com' || u.origin === 'https://fonts.gstatic.com') return r.fulfill({ status: 200, body: '' });
   return r.fulfill({ status: 599, body: 'blocked in tests: ' + u.href });
 }
@@ -332,9 +339,22 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await page.check('#xTools input[value="rrn-check"]');
     await page.click('#xSave');
     check('owner adds a person', await until(() => DB.members.some((m) => m.email === 'new.hire@example.com' && m.role === 'Editor' && m.tools.join() === 'rrn-check')), DB.members);
+    check('invite email sent once, from the owner\'s Google token', await until(() => MAIL.length === 1) && MAIL[0].url === '/gmail/v1/users/me/messages/send' && MAIL[0].auth === 'Bearer gtok', MAIL);
+    {
+      const m = MAIL[0] ? mimeText(MAIL[0].body.raw) : { head: '', text: '' };
+      check('invite goes to the new person', /^To: new\.hire@example\.com$/m.test(m.head), m.head);
+      check('invite has the role, the tool and the portal link', /محرر \(Editor\)/.test(m.text) && /RRN Check/i.test(m.text) && m.text.includes('/tools/'), m.text);
+      check('save message says the email went', await until(async () => /اتبعتله إيميل|email with the role/.test(await page.textContent('#xMsg'))));
+      check('the invite is in the activity log', await until(() => DB.activity.some((a) => /new\.hire@example\.com/.test(a.detail || '') && /إيميل دعوة|Invite email/.test(a.detail || ''))), DB.activity.slice(-3));
+    }
+    await page.click('[data-xedit="new.hire@example.com"]');
+    check('editing a person leaves the email box unticked', !(await page.isChecked('#xInvite')));
+    await page.click('#xSave'); await page.waitForTimeout(400);
+    check('saving without the box sends nothing', MAIL.length === 1, MAIL.length);
     page.once('dialog', (d) => d.accept());
     await page.click('[data-xoff="new.hire@example.com"]');
     check('owner stops a person (Disabled)', await until(() => DB.members.some((m) => m.email === 'new.hire@example.com' && m.role === 'Disabled')));
+    check('stopping a person sends no email', MAIL.length === 1, MAIL.length);
 
     /* ---------- "can add people" (database/003) ---------- */
     console.log('Can add people');
