@@ -59,8 +59,9 @@
     var f = await gfetch(tok, 'POST', 'https://www.googleapis.com/drive/v3/files?fields=id', { name: title, mimeType: 'application/vnd.google-apps.spreadsheet', parents: [folder] });
     var m = await S(tok, 'GET', encodeURIComponent(f.id) + '?fields=sheets.properties(sheetId,title)');
     var first = m.sheets[0].properties.sheetId;
-    var req = [{ updateSheetProperties: { properties: { sheetId: first, title: tabs[0], gridProperties: { frozenRowCount: 1 } }, fields: 'title,gridProperties.frozenRowCount' } }]
-      .concat(tabs.slice(1).map(function (t) { return { addSheet: { properties: { title: t, gridProperties: { frozenRowCount: 1 } } } }; }));
+    /* names only: no formatting of any kind (owner's rule — rows exactly as uploaded) */
+    var req = [{ updateSheetProperties: { properties: { sheetId: first, title: tabs[0] }, fields: 'title' } }]
+      .concat(tabs.slice(1).map(function (t) { return { addSheet: { properties: { title: t } } }; }));
     await S(tok, 'POST', encodeURIComponent(f.id) + ':batchUpdate', { requests: req });
     return f.id;
   }

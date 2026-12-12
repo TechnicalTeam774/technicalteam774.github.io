@@ -1,4 +1,4 @@
-/* RRN Check ↔ team database (../vault.js).
+/* Flags Check (was RRN Check) ↔ team database (../vault.js).
    1. Every Banque Misr statement added here is saved by statement date
       (POS → "BM POS", E-Commerce → "BM Online"); the Owner/Admin portal then
       copies it to the year's Drive archive and removes it from the database.
@@ -54,7 +54,7 @@
   }
   /* statements loaded before this existed: send them once */
   async function backfill() {
-    if (!on()) { alert('Open RRN Check from the portal (signed in) to save to the team archive.'); return; }
+    if (!on()) { alert('Open Flags Check from the portal (signed in) to save to the team archive.'); return; }
     var todo = Object.keys(DB[ch].files).filter(function (n) { return !DB[ch].files[n].vault; }).sort();
     if (!todo.length) { say('addmsg', 'Every ' + CH[ch].name + ' statement here is already saved for the archive.'); return; }
     if (!confirm('Save ' + todo.length + ' ' + CH[ch].name + ' statement file' + (todo.length === 1 ? '' : 's') + ' to the team archive?')) return;

@@ -1,7 +1,7 @@
 /* =====================================================================
    Kashier Financial Ops — the Flags page of the portal (#flags)
    Every flag the team uploaded, from the database (database/005, flags):
-   Banque Misr (RRN Check) and NBE (NBE Reconciliation), POS and Online.
+   Banque Misr (Flags Check) and NBE (NBE Reconciliation), POS and Online.
    Read-only here; the tools set the status when they check a flag.
    A flag that was settled and copied to the year's "Flags" sheet keeps only
    its key in the database (status Closed); its details are in that sheet.
@@ -51,7 +51,7 @@
         var st = STATUS[f.status] || [f.status, ''];
         return '<tr><td class="k-num">' + esc(f.fdate || '') + '</td><td>' + esc(BANK[f.tool] + ' ' + CHAN[f.channel]) + '</td><td class="k-num" style="word-break:break-all">' + esc(f.fkey) + '</td><td>' + esc(f.merchant || '') +
           '</td><td class="k-num" style="text-align:end">' + (f.amount == null ? '' : KFO.money(Number(f.amount))) + '</td><td><span class="k-dot ' + st[1] + '"></span> ' + esc(st[0]) + '</td><td>' + esc(where(f)) + '</td></tr>';
-      }).join('') + '</tbody></table>' : '<div class="k-empty">No flags here yet. Flags uploaded in RRN Check or NBE Reconciliation show up here.</div>';
+      }).join('') + '</tbody></table>' : '<div class="k-empty">No flags here yet. Flags uploaded in Flags Check or NBE Reconciliation show up here.</div>';
   }
   function csv() {
     var q = function (v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
