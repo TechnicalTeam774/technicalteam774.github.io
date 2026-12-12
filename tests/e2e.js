@@ -351,7 +351,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     {
       const m = MAIL[0] ? mimeText(MAIL[0].body.raw) : { head: '', text: '' };
       check('invite goes to the new person', /^To: new\.hire@example\.com$/m.test(m.head), m.head);
-      check('invite has the role, the tool and the portal link', /محرر \(Editor\)/.test(m.text) && /RRN Check/i.test(m.text) && m.text.includes('/tools/'), m.text);
+      check('invite has the role, the tool and the portal link', /محرر \(Editor\)/.test(m.text) && /Flags Check/i.test(m.text) && m.text.includes('/tools/'), m.text);
       check('save message says the email went', await until(async () => /اتبعتله إيميل|email with the role/.test(await page.textContent('#xMsg'))));
       check('the invite is in the activity log', await until(() => DB.activity.some((a) => /new\.hire@example\.com/.test(a.detail || '') && /إيميل دعوة|Invite email/.test(a.detail || ''))), DB.activity.slice(-3));
     }
