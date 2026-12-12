@@ -1,0 +1,227 @@
+/* NBE Reconciliation · Gmail drafts to the bank
+   For one statement day and channel it prepares the same emails the team
+   sends NBE by hand, each with its sheet attached, and saves them as Gmail
+   DRAFTS in the signed-in user's mailbox. Nothing is ever sent from here.
+     missing from merchant statement (bank paid, no MS line)
+       Online → "Add Merchants to online daily statement - DD Mon YYYY"
+       POS    → "POS Missing Merchant statement - DD Mon YYYY"
+     not paid by the bank (in the MS, no settlement)
+       POS    → "Urgent: Unreceived Funds - Request for Settlement DD Mon YYYY"
+       Online → "Unsettled NBE Online Transactions Up to DD Mon YYYY"
+   Recipients are team data, kept off the public site: the database's shared
+   table (tool nbe-online, key bank-contacts). Owner/Admin can save them here.
+   Sheets are plain: no colors, no bold, no fills.
+   Uses window.NBE, ../db.js, ../sheet.js and the portal's Google sign-in. */
+(function () {
+  'use strict';
+  var TOOL = 'nbe-online', KEY = 'bank-contacts', SCOPE = 'https://www.googleapis.com/auth/gmail.compose';
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var $ = function (id) { return document.getElementById(id); };
+  var M = { contacts: null, loaded: false, plan: [], busy: false };
+
+  /* ---------- dates and amounts ---------- */
+  var p3 = function (iso) { return String(iso || '').split('-'); };
+  var long = function (iso) { var p = p3(iso); return p[2] + ' ' + MON[+p[1] - 1] + ' ' + p[0]; };          // 01 Dec 2026
+  var short = function (iso) { var p = p3(iso); return p[2] + ' ' + MON[+p[1] - 1] + '-' + p[0].slice(2); }; // 01 Dec-26
+  var asDate = function (iso) { if (!iso) return ''; var p = p3(iso); return new Date(+p[0], +p[1] - 1, +p[2]); };
+  var egp = function (c) { return c == null ? '' : Math.round(c) / 100; };
+  /* NBE POS sub-MID 001555080017 belongs to the parent 001555017 (first 6 + last 3) */
+  var parentMid = function (raw) { var d = String(raw || '').replace(/\D/g, ''); return d.length === 12 ? d.slice(0, 6) + d.slice(9) : String(raw || ''); };
+
+  /* ---------- the emails, worded as the team writes them ---------- */
+  var SIGN = function () { var s = window.KFO && KFO.session(); return 'Regards,\n' + ((s && (s.name || s.email)) || ''); };
+  var KINDS = {
+    'online|bank': {
+      title: 'Missing from merchant statement', subject: function (sd) { return 'Add Merchants to online daily statement - ' + long(sd); },
+      file: function (sd) { return 'Missing St. NBE Online ' + short(sd) + '.xlsx'; },
+      body: function () {
+        return 'Dears,\nGood day,\n\nCould you please provide the missing statements for the attached transactions.\n\n' +
+          'Additionally, we have noticed that statements for the MIDs listed in the attached file have been consistently missing on a daily basis. ' +
+          'We would appreciate it if you could update your database to include these MIDs to help prevent this issue from recurring.\n\n' +
+          'Thank you in advance for your support.\n\n' + SIGN();
+      },
+      tabs: function (sd, vd, lines) {
+        var rows = [['Transaction Date', 'Value Date', 'Description', 'Currency', 'Debit', 'Credit', 'MID']];
+        lines.forEach(function (L) {
+          if (L.credits && L.credits.length) L.credits.forEach(function (c) { rows.push([asDate(c.td), asDate(c.vd), c.desc, 'EGP', c.amt < 0 ? egp(-c.amt) : '', c.amt > 0 ? egp(c.amt) : '', L.raw]); });
+          else rows.push(['', asDate(vd), '', 'EGP', L.bank < 0 ? egp(-L.bank) : '', L.bank > 0 ? egp(L.bank) : '', L.raw]);
+        });
+        return [{ name: 'Sheet1', rows: rows }];
+      }
+    },
+    'pos|bank': {
+      title: 'Missing from merchant statement', subject: function (sd) { return 'POS Missing Merchant statement - ' + long(sd); },
+      file: function (sd) { return 'Missing NBE POS ' + short(sd) + '.xlsx'; },
+      body: function (sd, vd, lines) {
+        var par = uniq(lines.map(function (L) { return parentMid(L.raw); }));
+        return 'Dears,\nGood day,\n\nWe have not yet received the merchant statements for the attached transactions. We would appreciate your support in providing the outstanding statements.\n\n' +
+          'In addition, we kindly request that you review the associated Merchant IDs ' + par.map(function (m) { return '"' + m + '"'; }).join(', ') +
+          ' and ensure they are added to your database. This will help minimise missing merchant statements on a daily basis.\n\n' +
+          'Thank you for your support and cooperation. We look forward to your prompt response.\n\n' + SIGN();
+      },
+      tabs: function (sd, vd, lines) {
+        var det = [['Statement Date', 'Missing MID', 'Amount']], par = [['Missing MID']];
+        lines.forEach(function (L) { det.push([asDate(sd), L.raw, egp(L.bank)]); });
+        uniq(lines.map(function (L) { return parentMid(L.raw); })).forEach(function (m) { par.push([m]); });
+        return [{ name: 'details', rows: det }, { name: 'parent mid', rows: par }];
+      }
+    },
+    'pos|unpaid': {
+      title: 'Not paid by the bank', subject: function (sd) { return 'Urgent: Unreceived Funds - Request for Settlement ' + long(sd); },
+      file: function (sd) { return 'Unsettled NBE POS ' + short(sd) + '.xlsx'; },
+      body: function () {
+        return 'Dears,\n\nWe appreciate your support. After reviewing the bank statement and the funds received, we noticed that the funds related to the attached transaction have not yet been received.\n\n' +
+          'Could you please look into this matter and arrange for the settlement of the transaction as soon as possible.\n\n' +
+          'Please note that the transaction has been received in the merchant statement.\n\nThank you for your prompt assistance.\n\n' + SIGN();
+      },
+      tabs: function (sd, vd, lines) { return [{ name: 'Sheet1', rows: msRows(sd, lines) }]; }
+    },
+    'online|unpaid': {
+      title: 'Not paid by the bank', subject: function (sd) { return 'Unsettled NBE Online Transactions Up to ' + long(sd); },
+      file: function (sd) { return 'Unsettled NBE Online Up to ' + short(sd) + '.xlsx'; },
+      body: function () {
+        return 'Dear Team,\nGreetings,\n\nKindly find attached the list of transactions that remain unsettled on your side. ' +
+          'We would appreciate your support in arranging the settlement of the outstanding funds at your earliest convenience.\n\n' +
+          'Thank you for your cooperation and support.\n\n' + SIGN();
+      },
+      tabs: function (sd, vd, lines) { return [{ name: 'Sheet1', rows: msRows(sd, lines) }]; }
+    }
+  };
+  function uniq(a) { var s = {}, o = []; a.forEach(function (x) { if (x && !s[x]) { s[x] = 1; o.push(x); } }); return o; }
+  /* merchant-statement lines the bank did not pay, in the statement's own columns */
+  function msRows(sd, lines) {
+    var rows = [['Merchant Name', 'Statement Date', 'Merchant Number', 'Currency', 'Card Holder No.', 'Trans. Date', 'Trans. Approval No.', 'Trans. Amount', 'Trans. Net Value']];
+    lines.forEach(function (L) {
+      if (L.tx && L.tx.length) L.tx.forEach(function (t) { rows.push([t.bname || L.bname || '', asDate(t.sd || sd), t.midRaw || L.raw, t.cur || 'EGP', t.card, asDate(t.td), t.appr, egp(t.amt), egp(t.net)]); });
+      else rows.push([L.bname || '', asDate(sd), L.raw, 'EGP', '', '', '', egp(L.ms), egp(L.ms)]);
+    });
+    return rows;
+  }
+
+  /* ---------- recipients: team data in the database ---------- */
+  var dbOn = function () { return !!(window.KDB && KDB.session()); };
+  var canSave = function () { var s = window.KFO && KFO.session(); return !!s && (s.role === 'Owner' || s.role === 'Admin'); };
+  async function loadContacts() {
+    if (M.loaded) return M.contacts;
+    M.loaded = true;
+    if (!dbOn()) return null;
+    try { var r = await KDB.select('shared', { select: 'value', tool: 'eq.' + TOOL, key: 'eq.' + KEY }); M.contacts = r && r[0] ? r[0].value : null; }
+    catch (e) { M.contacts = null; }
+    return M.contacts;
+  }
+  var list = function (s) { return uniq(String(s || '').split(/[\s,;]+/).map(function (x) { return x.trim(); }).filter(function (x) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x); })); };
+  function contactsFor(ch, kind) {
+    var c = M.contacts || {}, k = (c[ch] || {})[kind] || {};
+    return { to: (k.to || []).slice(), cc: uniq((k.cc || []).concat(c.kashierCc || [])) };
+  }
+
+  /* ---------- the plan for the day: one draft per kind that has MIDs ---------- */
+  function planFor(cases) {
+    var st = window.NBE.state, res = st.memo && st.memo.res ? st.memo.res : [];
+    var ch = cases[0].ch, groups = {};
+    cases.forEach(function (c) {
+      if (c.type !== 'bank' && c.type !== 'unpaid') return;
+      var R = res.filter(function (r) { return r.ch === ch && r.sd === c.sd; })[0];
+      var L = R ? R.lines.filter(function (l) { return l.mid === c.mid; })[0] : null;
+      var g = groups[c.sd + '|' + c.type] || (groups[c.sd + '|' + c.type] = { ch: ch, sd: c.sd, vd: c.vd, type: c.type, lines: [], keys: [] });
+      g.lines.push(L || { mid: c.mid, raw: c.raw, bname: c.name, ms: c.ms, bank: c.bank, tx: [], credits: [] });
+      g.keys.push(c.key || (c.ch + '|' + c.sd + '|' + c.mid));
+    });
+    return Object.keys(groups).sort().map(function (k) {
+      var g = groups[k], K = KINDS[g.ch + '|' + g.type], who = contactsFor(g.ch, g.type);
+      g.kind = K; g.subject = K.subject(g.sd); g.file = K.file(g.sd); g.body = K.body(g.sd, g.vd, g.lines);
+      g.to = who.to; g.cc = who.cc;
+      g.total = g.lines.reduce(function (a, L) { return a + ((g.type === 'bank' ? L.bank : L.ms) || 0); }, 0);
+      return g;
+    });
+  }
+
+  function paint() {
+    var box = $('mailGm'); if (!box) return;
+    var diff = M.diffN ? '<div class="k-sm k-faint">' + M.diffN + ' MID' + (M.diffN > 1 ? 's' : '') + ' with an amount difference are not in the drafts — use Copy message for them.</div>' : '';
+    if (!M.plan.length) { box.innerHTML = diff || '<div class="k-sm k-faint">Nothing missing or unpaid on this day.</div>'; return; }
+    var h = '<div class="k-row"><b style="font-size:13.5px">Gmail drafts, as the team sends them</b><span class="k-spacer"></span><span class="k-sm k-faint">Saved as drafts only — nothing is sent.</span></div>';
+    M.plan.forEach(function (g, i) {
+      h += '<div class="nb-gm"><div class="k-row"><span class="k-badge k-badge-' + (g.type === 'bank' ? 'warn' : 'bad') + '">' + esc(g.kind.title) + '</span><b class="k-sm">' + esc(g.subject) + '</b></div>' +
+        '<div class="k-sm k-faint">' + g.lines.length + ' MID' + (g.lines.length > 1 ? 's' : '') + ' · EGP ' + KFO.money(g.total / 100) + ' · attached: ' + esc(g.file) + '</div>' +
+        '<div class="k-field"><label for="gmTo' + i + '">To</label><input id="gmTo' + i + '" data-gm="to" data-i="' + i + '" value="' + esc(g.to.join(', ')) + '" autocomplete="off"></div>' +
+        '<div class="k-field"><label for="gmCc' + i + '">Cc</label><input id="gmCc' + i + '" data-gm="cc" data-i="' + i + '" value="' + esc(g.cc.join(', ')) + '" autocomplete="off"></div>' +
+        (g.link ? '<div class="k-sm">Draft saved · <a href="' + esc(g.link) + '" target="_blank" rel="noopener">Open in Gmail</a></div>' : '') + '</div>';
+    });
+    h += diff + '<div class="nb-actions">' + (canSave() && dbOn() ? '<button class="k-btn k-btn-sm" type="button" id="gmSave">Save recipients for the team</button>' : '') +
+      '<span class="k-spacer"></span><button class="k-btn k-btn-primary" type="button" id="gmGo"' + (M.busy ? ' disabled' : '') + '>' + (M.busy ? 'Saving drafts…' : 'Create Gmail draft' + (M.plan.length > 1 ? 's' : '') + ' with the sheet') + '</button></div>';
+    box.innerHTML = h;
+    box.querySelectorAll('[data-gm]').forEach(function (inp) {
+      inp.addEventListener('change', function () { var g = M.plan[+inp.getAttribute('data-i')]; g[inp.getAttribute('data-gm')] = list(inp.value); });
+    });
+    if ($('gmGo')) $('gmGo').addEventListener('click', createAll);
+    if ($('gmSave')) $('gmSave').addEventListener('click', saveContacts);
+  }
+
+  async function plan(cases) {
+    var box = $('mailGm'); if (!box) return;
+    M.plan = []; M.diffN = cases.filter(function (c) { return c.type === 'diff'; }).length;
+    box.innerHTML = '<div class="k-sm k-faint">Loading the bank contacts…</div>';
+    await loadContacts();
+    M.plan = planFor(cases);
+    paint();
+  }
+
+  async function saveContacts() {
+    var c = JSON.parse(JSON.stringify(M.contacts || {})), kc = c.kashierCc || [];
+    M.plan.forEach(function (g) {
+      c[g.ch] = c[g.ch] || {};
+      c[g.ch][g.type] = { to: g.to, cc: g.cc.filter(function (x) { return kc.indexOf(x) < 0; }) };
+    });
+    try { await KDB.upsert('shared', [{ tool: TOOL, key: KEY, value: c }], 'tool,key'); M.contacts = c; KFO.toast('Recipients saved for the team'); KFO.log('Bank contacts saved', M.plan.map(function (g) { return g.ch + ' ' + g.type; }).join(' · ')); }
+    catch (e) { KFO.toast('Could not save: ' + e.message, 'bad'); }
+  }
+
+  /* ---------- Gmail ---------- */
+  async function gmailToken() {
+    try { var t = JSON.parse(sessionStorage.getItem('kfo.portal.tok') || 'null'); if (t && t.token && t.exp > Date.now() + 60000 && String(t.scope || '').split(' ').indexOf(SCOPE) >= 0) return t.token; } catch (e) {}
+    var P = null; try { P = window.parent !== window ? window.parent.Portal : null; } catch (e) {}
+    if (P && P.gmailToken) return P.gmailToken(true);
+    throw new Error('Open NBE Reconciliation from the portal (signed in with Google) to save Gmail drafts.');
+  }
+  var b64 = function (u8) { var s = ''; for (var i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  var utf8b64 = function (s) { return b64(new TextEncoder().encode(s)); };
+  var hdr = function (s) { return /^[\x20-\x7e]*$/.test(s) ? s : '=?UTF-8?B?' + utf8b64(s) + '?='; };
+  var wrap = function (s) { return s.replace(/.{1,76}/g, '$&\r\n'); };
+  async function mime(g) {
+    var blob = SHEET.write(g.kind.tabs(g.sd, g.vd, g.lines).map(function (t) { return { name: t.name, head: [], rows: t.rows, freeze: false, autofilter: false }; }));
+    var att = b64(new Uint8Array(await blob.arrayBuffer())), bd = 'kfo' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    var me = (window.KFO && KFO.session() || {}).email || '';
+    var head = ['MIME-Version: 1.0'];
+    if (me) head.push('From: ' + me);
+    head.push('To: ' + g.to.join(', '));
+    if (g.cc.length) head.push('Cc: ' + g.cc.join(', '));
+    head.push('Subject: ' + hdr(g.subject), 'Content-Type: multipart/mixed; boundary="' + bd + '"');
+    return head.concat(['', '--' + bd, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', wrap(utf8b64(g.body.replace(/\r?\n/g, '\r\n'))),
+      '--' + bd, 'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet; name="' + g.file + '"', 'Content-Disposition: attachment; filename="' + g.file + '"', 'Content-Transfer-Encoding: base64', '', wrap(att),
+      '--' + bd + '--', '']).join('\r\n');
+  }
+  async function createAll() {
+    if (M.busy) return;
+    var bad = M.plan.filter(function (g) { return !g.to.length; });
+    if (bad.length) { KFO.toast('Add the bank contacts (To) for: ' + bad.map(function (g) { return g.subject; }).join(' · '), 'warn'); return; }
+    M.busy = true; paint();
+    try {
+      var tok = await gmailToken();
+      for (var i = 0; i < M.plan.length; i++) {
+        var g = M.plan[i]; if (g.link) continue;
+        var raw = await mime(g);
+        var r = await fetch('https://www.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=media', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'message/rfc822' }, body: raw });
+        var j = await r.json().catch(function () { return {}; });
+        if (!r.ok) throw new Error((j.error && j.error.message) || ('Gmail answered ' + r.status));
+        g.draftId = j.id; g.link = 'https://mail.google.com/mail/u/' + encodeURIComponent((KFO.session() || {}).email || '0') + '/#drafts?compose=' + encodeURIComponent((j.message && j.message.id) || '');
+        KFO.log('Bank draft created', window.NBE.CH[g.ch].name + ' ' + long(g.sd) + ' · ' + g.subject + ' · ' + g.lines.length + ' MID' + (g.lines.length > 1 ? 's' : '') + ' · EGP ' + KFO.money(g.total / 100));
+      }
+      KFO.toast('Draft' + (M.plan.length > 1 ? 's' : '') + ' saved in Gmail. Review and send from Gmail, then press Mark as sent.');
+    } catch (e) { KFO.toast(e.message, 'bad'); }
+    M.busy = false; paint();
+  }
+
+  window.NBEMail = { plan: plan, parentMid: parentMid, kinds: KINDS, planFor: planFor, mime: mime, _m: M, _setContacts: function (c) { M.contacts = c; M.loaded = true; } };
+})();
