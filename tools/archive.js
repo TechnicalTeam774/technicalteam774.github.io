@@ -125,15 +125,25 @@
         if (!add.length) { await done(head, st, id); return { tab: tab, sdate: sd, rows: 0, sheet: id, same: true }; }
         data = prev.concat(add);
       }
-      await S(tok, 'POST', encodeURIComponent(id) + ':batchUpdate', { requests: [{ deleteDimension: { range: { sheetId: sid, dimension: 'ROWS', startIndex: old.from - 1, endIndex: old.to } } }] });
-      delete chd[sd]; mine = mine.filter(function (d) { return d !== sd; }); shift(old.to + 1, -old.n); lastRow -= old.n;
     }
-    /* where it goes: before the first later date in this file, else at the end */
-    var next = mine.filter(function (d) { return d > sd; }).sort()[0], at = next ? chd[next].from : lastRow + 1, n = data.length;
+    /* where it goes: in place of the old copy (the new rows go in first, the old ones come out
+       only once they are written, so a failure never loses a row), else before the first later
+       date in this file, else at the end */
+    var next = old ? sd : mine.filter(function (d) { return d > sd; }).sort()[0], at = old ? old.from : next ? chd[next].from : lastRow + 1, n = data.length;
     if (next) {
       await S(tok, 'POST', encodeURIComponent(id) + ':batchUpdate', { requests: [{ insertDimension: { range: { sheetId: sid, dimension: 'ROWS', startIndex: at - 1, endIndex: at - 1 + n }, inheritFromBefore: at > 2 } }] });
       shift(at, n);
-      for (var j = 0; j < n; j += 20000) await S(tok, 'PUT', encodeURIComponent(id) + '/values/' + encodeURIComponent(qt(tab) + '!A' + (at + j)) + '?valueInputOption=RAW', { values: data.slice(j, j + 20000) });
+      try {
+        for (var j = 0; j < n; j += 20000) await S(tok, 'PUT', encodeURIComponent(id) + '/values/' + encodeURIComponent(qt(tab) + '!A' + (at + j)) + '?valueInputOption=RAW', { values: data.slice(j, j + 20000) });
+      } catch (e) {                                                  // take the half-written block out again; the index never knew it
+        try { await S(tok, 'POST', encodeURIComponent(id) + ':batchUpdate', { requests: [{ deleteDimension: { range: { sheetId: sid, dimension: 'ROWS', startIndex: at - 1, endIndex: at - 1 + n } } }] }); shift(at + n, -n); }
+        catch (e2) { await saveDays(head.tool); }
+        throw e;
+      }
+      if (old) {
+        await S(tok, 'POST', encodeURIComponent(id) + ':batchUpdate', { requests: [{ deleteDimension: { range: { sheetId: sid, dimension: 'ROWS', startIndex: old.from - 1, endIndex: old.to } } }] });
+        delete chd[sd]; shift(old.to + 1, -old.n);
+      }
     } else {
       for (var k = 0; k < n; k += 20000) await append(tok, id, tab, data.slice(k, k + 20000));
     }

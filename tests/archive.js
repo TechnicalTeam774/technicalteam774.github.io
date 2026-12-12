@@ -69,7 +69,7 @@ const KDB = {
 
 /* ------------------------------ in-memory Drive + Sheets ------------------------------ */
 const FILES = {};          // id → { name, mimeType, parents, tabs: [{ sheetId, title, rows }] }
-let seq = 0, CALLS = [], DENY = new Set();
+let seq = 0, CALLS = [], DENY = new Set(), FAIL_PUT = 0;
 const colN = (s) => s.split('').reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
 function range(a1) {
   const i = a1.lastIndexOf('!'), tab = a1.slice(0, i).replace(/^'|'$/g, '').replace(/''/g, "'"), ref = a1.slice(i + 1);
@@ -118,7 +118,7 @@ async function fetchFake(url, opt) {
   if (method === 'POST' && rest === '/values:batchUpdate') { body.data.forEach((d) => write(f, d.range, d.values)); return ok({}); }
   let v;
   if ((v = /^\/values\/(.+):append$/.exec(rest))) { const t = f.tabs.find((x) => x.title === range(v[1]).tab); if (body.values.some((r) => r.length > t.cols)) return bad(400, 'beyond the grid width'); while (t.rows.length && !(t.rows[t.rows.length - 1] || []).length) t.rows.pop(); body.values.forEach((r) => t.rows.push(r.map(cell))); return ok({}); }
-  if ((v = /^\/values\/(.+)$/.exec(rest))) { if (method === 'PUT') { write(f, v[1], body.values); return ok({}); } return ok({ values: read(f, v[1]) }); }
+  if ((v = /^\/values\/(.+)$/.exec(rest))) { if (method === 'PUT' && FAIL_PUT) { FAIL_PUT--; return bad(400, 'This action would increase the number of cells in the workbook above the limit'); } if (method === 'PUT') { write(f, v[1], body.values); return ok({}); } return ok({ values: read(f, v[1]) }); }
   return bad(404, 'not in the fake ' + method + ' ' + rest);
 }
 
@@ -218,6 +218,14 @@ const netOf = (rows) => rows.slice(1).reduce((c, r) => c + win.cents(r[11]), 0);
   check('5 Feb and 30 Jun land before 9 Dec, in date order', r.statements === 2 && !r.errors.length && bp2.slice(1).map((x) => x[0]).join() === '2026-02-05,2026-02-05,2026-06-30,2026-12-09,2026-12-09,2026-12-09', [r, bp2.map((x) => x[0])]);
   const bix = T.shared.find((x) => x.tool === 'rrn-check' && x.key === 'archive-days').value.pos;
   check('the BM index moved with them (Feb 2–3, Jun 4, Dec 5–7)', bix['2026-02-05'].from === 2 && bix['2026-06-30'].from === 4 && bix['2026-12-09'].from === 5 && bix['2026-12-09'].to === 7, bix);
+  const before5 = JSON.stringify(tab('BM POS 2026', 'BM POS'));
+  await KVault.saveStatement({ tool: 'rrn-check', channel: 'pos', sdate: '2026-02-05', rows: [BM_H, bm('2026-02-05', '557', 'feb2.xlsx')], mode: 'merge', keyCols: 11 });
+  FAIL_PUT = 1;
+  r = await KArchive.run({ token: 'gtok', scope: SCOPE });
+  check('a day added to fails half-way: the sheet keeps every old row, the statement stays', r.statements === 0 && r.errors.length === 1 && JSON.stringify(tab('BM POS 2026', 'BM POS')) === before5 && T.statements.some((x) => x.sdate === '2026-02-05'), [r, tab('BM POS 2026', 'BM POS').map((x) => x[10])]);
+  r = await KArchive.run({ token: 'gtok', scope: SCOPE });
+  const bp3 = tab('BM POS 2026', 'BM POS'), bix3 = T.shared.find((x) => x.tool === 'rrn-check' && x.key === 'archive-days').value.pos;
+  check('…and the next run adds the new row to the same day, in place', r.statements === 1 && bp3.slice(1).map((x) => x[0] + ':' + x[10]).join() === '2026-02-05:555,2026-02-05:556,2026-02-05:557,2026-06-30:600,2026-12-09:111,2026-12-09:222,2026-12-09:333' && bix3['2026-02-05'].to === 4 && bix3['2026-06-30'].from === 5 && bix3['2026-12-09'].to === 8, [r, bp3.map((x) => x[0] + ':' + x[10]), bix3]);
   FILES[bmf].tabs[0].rows.push(['2026-12-31', 'typed by hand']);
   await KVault.saveStatement({ tool: 'rrn-check', channel: 'pos', sdate: '2026-03-01', rows: [BM_H, bm('2026-03-01', '700', 'mar.xlsx')], mode: 'merge', keyCols: 11 });
   r = await KArchive.run({ token: 'gtok', scope: SCOPE });
