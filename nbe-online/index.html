@@ -13,6 +13,7 @@
 <script src="../vault.js"></script>
 <script src="js/vault-nbe.js"></script>
 <script src="js/flags-nbe.js"></script>
+<script src="js/mail-nbe.js"></script>
 <style>
 .nb-wrap{max-width:1240px;margin:0 auto;padding:22px 22px 48px}
 .nb-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}
@@ -82,6 +83,7 @@ td.nb-cb,th.nb-cb{width:34px;padding-inline-end:0!important}
 dialog.nb-dlg{border:1px solid var(--k-line);border-radius:var(--k-r-lg);padding:0;background:var(--k-surface);color:var(--k-ink);box-shadow:var(--k-shadow-lg);width:min(720px,calc(100vw - 28px))}
 dialog.nb-dlg::backdrop{background:rgba(9,15,12,.45)}
 .nb-dlg form{padding:18px;display:grid;gap:12px}
+.nb-gmbox{display:grid;gap:10px;border-top:1px solid var(--k-line);padding-top:12px}.nb-gmbox:empty{display:none}.nb-gm{display:grid;gap:8px;border:1px solid var(--k-line);border-radius:var(--k-r);padding:10px 12px}.nb-gm .k-row{flex-wrap:wrap;gap:8px}.nb-gm b{overflow-wrap:anywhere}
 .nb-dlg textarea{min-height:280px;font:13px/1.55 var(--k-font-num);resize:vertical}
 body.embedded .nb-wrap{padding-top:16px}
 body.embedded .nb-top .nb-who,body.embedded #toggles{display:none}
@@ -197,6 +199,7 @@ body:not(.embedded){padding-bottom:60px}
     <div class="k-field"><label for="mailTo">To</label><input id="mailTo" type="email" multiple placeholder="bank contact email (saved for next time)" autocomplete="off"></div>
     <div class="k-field"><label for="mailSub">Subject</label><input id="mailSub" autocomplete="off"></div>
     <div class="k-field"><label for="mailBody">Message</label><textarea id="mailBody" spellcheck="false"></textarea></div>
+    <div id="mailGm" class="nb-gmbox"></div>
     <div class="nb-actions">
       <button class="k-btn" type="button" id="mailCopy">Copy message</button>
       <button class="k-btn" type="button" id="mailOpen">Open in mail app</button>
@@ -1165,6 +1168,7 @@ function openMail(list) {
   $('mailTo').value = st.mail[ch] || ''; $('mailSub').value = e.subject; $('mailBody').value = e.body;
   $('mailCount').textContent = list.length + ' MID' + (list.length > 1 ? 's' : '');
   $('mailDlg').showModal();
+  if (window.NBEMail) NBEMail.plan(list);
 }
 function saveTo() { var st = settings(), v = $('mailTo').value.trim(); if (S.mail && st.mail[S.mail.ch] !== v) { st.mail[S.mail.ch] = v; lsSet(SETTINGS, st); } }
 $('mailCopy').onclick = function () {
@@ -1285,7 +1289,7 @@ Object.keys(ZONES).forEach(function (z) {
 (function whoAmI() { var s = KFO.session(); $('who').textContent = s ? s.email : ''; })();
 KFO.mountToggles('#toggles', { lang: false });
 migrate();
-window.NBE = { lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, setCh: setCh, setTab: setTab, nmid: nmid, pdate: pdate, cents: cents };
+window.NBE = { lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, openMail: openMail, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, setCh: setCh, setTab: setTab, nmid: nmid, pdate: pdate, cents: cents };
 var t0 = 'build', c0 = 'online';
 try { t0 = sessionStorage.getItem('nbe.tab') || 'build'; c0 = sessionStorage.getItem('nbe.ch') || (location.hash === '#pos' ? 'pos' : 'online'); } catch (e) {}
 S.ch = CH[c0] ? c0 : 'online';
