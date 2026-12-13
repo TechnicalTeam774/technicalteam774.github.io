@@ -538,7 +538,8 @@
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
     '</styleSheet>';
 
-  /* tabs: [{name, head:[…], rows:[[…]], colStyle:[…], widths:[…], totalRow:bool, freeze:bool}] */
+  /* tabs: [{name, head:[…], rows:[[…]], colStyle:[…], widths:[…], totalRow:bool, freeze:bool, plain:bool}]
+     plain: header like any row, no frozen row, no filter, no total styling — copies and pastes as plain cells */
   function xlsxFiles(tabs) {
     var sheetXml = tabs.map(function (tab, ti) {
       var head = tab.head || [];
@@ -554,7 +555,7 @@
       var out = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
         '<sheetViews><sheetView workbookViewId="0"' + (ti === 0 ? ' tabSelected="1"' : '') + '>' +
-        (tab.freeze === false ? '' : '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>') +
+        (tab.freeze === false || tab.plain ? '' : '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>') +
         '</sheetView></sheetViews>' +
         '<sheetFormatPr defaultRowHeight="15"/>' +
         '<cols>' + widths.map(function (w, i) {
@@ -573,13 +574,13 @@
 
       var ri = 0;
       if (head.length) {
-        out += '<row r="1" ht="30" customHeight="1">' +
-               head.map(function (h, i) { return cell(String(h == null ? '' : h), i, 0, 1); }).join('') +
+        out += (tab.plain ? '<row r="1">' : '<row r="1" ht="30" customHeight="1">') +
+               head.map(function (h, i) { return cell(String(h == null ? '' : h), i, 0, tab.plain ? 0 : 1); }).join('') +
                '</row>';
         ri = 1;
       }
       (tab.rows || []).forEach(function (r) {
-        var isTot = tab.totalRow && ri === (tab.rows.length - 1 + (head.length ? 1 : 0));
+        var isTot = tab.totalRow && !tab.plain && ri === (tab.rows.length - 1 + (head.length ? 1 : 0));
         out += '<row r="' + (ri + 1) + '">' + r.map(function (v, i) {
           var st = isTot ? (typeof v === 'number' ? 5 : 8) : undefined;
           return cell(v, i, ri, st);
@@ -587,7 +588,7 @@
         ri++;
       });
       out += '</sheetData>';
-      if (head.length && (tab.autofilter !== false)) {
+      if (head.length && tab.autofilter !== false && !tab.plain) {
         out += '<autoFilter ref="A1:' + colName(Math.max(head.length - 1, 0)) + (ri || 1) + '"/>';
       }
       out += '</worksheet>';

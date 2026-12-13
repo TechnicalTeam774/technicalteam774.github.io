@@ -587,6 +587,9 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await nb.evaluate(() => document.querySelector('#nmSync').scrollIntoView()); await shot(nb, 'nbe-nm-sheet');
     await nb.evaluate(() => { localStorage.removeItem('nbe.nm'); NBE.setTab('build'); });
     await nb.evaluate(() => { NBE.state.f.pos.ms = []; NBE.state.f.online.ms = []; NBE.render(); });
+    const plainX = await nb.evaluate(async () => await SHEET.write([{ name: 'Not matched', head: ['Approval', 'Net (EGP)'], colStyle: [0, 3], rows: [['093800', 1.5]], plain: true, totalRow: true }]).text());
+    check('plain export: no frozen row, no filter, no navy header — pastes as plain cells', !/<pane|<autoFilter|ht="30"| s="1"| s="5"| s="8"/.test(plainX) && /093800/.test(plainX), plainX.slice(0, 200));
+    check('the recon export asks for plain tabs', /tabs\.forEach\(function \(t\) \{ t\.plain = true/.test(fs.readFileSync(require('path').join(__dirname, '../nbe-online/index.html'), 'utf8')));
     check('no script errors in NBE Reconciliation', nb.errors.length === 0, nb.errors);
     await nb.close();
 

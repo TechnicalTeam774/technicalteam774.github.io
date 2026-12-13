@@ -549,6 +549,7 @@ function build() {
         if (!C.ms.test(mid)) { res.drop.other++; continue; }
       } else if (!isInst(mid)) { res.drop.notInst++; continue; }
       var appr = sv(g('appr')) !== '' ? g('appr') : g('batch');
+      if (/^\d(\.\d+)?E\+?\d+$/i.test(String(sv(appr)))) res.sciAppr = (res.sciAppr || 0) + 1;
       var out = [outText(g('name')), outText(g('addr1')), outText(g('addr2')), outText(sdRaw, 'sdate'), outText(midRaw), outText(g('cur')), outText(g('card')), outText(g('tdate')), outText(appr), amtText(g('amt')), outText(g('comm')), netText(g('net'))];
       res.rows.push(out); n++;
       var key = out.slice(3, 12).join('|'); if (seen[key]) res.dup++; seen[key] = 1;
@@ -574,6 +575,7 @@ function build() {
   var sds = Object.keys(res.sdates).sort();
   if (sds.length > 1) res.checks.push(['warn', 'More than one statement date: ' + sds.map(function (d) { return dd(d) + ' (' + res.sdates[d] + ' rows)'; }).join(' · ') + '.']);
   if (res.crN) res.checks.push(['ok', res.crN + ' refund line' + (res.crN > 1 ? 's' : '') + ' marked CR ' + (res.crN > 1 ? 'were' : 'was') + ' written as minus (' + KFO.money(res.crT / 100) + '), so Kashier’s recon tool reads ' + (res.crN > 1 ? 'them' : 'it') + ' as refunds.']);
+  if (res.sciAppr) res.checks.push(['bad', res.sciAppr + ' approval code' + (res.sciAppr > 1 ? 's are' : ' is') + ' written like 9.38E+04 in the file: Excel cut the digits when the file was saved, so the real code can’t be read back. Use the merchant statement as it came from the bank (not opened and saved in Excel).']);
   if (res.dup) res.checks.push(['warn', res.dup + ' row' + (res.dup > 1 ? 's appear' : ' appears') + ' more than once (same MID, card, date, approval and amount). They are kept — check that no file was added twice.']);
   if (res.drop.notInst) res.checks.push(['warn', res.drop.notInst + ' row(s) in the installment files are not installment MIDs and were left out.']);
   var cur = Object.keys(res.drop.cur).map(function (c) { return c + ' ' + res.drop.cur[c]; }).join(' · '), gone = [];
@@ -676,6 +678,8 @@ function msTx(ch) {
       if (dupAt >= 0) out.tx[dupAt] = tx; else { if (idk) ids[idk] = out.tx.length; out.tx.push(tx); }
     }
   });
+  var sci = out.tx.filter(function (t) { return /^\d(\.\d+)?E\+?\d+$/i.test(t.appr); }).length;
+  if (sci) out.notes.push(['warn', sci + ' approval code' + (sci > 1 ? 's look' : ' looks') + ' like 9.38E+04: the file was opened and saved in Excel, which cut the digits. Ask for Kashier’s export as it came.']);
   if (out.dupTx) out.notes.push(['warn', out.dupTx + ' transaction(s) appeared twice (same Kashier row ID) and were counted once' + (out.tx.length ? ' — the matched copy is kept' : '') + '.']);
   if (out.outside) out.notes.push([out.tx.length ? 'info' : 'warn', out.outside + ' row(s) outside NBE ' + C.name + ' (other MIDs or currencies) were left out.' + (!out.tx.length ? ' Is this the ' + (ch === 'pos' ? 'Online' : 'POS') + ' file?' : '')]);
   if (out.nodate) out.notes.push(['warn', out.nodate + ' row(s) have no readable statement date and were left out.']);
@@ -921,7 +925,7 @@ async function exportRec() {
   var sum = { name: 'Summary', head: ['Channel', 'Statement date', 'Bank value date', 'Merchant statement (EGP)', 'Bank settlements (EGP)', 'Difference (EGP)', 'MIDs', 'Matched', 'Not paid by bank', 'Amount differs', 'Missing from merchant statement', 'Not matched in Kashier', 'Not matched total (EGP)', 'Other bank lines', 'Bank covers the day'], colStyle: [0, D, D, M, M, M, 4, 4, 4, 4, 4, 4, M, 4, 0], rows: [] };
   var exc = { name: 'Follow-up', head: ['Statement date', 'Bank value date', 'Status', 'MID', 'Merchant (bank)', 'Kashier merchant', 'Kashier MID', 'Statement (EGP)', 'Bank (EGP)', 'Difference (EGP)', 'What we found'], colStyle: [D, D, 0, 0, 0, 0, 0, M, M, M, 0], rows: [] };
   var all = { name: 'All MIDs', head: exc.head.slice(0, 10).concat(['Transactions']), colStyle: [D, D, 0, 0, 0, 0, 0, M, M, M, 4], rows: [] };
-  var nmt = { name: 'Not matched', head: ['Statement date', 'MID', 'Merchant', 'Card', 'Trans. date', 'Approval', 'Amount (EGP)', 'Net (EGP)', 'Kashier row ID'], colStyle: [D, 0, 0, 0, D, 0, M, M, 0], rows: [], totalRow: true };
+  var nmt = { name: 'Not matched', head: ['Statement date', 'MID', 'Merchant', 'Card', 'Trans. date', 'Approval', 'Amount (EGP)', 'Net (EGP)', 'Kashier row ID'], colStyle: [D, 0, 0, 0, D, 0, M, M, 0], rows: [] };
   var oth = { name: 'Other bank lines', head: ['Bank value date', 'Posted', 'Description', 'Reference', 'Debit (EGP)', 'Credit (EGP)', 'Ours?'], colStyle: [D, D, 0, 0, M, M, 0], rows: [] };
   var tx = { name: 'Follow-up transactions', head: ['Statement date', 'MID', 'Status', 'Kashier transaction', 'Kashier MID', 'Kashier merchant', 'Card', 'Trans. date', 'Approval', 'Amount (EGP)', 'Net (EGP)', 'Kashier status'], colStyle: [D, 0, 0, 0, 0, 0, 0, D, 0, M, M, 0], rows: [] };
   var bkt = { name: 'Bank settlements', head: ['Value date', 'Posted', 'Reference', 'Description', 'Number', 'NBE ' + C.name, 'Amount (EGP)', 'File'], colStyle: [D, D, 0, 0, 0, 0, M, 0], rows: [] };
@@ -939,9 +943,9 @@ async function exportRec() {
     R.nm.forEach(function (t) { nmt.rows.push([dt(R.sd), t.midRaw, t.bname || t.kname, t.card, dt(t.td), t.appr, v(t.amt), v(t.net), t.kid]); nmSum += t.net; });
     R.off.forEach(function (o) { oth.rows.push([dt(R.vd), dt(o.td), o.desc, o.ref, o.amt < 0 ? -o.amt / 100 : '', o.amt > 0 ? o.amt / 100 : '', '']); });
   });
-  if (nmt.rows.length) nmt.rows.push(['Total · ' + nmt.rows.length + ' transactions', '', '', '', '', '', '', v(nmSum), '']);
   L.bk.lines.slice().sort(function (a, b) { return a.vd < b.vd ? -1 : a.vd > b.vd ? 1 : 0; }).forEach(function (c) { bkt.rows.push([dt(c.vd), dt(c.td), c.ref, c.desc, c.midRaw, c.inScope ? 'Yes' : 'No', v(c.amt), c.file]); });
   var tabs = [sum, exc, all]; if (nmt.rows.length) tabs.push(nmt); tabs.push(oth); if (tx.rows.length) tabs.push(tx); tabs.push(bkt);
+  tabs.forEach(function (t) { t.plain = true; delete t.totalRow; });   /* plain cells: copy and paste anywhere (Jimy, 2026-12-13) */
   if (!K) { [exc, all].forEach(function (t) { t.head.splice(5, 2); t.colStyle.splice(5, 2); t.rows.forEach(function (r) { r.splice(5, 2); }); }); }
   var tag = L.res.length ? L.res[0].sd + (L.res.length > 1 ? '_to_' + L.res[L.res.length - 1].sd : '') : 'recon';
   await SHEET.writeZ(tabs, 'NBE_' + C.name + '_Recon_' + tag + '.xlsx');
