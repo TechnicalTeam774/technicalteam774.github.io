@@ -285,6 +285,8 @@ async function route(r) {
 async function newPage(browser, opts) {
   const ctx = await browser.newContext(Object.assign({ viewport: { width: 1280, height: 860 } }, opts || {}));
   await ctx.route('**/*', route);
+  /* the archive's cross-portal lease waits 1.5 s to settle; no other portal here, so no wait */
+  await ctx.addInitScript(() => { let ka; Object.defineProperty(window, 'KArchive', { configurable: true, get: () => ka, set: (v) => { ka = v; if (v) v.lockWait = 0; } }); });
   const page = await ctx.newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
@@ -486,6 +488,8 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     SHEET = freshSheet();
     await page.evaluate(() => { localStorage.setItem('kfo.portal.cfg', JSON.stringify({ sheetId: 'SHEET1' })); });
     await page.reload(); await until(() => page.isVisible('#app'));
+    await page.waitForLoadState('networkidle'); await page.waitForTimeout(1500);   // the portal's own first copy to the sheet is done
+    { const f = freshSheet(); SHEET.tabs.Access = f.tabs.Access; SHEET.tabs.Activity = f.tabs.Activity; }   // the old sheet's lines, as before the move
     await page.evaluate(() => { location.hash = 'settings'; });
     await until(() => page.isVisible('#sImport'));
     page.once('dialog', (d) => d.accept());
