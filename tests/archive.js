@@ -218,6 +218,13 @@ const netOf = (rows) => rows.slice(1).reduce((c, r) => c + win.cents(r[11]), 0);
   const fl2 = tab('Flags 2026', 'BM POS');
   check('the flag row is updated in place, not added twice', fl2.filter((x) => x[2] === 'tx:1').length === 1 && fl2.find((x) => x[2] === 'tx:1')[1] === 'Settled' && fl2.length === 5, fl2.map((x) => x[2] + ' ' + x[1]));
   check('…and then closed in the database', T.flags.find((x) => x.fkey === 'tx:1').status === 'closed');
+  console.log('Archive: a flag missing from the newest file leaves the Flags sheet');
+  const before3 = tab('Flags 2026', 'BM POS').map((x) => x[2]);
+  await KVault.setFlags('rrn-check', 'pos', [{ fkey: 'tx:3', status: 'closed', result: { gone: 'Not in the newest flags file (f.xlsx, 2026-12-13)' } }]);
+  r = await KArchive.run({ token: 'gtok', scope: SCOPE });
+  const fl3 = tab('Flags 2026', 'BM POS').map((x) => x[2]);
+  check('its row is taken off the sheet, the others stay in order', !r.errors.length && before3.includes('tx:3') && !fl3.includes('tx:3') && fl3.length === before3.length - 1 && fl3.slice(1).join() === before3.slice(1).filter((k) => k !== 'tx:3').join(), [before3, fl3]);
+  check('…and only its key stays in the database, closed', T.flags.find((x) => x.fkey === 'tx:3').status === 'closed' && !Object.keys(T.flags.find((x) => x.fkey === 'tx:3').row).length && !!T.flags.find((x) => x.fkey === 'tx:3').archived_at);
 
   console.log('Archive: a late statement goes in its place');
   await KVault.saveStatement({ tool: 'rrn-check', channel: 'pos', sdate: '2026-02-05', rows: [BM_H, bm('2026-02-05', '555', 'feb.xlsx'), bm('2026-02-05', '556', 'feb.xlsx')], mode: 'merge', keyCols: 11 });

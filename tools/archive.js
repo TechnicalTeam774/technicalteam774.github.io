@@ -210,9 +210,18 @@
       col.forEach(function (key, i) { if (i) at[key] = i + 1; });
       var upd = [], add = [];
       if (!col.length) upd.push({ range: qt(tab) + '!A1', values: [FLAG_HEAD] });
-      list.forEach(function (f) { var v = flagRow(f); if (at[f.fkey]) upd.push({ range: qt(tab) + '!A' + at[f.fkey], values: [v] }); else add.push(v); });
+      /* gone = not in the newest flags file (the bank paid it) or taken out by the owner: its row leaves the sheet */
+      var gone = [];
+      list.forEach(function (f) {
+        if (f.result && f.result.gone) { if (at[f.fkey]) gone.push(at[f.fkey]); return; }
+        var v = flagRow(f); if (at[f.fkey]) upd.push({ range: qt(tab) + '!A' + at[f.fkey], values: [v] }); else add.push(v);
+      });
       if (upd.length) await S(tok, 'POST', encodeURIComponent(id) + '/values:batchUpdate', { valueInputOption: 'RAW', data: upd });
       if (add.length) await append(tok, id, tab, add);
+      if (gone.length) {
+        gone.sort(function (a, b) { return b - a; });                // bottom up, so each row number still holds
+        await S(tok, 'POST', encodeURIComponent(id) + ':batchUpdate', { requests: gone.map(function (r) { return { deleteDimension: { range: { sheetId: tabs[tab], dimension: 'ROWS', startIndex: r - 1, endIndex: r } } }; }) });
+      }
       await S(tok, 'POST', encodeURIComponent(id) + ':batchUpdate', { requests: [{ sortRange: { range: { sheetId: tabs[tab], startRowIndex: 1 }, sortSpecs: [{ dimensionIndex: 0, sortOrder: 'ASCENDING' }] } }] });
       /* marked as copied; settled or closed ones keep only their key in the database */
       var stamp = now();

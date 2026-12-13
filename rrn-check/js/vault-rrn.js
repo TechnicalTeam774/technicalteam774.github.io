@@ -108,11 +108,17 @@
         await readSaved(c);
         var list = F.parsed.map(function (p) { var row = small(F.rows[p.i]); return { fkey: keyOf(p, row), fdate: p.date || null, amount: p.a, merchant: p.store, row: row }; });
         var n = await KVault.addFlags(TOOL, chan(c), list);
+        /* the newest flags file is the full list: a saved flag that is not in it was paid by the bank → closed and off the sheet */
+        var inFile = new Set(list.map(function (f) { return f.fkey; })), today = new Date().toISOString().slice(0, 10);
+        var paid = Object.keys(SAVED[c] || {}).filter(function (k) { return !inFile.has(k) && SAVED[c][k].status !== 'closed'; })
+          .map(function (k) { return { fkey: k, status: 'closed', result: { gone: 'Not in the newest flags file (' + String(F.name || '').slice(0, 120) + ', ' + today + ')' } }; });
+        var shut = paid.length ? await KVault.setFlags(TOOL, chan(c), paid) : 0;
         await readSaved(c);
         FL[c] = fromSaved(c);
-        msg.push(CH[c].name + ': ' + plain(n) + ' new of ' + plain(list.length) + ' · ' + plain(FL[c].rows.length) + ' open in total');
+        msg.push(CH[c].name + ': ' + plain(n) + ' new of ' + plain(list.length) + (shut ? ' · ' + plain(shut) + ' no longer in the file, closed' : '') + ' · ' + plain(FL[c].rows.length) + ' open in total');
       }
-      if (msg.length) say('splitmsg', 'Saved for the team. ' + msg.join(' · ') + '. Flags already saved keep their status.');
+      if (msg.length) say('splitmsg', 'Saved for the team. ' + msg.join(' · ') + '. Flags already saved keep their status; flags missing from this file count as paid.');
+      try { if (window.parent !== window && parent.Portal && parent.Portal.kick) parent.Portal.kick(); } catch (e) {}   // the Flags sheet follows
       paintTabs(); paintB(); if (FL[ch] && (IX[ch] || index(ch)).count) run();
     } catch (e) { console.error(e); say('splitmsg', 'The flags were not saved to the team database: ' + (e.message || e)); }
     finally { busy = false; }

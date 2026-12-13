@@ -601,6 +601,18 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('filtering to Banque Misr shows just it', await until(async () => /^1 flag$/.test(await page.textContent('#fCount'))), await page.textContent('#fCount'));
     await page.selectOption('#fBank', 'nbe-online'); await page.selectOption('#fStat', 'missing');
     check('NBE owed: none', await until(async () => /No flags/.test(await page.textContent('#fTable'))));
+    /* Flags Check: the newest flags file is the full list; a saved flag missing from it was paid → closed */
+    const rc = await ctx.newPage(); rc.errors = []; rc.on('pageerror', (e) => rc.errors.push(String(e)));
+    await rc.goto(SITE + '/rrn-check/');
+    await until(() => rc.evaluate(() => !!(window.RV && RV.on())));
+    const csvb = 'Transaction ID,Date,Amount,Card Number,Store Name,Channel\nK-78,2026-12-11,300,512345XXXXXX1111,Shop Y,POS\n';
+    await rc.setInputFiles('#iB', { name: 'flags-latest.csv', mimeType: 'text/csv', buffer: Buffer.from(csvb) });
+    const k77 = () => DB.flags.find((f) => f.tool === 'rrn-check' && f.fkey === 'tx:K-77'), k78 = () => DB.flags.find((f) => f.tool === 'rrn-check' && f.fkey === 'tx:K-78');
+    check('a new BM flags file adds its new flag', await until(() => !!k78(), 10000), DB.flags.map((f) => f.fkey));
+    check('…and closes the saved flag it no longer has (paid), saying why', await until(() => k77() && k77().status === 'closed' && /newest flags file/.test((k77().result || {}).gone || '')), k77());
+    check('Flags Check says how many were closed', await until(async () => /1 no longer in the file, closed/.test(await rc.textContent('#splitmsg'))), await rc.textContent('#splitmsg'));
+    check('no script errors in Flags Check', rc.errors.length === 0, rc.errors);
+    await rc.close();
     await page.evaluate(() => { location.hash = 'backups'; });
     /* sidebar toggle (wide screen): hides the tool list, then brings it back, and remembers */
     await page.click('#burger');
