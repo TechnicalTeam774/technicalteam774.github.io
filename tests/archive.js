@@ -58,7 +58,7 @@ const KDB = {
   select: async (table, q) => {
     let out = T[table].filter((r) => match(r, q));
     if (q.order) { const [f, d] = q.order.split('.'); out.sort((a, b) => (a[f] < b[f] ? -1 : a[f] > b[f] ? 1 : 0) * (d === 'desc' ? -1 : 1)); }
-    const off = q.offset || 0; out = out.slice(off, off + (q.limit || 1000));
+    const off = q.offset || 0; out = out.slice(off, off + Math.min(q.limit || 1000, 1000));   // the server never returns more than 1000
     return clone(out);
   },
   insert: async (table, rows, ignore) => { put(table, rows, ignore); return []; },
@@ -300,6 +300,12 @@ const netOf = (rows) => rows.slice(1).reduce((c, r) => c + win.cents(r[11]), 0);
   check('a re-upload adds nothing and keeps the status', again === 0 && nf('tx:T-1').status === 'found');
   check('NOT_MATCHED sync leaves these flags alone', (await NV.sync('pos'), !Object.keys(LS['nbe.nm']).some((k) => /T-/.test(k))));
 
+
+  console.log('Archive: more flags than the server returns at once');
+  await KVault.addFlags('rrn-check', 'online', Array.from({ length: 2500 }, (_, i) => ({ fkey: 'bulk:' + i, fdate: '2026-11-' + String(1 + (i % 28)).padStart(2, '0'), amount: i, row: { i } })));
+  r = await KArchive.run({ token: 'gtok', scope: SCOPE });
+  const bulkLeft = T.flags.filter((x) => /^bulk:/.test(x.fkey) && !x.archived_at).length, bulkTab = tab('Flags 2026', 'BM Online');
+  check('all 2,500 copied in one run, 1000 at a time', !r.errors.some((e) => /^Flags/.test(e)) && bulkLeft === 0 && bulkTab.filter((x) => /^bulk:/.test(x[2])).length === 2500, [r, bulkLeft, bulkTab && bulkTab.length]);
   console.log('\n' + passed + ' passed, ' + failed.length + ' failed');
   if (failed.length) { console.log('Failed:\n - ' + failed.join('\n - ')); process.exit(1); }
 })().catch((e) => { console.error(e); process.exit(1); });

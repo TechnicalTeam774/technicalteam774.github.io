@@ -183,7 +183,7 @@
       r.sdate || r.matchedAt && cairo(new Date(r.matchedAt).toISOString()) || '', r.how || (r.ktx ? 'Kashier transaction ' + r.ktx : r.financeAt ? 'Sent to Finance' : ''), r.correct_tx || '', f.note || '', JSON.stringify(f.row || {})];
   }
   async function archiveFlags(tok, reg) {
-    var q = await KDB.select('flags', { select: 'tool,channel,fkey,fdate,amount,merchant,row,status,result,note,first_seen,checked_at', archived_at: 'is.null', order: 'fdate.asc', limit: 5000 });
+    var q = await KDB.select('flags', { select: 'tool,channel,fkey,fdate,amount,merchant,row,status,result,note,first_seen,checked_at', archived_at: 'is.null', order: 'fdate.asc', limit: 1000 });   // the server's page size; run() asks again
     var groups = {};
     q.forEach(function (f) { var y = String(f.fdate || f.first_seen || now()).slice(0, 4), k = y + '|' + TAB[f.tool + '|' + f.channel]; (groups[k] = groups[k] || []).push(f); });
     var out = { flags: 0, closed: 0 };
@@ -229,7 +229,8 @@
         try { var r = await archiveStatement(tok, reg, queue[i]); if (!r.skipped) { out.statements++; out.rows += r.rows; } }
         catch (e) { console.error('archive', queue[i], e); out.errors.push(queue[i].sdate + ' ' + (TAB[queue[i].tool + '|' + queue[i].channel] || '') + ': ' + e.message); if (e.status === 401 || e.status === 403) break; }
       }
-      try { var f = await archiveFlags(tok, reg); out.flags = f.flags; out.closed = f.closed; }
+      /* 1000 at a time (the server's page): each pass marks its flags copied, so the next one gets the rest */
+      try { for (var p = 0, f; p < 50; p++) { f = await archiveFlags(tok, reg); out.flags += f.flags; out.closed += f.closed; if (f.flags < 1000) break; } }
       catch (e) { console.error('archive flags', e); out.errors.push('Flags: ' + e.message); }
       out.folders = reg.years;
       return out;
