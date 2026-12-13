@@ -154,6 +154,15 @@ function fakeSupabase(req) {
     }
     return json(201);
   }
+  if (method === 'POST' && table === 'shared') {
+    for (const r0 of list) {
+      if (!(role === 'Owner' || role === 'Admin')) return json(403, { code: '42501', message: 'new row violates row-level security policy' });
+      const r = Object.assign({}, r0, { updated_by: me, updated_at: new Date().toISOString() });
+      const i = rows.findIndex((x) => x.tool === r.tool && x.key === r.key);
+      if (i >= 0) rows[i] = r; else rows.push(r);
+    }
+    return json(201);
+  }
   if (method === 'POST' && table === 'flags') {
     const ignore = /ignore-duplicates/.test(req.headers()['prefer'] || '');
     for (const r0 of list) {
@@ -196,10 +205,26 @@ function parseRange(a1) {
   const m = /^([A-Z]*)(\d*)(?::([A-Z]*)(\d*))?$/.exec(ref);
   return { tab, c1: m[1] ? colN(m[1]) : 1, r1: m[2] ? Number(m[2]) : 1, c2: m[3] ? colN(m[3]) : (m[1] && m[3] === undefined && m[4] === undefined ? colN(m[1]) : 9999), r2: m[4] ? Number(m[4]) : (m[2] && m[3] === undefined ? Number(m[2]) : 99999) };
 }
+const BOOKS = {};
 function fakeSheets(req) {
   const u = new URL(req.url()), method = req.method();
   let body = null; try { body = req.postData() ? JSON.parse(req.postData()) : null; } catch (e) {}
   const p = decodeURIComponent(u.pathname.replace('/v4/spreadsheets/', ''));
+  /* spreadsheets the tools create (NBE Not Matched YYYY) */
+  if (method === 'POST' && u.pathname === '/v4/spreadsheets') {
+    const id = 'NEWBOOK' + (BOOKS.n = (BOOKS.n || 0) + 1);
+    BOOKS[id] = { title: body.properties.title, tabs: {}, create: body };
+    body.sheets.forEach((x) => { BOOKS[id].tabs[x.properties.title] = []; });
+    return json(200, { spreadsheetId: id });
+  }
+  const bk = BOOKS[p.split('/')[0]];
+  if (bk) {
+    const bput = (r, values) => { const g = parseRange(r), t = bk.tabs[g.tab]; values.forEach((row, i) => { t[g.r1 - 1 + i] = row.slice(); }); };
+    let q;
+    if (method === 'POST' && /\/values:batchUpdate$/.test(p)) { bk.inputs = (bk.inputs || []).concat(body.valueInputOption); body.data.forEach((d) => bput(d.range, d.values)); return json(200, {}); }
+    if (method === 'GET' && (q = /\/values\/(.+)$/.exec(p))) { const g = parseRange(q[1]), t = bk.tabs[g.tab] || []; const vals = t.slice(g.r1 - 1).map((row) => row.slice(g.c1 - 1, g.c2)); return json(200, vals.length ? { values: vals } : {}); }
+    if (method === 'POST' && (q = /\/values\/(.+):append$/.exec(p))) { bk.inputs = (bk.inputs || []).concat(u.searchParams.get('valueInputOption')); const t = bk.tabs[parseRange(q[1]).tab]; body.values.forEach((row) => t.push(row.slice())); return json(200, {}); }
+  }
   const tabs = SHEET.tabs, ensure = (t) => tabs[t] || (tabs[t] = []);
   const meta = () => ({ spreadsheetId: SHEET.id, properties: { title: SHEET.title }, sheets: Object.keys(tabs).map((t, i) => ({ properties: { sheetId: i + 1, title: t, index: i }, protectedRanges: [], bandedRanges: [] })) });
   const put = (r, values) => { const g = parseRange(r), t = ensure(g.tab); values.forEach((row, i) => { const y = g.r1 - 1 + i; t[y] = t[y] || []; row.forEach((v, j) => { if (v !== null) t[y][g.c1 - 1 + j] = v; }); }); };
@@ -529,6 +554,38 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await nb.evaluate(() => { NBE.state.f.pos.ms = [{ id: 'x', name: 'late.xlsx', meta: { sd: '2026-12-10' }, data: null }]; NBE.render(); });
     check('once the statement is loaded the day is closed as arrived', await until(() => nb.evaluate(() => (JSON.parse(localStorage.getItem('nbe.nostmt') || '{}')['pos|2026-12-10'] || {}).state === 'arrived')) && /Arrived/.test(await nb.textContent('#noStmt')));
     await shot(nb, 'nbe-nostmt');
+    /* not matched → the team's Google Sheet; the tool keeps only totals */
+    console.log('NBE not matched sheet');
+    await nb.evaluate(() => {
+      NBE.state.f.pos.ms = []; NBE.state.f.online.ms = []; NBE.render();
+      const t = Date.now();
+      localStorage.setItem('nbe.nm', JSON.stringify({
+        'pos|K-1': { ch: 'pos', id: 'K-1', sd: '2026-12-09', mid: '001555080017', raw: 'MER001555080017', name: 'SHOP N', card: '409091******3873', td: '2026-12-08', appr: '093800', amt: 150000, net: 148500, found: t, state: 'open', by: 'owner@example.com' },
+        'pos|K-2': { ch: 'pos', id: 'K-2', sd: '2026-12-09', mid: '001555080017', raw: 'MER001555080017', name: 'SHOP N', card: '518433******8754', td: '2026-12-08', appr: '8.00E+05', amt: 20000, net: 19800, found: t, state: 'matched', by: 'owner@example.com' },
+        'online|K-3': { ch: 'online', id: 'K-3', sd: '2026-12-10', mid: '001116105928', raw: 'MER001116105928', name: 'SHOP O', card: '438877******7923', td: '2026-12-09', appr: '001234', amt: 5000, net: 4950, found: t, state: 'open', by: 'owner@example.com' } }));
+      NBE.setCh('pos'); NBE.setTab('follow');
+    });
+    check('Follow-up shows not-matched totals only (no transaction table)', await until(async () => /Not in the sheet yet\s*2/.test(await nb.textContent('#fOut'))) && !(await nb.$('#nXl')) && /1,485\.00|1485\.00/.test(await nb.textContent('#fOut')), await nb.textContent('#fOut'));
+    await nb.click('#nmSync');
+    await until(() => !!BOOKS.NEWBOOK1);
+    const book = BOOKS.NEWBOOK1;
+    check('a new sheet "NBE Not Matched 2026" with tabs POS and Online', book && book.title === 'NBE Not Matched 2026' && JSON.stringify(Object.keys(book.tabs)) === '["POS","Online"]', book && book.title);
+    await until(() => book && book.tabs.POS.length === 3);
+    check('POS tab: header + 2 rows, approval codes kept as text', book.tabs.POS.length === 3 && book.tabs.POS[0][0] === 'Statement date' && book.tabs.POS[1][5] === '093800' && book.tabs.POS[2][5] === '8.00E+05' && book.tabs.POS[1][6] === 1500 && book.tabs.POS[1][8] === 'K-1', book.tabs.POS);
+    check('written RAW, no formatting requests', book.inputs.every((x) => x === 'RAW') && !JSON.stringify(book.create).match(/format|bold|color/i), book.inputs);
+    check('Online rows are not sent from the POS page', book.tabs.Online.length === 1);
+    check('the sheet ID is kept for the team', await until(() => DB.shared.some((x) => x.tool === 'nbe-online' && x.key === 'nm-sheet' && x.value['2026'] === Object.keys(BOOKS).find((k) => BOOKS[k] === book))));
+    check('the page links to the sheet', await until(async () => !!(await nb.$('a[href*="docs.google.com/spreadsheets/d/NEWBOOK"]'))));
+    /* the same rows again (another browser, or marks lost) → nothing doubled */
+    await nb.evaluate(() => { const r = JSON.parse(localStorage.getItem('nbe.nm')); Object.values(r).forEach((x) => { delete x.sheetAt; }); localStorage.setItem('nbe.nm', JSON.stringify(r)); NBE.refresh(); });
+    await nb.click('#nmSync');
+    check('sending again adds no duplicate rows', await until(async () => /already had them/.test(await nb.textContent('#fOut'))) && book.tabs.POS.length === 3, book.tabs.POS.length);
+    await nb.evaluate(() => { NBE.setCh('online'); });
+    await nb.click('#nmSync');
+    check('Online rows go to the Online tab of the same sheet', await until(() => book.tabs.Online.length === 2) && Object.keys(BOOKS).length === 2, Object.keys(BOOKS));
+    check('the transfer is in the activity log', await until(() => DB.activity.some((a) => a.action === 'Not matched → sheet')));
+    await nb.evaluate(() => document.querySelector('#nmSync').scrollIntoView()); await shot(nb, 'nbe-nm-sheet');
+    await nb.evaluate(() => { localStorage.removeItem('nbe.nm'); NBE.setTab('build'); });
     await nb.evaluate(() => { NBE.state.f.pos.ms = []; NBE.state.f.online.ms = []; NBE.render(); });
     check('no script errors in NBE Reconciliation', nb.errors.length === 0, nb.errors);
     await nb.close();

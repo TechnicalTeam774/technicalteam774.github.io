@@ -14,6 +14,7 @@
 <script src="js/vault-nbe.js"></script>
 <script src="js/flags-nbe.js"></script>
 <script src="js/mail-nbe.js"></script>
+<script src="js/nm-sheet-nbe.js"></script>
 <style>
 .nb-wrap{max-width:1240px;margin:0 auto;padding:22px 22px 48px}
 .nb-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}
@@ -973,6 +974,7 @@ function saveNm(ch, ms) {
   });
   if (dirty) { lsSet(NM, reg); renderBadges(); if (window.NV) NV.sync(ch); }
   logs.forEach(function (x) { KFO.log(x[0], x[1]); });
+  if (Object.keys(fresh).length && window.NMS) NMS.sync(ch, false);
 }
 /* what the bank email needs later: the bank lines, or the statement rows as they came (JSON text) */
 function caseDetail(l) {
@@ -1041,7 +1043,6 @@ function renderBadges() {
 
 /* ---------------------------- follow-up ---------------------------- */
 var CSTATE = { open: ['bad', 'Not sent'], sent: ['info', 'Sent to the bank'], resolved: ['ok', 'Resolved'] };
-var NSTATE = { open: ['warn', 'Searching'], matched: ['info', 'Matched'], finance: ['ok', 'Sent to Finance'] };
 function renderFollow() {
   var ch = S.ch, now = Date.now(), h = '';
   var cs = caseList(ch).sort(function (a, b) { return a.sd < b.sd ? 1 : a.sd > b.sd ? -1 : a.raw < b.raw ? -1 : 1; });
@@ -1071,44 +1072,18 @@ function renderFollow() {
     '<button class="k-btn k-btn-sm" type="button" id="cRes"' + (nsel ? '' : ' disabled') + '>Mark resolved</button>' +
     '<button class="k-btn k-btn-sm" type="button" id="cOpen"' + (nsel ? '' : ' disabled') + '>Back to not sent</button></div></div>';
 
-  /* not matched */
-  var ns = nmList(ch).sort(function (a, b) { return a.sd < b.sd ? 1 : a.sd > b.sd ? -1 : a.raw < b.raw ? -1 : 1; });
-  var nc = { open: 0, matched: 0, finance: 0 }; ns.forEach(function (x) { nc[x.state] = (nc[x.state] || 0) + 1; });
-  var nshown = ns.filter(function (x) { return S.nf === 'all' || x.state === S.nf; });
-  var byDay = {}; ns.filter(function (x) { return x.state === 'open'; }).forEach(function (x) { var d = byDay[x.sd] || (byDay[x.sd] = { n: 0, t: 0 }); d.n++; d.t += x.net; });
-  var openTot = ns.filter(function (x) { return x.state === 'open'; }).reduce(function (a, x) { return a + x.net; }, 0);
-  h += '<div class="k-card"><div class="k-card-h"><div><div class="k-eyebrow">Kashier recon</div><h2 style="margin-top:2px;font-size:15px">Not matched transactions</h2></div><span class="k-spacer"></span>' +
-    chips('nf', [['open', 'Searching', nc.open], ['matched', 'Matched', nc.matched], ['finance', 'Sent to Finance', nc.finance], ['all', 'All', ns.length]]) + '</div>';
-  var days = Object.keys(byDay).sort().reverse();
-  if (days.length) h += '<div class="k-card-b" style="padding-bottom:6px"><div class="k-sm" style="display:flex;gap:6px 14px;flex-wrap:wrap"><b>Still searching: ' + nc.open + ' · ' + fm(openTot) + '</b>' + days.map(function (d) { return '<span class="k-faint">' + dd(d) + ': ' + byDay[d].n + ' · ' + fm(byDay[d].t) + '</span>'; }).join('') + '</div></div>';
-  if (!nshown.length) h += '<div class="k-empty">' + (ns.length ? 'Nothing here.' : 'No not-matched transactions yet. They are picked up from Kashier’s export in step 2.') + '</div>';
-  else {
-    h += '<div class="k-tablewrap"><table class="k-table"><thead><tr><th class="nb-cb"><input type="checkbox" class="nb-ck" data-alln aria-label="Select all"></th><th>Statement</th><th>MID</th><th>Merchant</th><th>Card</th><th>Trans. date</th><th>Approval</th><th class="k-n">Net</th><th>Status</th><th>Since</th></tr></thead><tbody>';
-    nshown.forEach(function (x) {
-      var st = NSTATE[x.state] || ['mute', x.state];
-      h += '<tr><td class="nb-cb"><input type="checkbox" class="nb-ck" data-n="' + esc(x.key) + '"' + (S.sel.nm[x.key] ? ' checked' : '') + ' aria-label="Select"></td><td>' + dd(x.sd) + '</td><td class="k-num">' + esc(bankMid(x.raw)) + '</td><td>' + esc(x.name || '—') + '</td><td class="k-num">' + esc(x.card) + '</td><td>' + dd(x.td) + '</td><td class="k-num">' + esc(x.appr) + '</td><td class="k-n">' + fm(x.net) + '</td>' +
-        '<td><span class="k-badge k-badge-' + st[0] + '">' + st[1] + '</span>' + (x.ktx ? '<div class="k-sm k-faint">' + esc(x.ktx) + '</div>' : '') + '</td><td class="nb-age">' + age(now - (x.state === 'open' ? x.found : x.state === 'matched' ? x.matchedAt : x.financeAt)) + '</td></tr>';
-    });
-    h += '</tbody></table></div>';
-  }
-  var msel = Object.keys(S.sel.nm).filter(function (k) { return S.sel.nm[k]; }).length;
-  h += '<div class="nb-bulk"' + (ns.length ? '' : ' hidden') + '><span class="k-sm k-faint">' + (msel ? msel + ' selected' : 'Select rows to mark them') + '</span>' +
-    '<button class="k-btn k-btn-sm" type="button" id="nMatched"' + (msel ? '' : ' disabled') + '>Mark matched</button>' +
-    '<button class="k-btn k-btn-sm k-btn-primary" type="button" id="nFinance"' + (msel ? '' : ' disabled') + '>Mark sent to Finance</button>' +
-    '<button class="k-btn k-btn-sm" type="button" id="nOpen"' + (msel ? '' : ' disabled') + '>Back to searching</button><span class="k-spacer"></span>' +
-    '<button class="k-btn k-btn-sm" type="button" id="nXl">' + (msel ? 'Export selected (Excel)' : 'Export the list shown (Excel)') + '</button></div></div>';
+  /* not matched: the rows live in the team's Google Sheet (js/nm-sheet-nbe.js); here only the totals */
+  if (window.NMS) h += NMS.card(ch);
   $('fOut').innerHTML = h;
-  wireFollow(shown, nshown);
+  wireFollow(shown);
+  if (window.NMS) NMS.wire(ch);
 }
 function chips(name, list) { return '<div class="nb-chips" role="group">' + list.map(function (x) { return '<button type="button" data-' + name + '="' + x[0] + '" aria-pressed="' + (S[name] === x[0]) + '">' + esc(x[1]) + ' · ' + x[2] + '</button>'; }).join('') + '</div>'; }
-function wireFollow(shown, nshown) {
+function wireFollow(shown) {
   var box = $('fOut');
   box.querySelectorAll('[data-cf]').forEach(function (b) { b.onclick = function () { S.cf = b.getAttribute('data-cf'); S.sel.cases = {}; renderFollow(); }; });
-  box.querySelectorAll('[data-nf]').forEach(function (b) { b.onclick = function () { S.nf = b.getAttribute('data-nf'); S.sel.nm = {}; renderFollow(); }; });
   box.querySelectorAll('[data-c]').forEach(function (cb) { cb.onchange = function () { S.sel.cases[cb.getAttribute('data-c')] = cb.checked; renderFollow(); }; });
-  box.querySelectorAll('[data-n]').forEach(function (cb) { cb.onchange = function () { S.sel.nm[cb.getAttribute('data-n')] = cb.checked; renderFollow(); }; });
   var ac = box.querySelector('[data-allc]'); if (ac) { ac.checked = shown.length > 0 && shown.every(function (c) { return S.sel.cases[c.key]; }); ac.onchange = function () { shown.forEach(function (c) { S.sel.cases[c.key] = ac.checked; }); renderFollow(); }; }
-  var an = box.querySelector('[data-alln]'); if (an) { an.checked = nshown.length > 0 && nshown.every(function (x) { return S.sel.nm[x.key]; }); an.onchange = function () { nshown.forEach(function (x) { S.sel.nm[x.key] = an.checked; }); renderFollow(); }; }
   var selC = function () { var cs = lsGet(CASES, {}) || {}; return Object.keys(S.sel.cases).filter(function (k) { return S.sel.cases[k] && cs[k]; }).map(function (k) { var c = cs[k]; c.key = k; return c; }); };
   if ($('cXl')) $('cXl').onclick = function () {
     var list = selC(); if (!list.length) list = caseList(S.ch).filter(function (c) { return c.state === 'open'; });
@@ -1137,33 +1112,6 @@ function wireFollow(shown, nshown) {
   if ($('cSent')) $('cSent').onclick = function () { setCase('sent'); };
   if ($('cRes')) $('cRes').onclick = function () { setCase('resolved'); };
   if ($('cOpen')) $('cOpen').onclick = function () { setCase('open'); };
-  var setNm = function (state) {
-    var reg = lsGet(NM, {}) || {}, now = Date.now(), n = 0, tot = 0;
-    Object.keys(S.sel.nm).forEach(function (k) {
-      var x = reg[k]; if (!S.sel.nm[k] || !x) return;
-      if (state === 'matched') { x.state = 'matched'; x.matchedAt = x.matchedAt || now; x.matchedBy = x.matchedBy || who(); }
-      else if (state === 'finance') { x.state = 'finance'; x.matchedAt = x.matchedAt || now; x.financeAt = now; x.financeBy = who(); }
-      else { x.state = 'open'; delete x.matchedAt; delete x.matchedBy; delete x.financeAt; delete x.financeBy; }
-      n++; tot += x.net;
-    });
-    if (!n) return;
-    lsSet(NM, reg); S.sel.nm = {}; if (window.NV) NV.sync(S.ch);
-    KFO.log('Not matched', CH[S.ch].name + ' · ' + n + ' (' + fm(tot) + ') marked ' + (state === 'finance' ? 'sent to Finance' : state === 'matched' ? 'matched' : 'searching'));
-    renderBadges(); renderFollow();
-  };
-  if ($('nMatched')) $('nMatched').onclick = function () { setNm('matched'); };
-  if ($('nFinance')) $('nFinance').onclick = function () { setNm('finance'); };
-  if ($('nOpen')) $('nOpen').onclick = function () { setNm('open'); };
-  if ($('nXl')) $('nXl').onclick = function () {
-    var reg = lsGet(NM, {}) || {}, keys = Object.keys(S.sel.nm).filter(function (k) { return S.sel.nm[k] && reg[k]; });
-    var list = keys.length ? keys.map(function (k) { return reg[k]; }) : nshown;
-    if (!list.length) { KFO.toast('Nothing to export', 'warn'); return; }
-    var dt = function (iso) { return iso ? new Date(iso + 'T00:00:00') : ''; }, tot = list.reduce(function (a, x) { return a + x.net; }, 0);
-    var rows = list.map(function (x) { return [CH[x.ch].name, dt(x.sd), bankMid(x.raw), x.name, x.card, dt(x.td), x.appr, x.amt / 100, x.net / 100, (NSTATE[x.state] || [0, x.state])[1], x.ktx || '', x.id || '', KFO.cairo(x.found)]; });
-    rows.push(['Total · ' + list.length + ' transactions', '', '', '', '', '', '', '', tot / 100, '', '', '', '']);
-    SHEET.writeZ([{ name: 'Not matched', head: ['Channel', 'Statement date', 'MID', 'Merchant', 'Card', 'Trans. date', 'Approval', 'Amount (EGP)', 'Net (EGP)', 'Status', 'Kashier transaction', 'Kashier row ID', 'Found (Cairo)'], colStyle: [0, 2, 0, 0, 0, 2, 0, 3, 3, 0, 0, 0, 0], rows: rows, totalRow: true }], 'NBE_' + CH[S.ch].name + '_Not_matched_' + new Date().toISOString().slice(0, 10) + '.xlsx');
-    KFO.log('Not matched export', CH[S.ch].name + ' · ' + list.length + ' transactions · ' + fm(tot));
-  };
 }
 
 /* ---------------------------- email ---------------------------- */
@@ -1310,7 +1258,7 @@ Object.keys(ZONES).forEach(function (z) {
 (function whoAmI() { var s = KFO.session(); $('who').textContent = s ? s.email : ''; })();
 KFO.mountToggles('#toggles', { lang: false });
 migrate();
-window.NBE = { lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, openMail: openMail, saved: function (c) { return (ST.list[c] || []).concat(Object.keys((ST.arc || {})[c] || {}).map(function (d) { return { sdate: d }; })); }, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, setCh: setCh, setTab: setTab, nmid: nmid, pdate: pdate, cents: cents };
+window.NBE = { lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, openMail: openMail, saved: function (c) { return (ST.list[c] || []).concat(Object.keys((ST.arc || {})[c] || {}).map(function (d) { return { sdate: d }; })); }, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, nmRows: function (c) { return nmList(c); }, nmMark: function (keys, y) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) { reg[k].sheetAt = t; reg[k].sheetY = y; } }); lsSet(NM, reg); }, setCh: setCh, setTab: setTab, nmid: nmid, pdate: pdate, cents: cents };
 var t0 = 'build', c0 = 'online';
 try { t0 = sessionStorage.getItem('nbe.tab') || 'build'; c0 = sessionStorage.getItem('nbe.ch') || (location.hash === '#pos' ? 'pos' : 'online'); } catch (e) {}
 S.ch = CH[c0] ? c0 : 'online';
