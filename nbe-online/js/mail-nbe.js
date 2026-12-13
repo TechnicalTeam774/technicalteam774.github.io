@@ -190,17 +190,28 @@
   var hdr = function (s) { return /^[\x20-\x7e]*$/.test(s) ? s : '=?UTF-8?B?' + utf8b64(s) + '?='; };
   var wrap = function (s) { return s.replace(/.{1,76}/g, '$&\r\n'); };
   async function mime(g) {
-    var blob = SHEET.write(g.kind.tabs(g.sd, g.vd, g.lines).map(function (t) { return { name: t.name, head: [], rows: t.rows, freeze: false, autofilter: false }; }));
-    var att = b64(new Uint8Array(await blob.arrayBuffer())), bd = 'kfo' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    var att = '', bd = 'kfo' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    if (g.kind.tabs) {
+      var blob = SHEET.write(g.kind.tabs(g.sd, g.vd, g.lines).map(function (t) { return { name: t.name, head: [], rows: t.rows, freeze: false, autofilter: false }; }));
+      att = b64(new Uint8Array(await blob.arrayBuffer()));
+    }
     var me = (window.KFO && KFO.session() || {}).email || '';
     var head = ['MIME-Version: 1.0'];
     if (me) head.push('From: ' + me);
     head.push('To: ' + g.to.join(', '));
     if (g.cc.length) head.push('Cc: ' + g.cc.join(', '));
     head.push('Subject: ' + hdr(g.subject), 'Content-Type: multipart/mixed; boundary="' + bd + '"');
-    return head.concat(['', '--' + bd, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', wrap(utf8b64(g.body.replace(/\r?\n/g, '\r\n'))),
-      '--' + bd, 'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet; name="' + g.file + '"', 'Content-Disposition: attachment; filename="' + g.file + '"', 'Content-Transfer-Encoding: base64', '', wrap(att),
-      '--' + bd + '--', '']).join('\r\n');
+    var parts = ['', '--' + bd, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', wrap(utf8b64(g.body.replace(/\r?\n/g, '\r\n')))];
+    if (att) parts.push('--' + bd, 'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet; name="' + g.file + '"', 'Content-Disposition: attachment; filename="' + g.file + '"', 'Content-Transfer-Encoding: base64', '', wrap(att));
+    parts.push('--' + bd + '--', '');
+    return head.concat(parts).join('\r\n');
+  }
+  async function saveDraft(tok, g) {
+    var r = await fetch('https://www.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=media', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'message/rfc822' }, body: await mime(g) });
+    var j = await r.json().catch(function () { return {}; });
+    if (!r.ok) throw new Error((j.error && j.error.message) || ('Gmail answered ' + r.status));
+    g.draftId = j.id; g.link = 'https://mail.google.com/mail/u/' + encodeURIComponent((KFO.session() || {}).email || '0') + '/#drafts?compose=' + encodeURIComponent((j.message && j.message.id) || '');
+    return g;
   }
   async function createAll() {
     if (M.busy) return;
@@ -211,11 +222,7 @@
       var tok = await gmailToken();
       for (var i = 0; i < M.plan.length; i++) {
         var g = M.plan[i]; if (g.link) continue;
-        var raw = await mime(g);
-        var r = await fetch('https://www.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=media', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'message/rfc822' }, body: raw });
-        var j = await r.json().catch(function () { return {}; });
-        if (!r.ok) throw new Error((j.error && j.error.message) || ('Gmail answered ' + r.status));
-        g.draftId = j.id; g.link = 'https://mail.google.com/mail/u/' + encodeURIComponent((KFO.session() || {}).email || '0') + '/#drafts?compose=' + encodeURIComponent((j.message && j.message.id) || '');
+        await saveDraft(tok, g);
         KFO.log('Bank draft created', window.NBE.CH[g.ch].name + ' ' + long(g.sd) + ' · ' + g.subject + ' · ' + g.lines.length + ' MID' + (g.lines.length > 1 ? 's' : '') + ' · EGP ' + KFO.money(g.total / 100));
       }
       KFO.toast('Draft' + (M.plan.length > 1 ? 's' : '') + ' saved in Gmail. Review and send from Gmail, then press Mark as sent.');
@@ -223,5 +230,77 @@
     M.busy = false; paint();
   }
 
-  window.NBEMail = { plan: plan, parentMid: parentMid, kinds: KINDS, planFor: planFor, mime: mime, _m: M, _setContacts: function (c) { M.contacts = c; M.loaded = true; } };
+  /* ---------- a merchant statement that did not arrive ----------
+     Recorded per channel and statement date (this browser + the team's
+     copy of it), closed by itself once that day's statement is loaded. */
+  var NOST = 'nbe.nostmt';
+  var NOKIND = {
+    pos: { file: 'VST3', subject: function (sd) { return 'Urgent: Missing VST3 Statements ' + short(sd); } },
+    online: { file: 'MIGS', subject: function (sd) { return 'Urgent: Missing MIGS Statements ' + short(sd); } }
+  };
+  var dashed = function (iso) { var p = p3(iso); return p[2] + '-' + p[1] + '-' + p[0]; };          // 10-12-2026
+  var noBody = function (ch, sd) {
+    return 'Dear Dina,\nGood day,\n\nKindly need your support in reviewing and processing the files related to the ' + NOKIND[ch].file + ' statement dated ' + dashed(sd) +
+      ', as we have not yet received the statement.\n\nThank you for your support and cooperation.\n\n' + SIGN();
+  };
+  var nsGet = function () { try { return JSON.parse(localStorage.getItem(NOST) || '{}') || {}; } catch (e) { return {}; } };
+  var nsSet = function (o) { try { localStorage.setItem(NOST, JSON.stringify(o)); } catch (e) {} };
+  var cairoToday = function () { var d = new Date(Date.now() + 2 * 3600e3); return d.toISOString().slice(0, 10); };
+  /* statement dates the page has: saved in the database, or in the files now loaded */
+  function arrived(ch) {
+    var N = window.NBE, have = {};
+    ((N.saved && N.saved(ch)) || []).forEach(function (r) { if (r.sdate) have[r.sdate] = 1; });
+    ((N.state.f[ch] || {}).ms || []).forEach(function (fe) { if (fe.meta && fe.meta.sd) have[fe.meta.sd] = 1; });
+    return have;
+  }
+  function closeArrived(ch) {
+    var o = nsGet(), have = arrived(ch), changed = false;
+    Object.keys(o).forEach(function (k) {
+      var x = o[k]; if (x.ch !== ch || x.state !== 'missing' || !have[x.sd]) return;
+      x.state = 'arrived'; x.arrivedAt = Date.now(); changed = true;
+      KFO.log('Merchant statement arrived', window.NBE.CH[ch].name + ' ' + long(x.sd) + ' (recorded missing ' + KFO.cairo(x.at) + ')');
+    });
+    if (changed) nsSet(o);
+    return o;
+  }
+  function paintMissing() {
+    var box = $('noStmt'); if (!box || !window.NBE) return;
+    var ch = window.NBE.state.ch, name = window.NBE.CH[ch].name, o = closeArrived(ch);
+    var list = Object.keys(o).map(function (k) { return o[k]; }).filter(function (x) { return x.ch === ch; }).sort(function (a, b) { return a.sd < b.sd ? 1 : -1; }).slice(0, 12);
+    var h = '<div class="k-card-h"><div><div class="k-eyebrow">NBE ' + esc(name) + '</div><b style="font-size:13.5px">Merchant statement didn’t arrive</b></div><span class="k-spacer"></span>' +
+      '<div class="nb-pick"><input type="date" id="nsDate" aria-label="Statement date" value="' + esc(M.nsDate || cairoToday()) + '"><button class="k-btn k-btn-sm k-btn-primary" type="button" id="nsGo"' + (M.nsBusy ? ' disabled' : '') + '>' +
+      (M.nsBusy ? 'Saving draft…' : 'Record it + Gmail draft to NBE') + '</button></div></div>';
+    if (list.length) h += '<div class="k-tablewrap"><table class="k-table"><thead><tr><th>Statement date</th><th>Status</th><th>Recorded</th><th>Draft</th></tr></thead><tbody>' + list.map(function (x) {
+      return '<tr><td>' + esc(long(x.sd)) + '</td><td><span class="k-badge k-badge-' + (x.state === 'arrived' ? 'ok">Arrived' : 'warn">Not arrived') + '</span></td><td class="k-sm">' + esc(KFO.cairo(x.at) + (x.by ? ' · ' + x.by : '')) + '</td><td class="k-sm">' +
+        (x.link ? '<a href="' + esc(x.link) + '" target="_blank" rel="noopener">Open in Gmail</a>' : '—') + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+    box.innerHTML = h;
+    $('nsDate').addEventListener('change', function () { M.nsDate = $('nsDate').value; });
+    $('nsGo').addEventListener('click', function () { noStatement(ch, $('nsDate').value); });
+  }
+  async function noStatement(ch, sd) {
+    if (M.nsBusy) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(sd || '')) { KFO.toast('Pick the statement date', 'warn'); return; }
+    if (arrived(ch)[sd]) { KFO.toast('The ' + window.NBE.CH[ch].name + ' statement of ' + long(sd) + ' is already here.', 'warn'); return; }
+    var o = nsGet(), key = ch + '|' + sd, x = o[key];
+    if (x && x.link) { KFO.toast('Already recorded, and its draft is in Gmail.', 'warn'); return; }
+    await loadContacts();
+    var who = contactsFor(ch, 'nostmt');
+    if (!who.to.length) { M.loaded = false; await loadContacts(); who = contactsFor(ch, 'nostmt'); }   /* saved since the page opened */
+    if (!who.to.length) { KFO.toast('No NBE contacts saved for a missing ' + window.NBE.CH[ch].name + ' statement. Owner/Admin: add them to bank-contacts.', 'warn'); return; }
+    var me = window.KFO && KFO.session();
+    x = o[key] = x || { ch: ch, sd: sd, at: Date.now(), by: me ? me.email : '', state: 'missing' };
+    nsSet(o);
+    KFO.log('Merchant statement missing', window.NBE.CH[ch].name + ' ' + long(sd));
+    M.nsBusy = true; paintMissing();
+    try {
+      var g = await saveDraft(await gmailToken(), { ch: ch, sd: sd, kind: {}, to: who.to, cc: who.cc, subject: NOKIND[ch].subject(sd), body: noBody(ch, sd) });
+      o = nsGet(); o[key].link = g.link; o[key].draftAt = Date.now(); nsSet(o);
+      KFO.log('Bank draft created', window.NBE.CH[ch].name + ' ' + long(sd) + ' · ' + g.subject);
+      KFO.toast('Recorded. The draft to NBE is in Gmail — review and send it from there.');
+    } catch (e) { KFO.toast('Recorded as missing. Draft not saved: ' + e.message, 'bad'); }
+    M.nsBusy = false; paintMissing();
+  }
+
+  window.NBEMail = { paintMissing: paintMissing, noStatement: noStatement,  plan: plan, parentMid: parentMid, kinds: KINDS, planFor: planFor, mime: mime, _m: M, _setContacts: function (c) { M.contacts = c; M.loaded = true; } };
 })();

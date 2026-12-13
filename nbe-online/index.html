@@ -134,6 +134,7 @@ body:not(.embedded){padding-bottom:60px}
         <button class="k-btn k-btn-primary" type="button" id="srcLoad">Load from the sheet</button>
       </div>
     </div></div>
+    <div class="k-card" id="noStmt" style="margin-bottom:14px"></div>
     <div class="nb-drops" id="buildDrops">
       <label class="nb-drop" id="dMs">
         <input type="file" id="fMs" multiple accept=".csv,.xlsx,.xls" aria-label="Merchant statement files">
@@ -378,9 +379,11 @@ function outText(v, kind) {
   if (v instanceof Date) return kind === 'sdate' ? v.getDate() + ' ' + pad(v.getMonth() + 1) + ' ' + v.getFullYear() : pad(v.getDate()) + ' ' + pad(v.getMonth() + 1) + ' ' + v.getFullYear();
   return String(v).trim();
 }
+/* NBE writes refunds as "300.00 CR": Kashier's recon tool reads them only as -300.00 */
+var isCR = function (v) { return typeof v === 'string' && /\bCR\b/i.test(v); };
+function amtText(v) { return isCR(v) ? netText(v) : outText(v); }
 function netText(v) {
   if (v === null || v === undefined || v === '') return '';
-  if (typeof v !== 'number' && /CR/i.test(String(v))) return String(v).trim();
   var c = cents(v);
   return (c < 0 ? '-' : '') + KFO.money(Math.abs(c) / 100);
 }
@@ -466,6 +469,7 @@ function paintDates() {
   }).join('');
   if (list.some(function (r) { return r.sdate === keep; })) sel.value = keep;
   $('srcLoad').textContent = sel.value ? 'Load ' + dd(sel.value) : 'Load from the sheet';
+  if (window.NBEMail && S.tab === 'build') NBEMail.paintMissing();
 }
 /** keep a statement loaded from the sheet; returns a line for the toast ('' when nothing to say) */
 async function saveStatement(ch, sd, rows, sig, source) {
@@ -544,9 +548,10 @@ function build() {
         if (!C.ms.test(mid)) { res.drop.other++; continue; }
       } else if (!isInst(mid)) { res.drop.notInst++; continue; }
       var appr = sv(g('appr')) !== '' ? g('appr') : g('batch');
-      var out = [outText(g('name')), outText(g('addr1')), outText(g('addr2')), outText(sdRaw, 'sdate'), outText(midRaw), outText(g('cur')), outText(g('card')), outText(g('tdate')), outText(appr), outText(g('amt')), outText(g('comm')), netText(g('net'))];
+      var out = [outText(g('name')), outText(g('addr1')), outText(g('addr2')), outText(sdRaw, 'sdate'), outText(midRaw), outText(g('cur')), outText(g('card')), outText(g('tdate')), outText(appr), amtText(g('amt')), outText(g('comm')), netText(g('net'))];
       res.rows.push(out); n++;
       var key = out.slice(3, 12).join('|'); if (seen[key]) res.dup++; seen[key] = 1;
+      if (isCR(g('amt')) || isCR(g('net'))) { res.crN = (res.crN || 0) + 1; res.crT = (res.crT || 0) + cents(g('net')); }
       var tie = ties[tieKey] || (ties[tieKey] = { want: null, got: 0, kept: false, mid: midRaw, name: sv(g('name')) });
       tie.got += cents(g('net')); tie.kept = true;
       if (sd) res.sdates[sd] = (res.sdates[sd] || 0) + 1;
@@ -567,6 +572,7 @@ function build() {
   if (tied && !off.length) res.checks.push(['ok', 'Every MID adds up to the bank’s own total line in the file (' + tied + ' MID' + (tied > 1 ? 's' : '') + ').']);
   var sds = Object.keys(res.sdates).sort();
   if (sds.length > 1) res.checks.push(['warn', 'More than one statement date: ' + sds.map(function (d) { return dd(d) + ' (' + res.sdates[d] + ' rows)'; }).join(' · ') + '.']);
+  if (res.crN) res.checks.push(['ok', res.crN + ' refund line' + (res.crN > 1 ? 's' : '') + ' marked CR ' + (res.crN > 1 ? 'were' : 'was') + ' written as minus (' + KFO.money(res.crT / 100) + '), so Kashier’s recon tool reads ' + (res.crN > 1 ? 'them' : 'it') + ' as refunds.']);
   if (res.dup) res.checks.push(['warn', res.dup + ' row' + (res.dup > 1 ? 's appear' : ' appears') + ' more than once (same MID, card, date, approval and amount). They are kept — check that no file was added twice.']);
   if (res.drop.notInst) res.checks.push(['warn', res.drop.notInst + ' row(s) in the installment files are not installment MIDs and were left out.']);
   var cur = Object.keys(res.drop.cur).map(function (c) { return c + ' ' + res.drop.cur[c]; }).join(' · '), gone = [];
@@ -1289,7 +1295,7 @@ Object.keys(ZONES).forEach(function (z) {
 (function whoAmI() { var s = KFO.session(); $('who').textContent = s ? s.email : ''; })();
 KFO.mountToggles('#toggles', { lang: false });
 migrate();
-window.NBE = { lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, openMail: openMail, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, setCh: setCh, setTab: setTab, nmid: nmid, pdate: pdate, cents: cents };
+window.NBE = { lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, openMail: openMail, saved: function (c) { return (ST.list[c] || []).concat(Object.keys((ST.arc || {})[c] || {}).map(function (d) { return { sdate: d }; })); }, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, setCh: setCh, setTab: setTab, nmid: nmid, pdate: pdate, cents: cents };
 var t0 = 'build', c0 = 'online';
 try { t0 = sessionStorage.getItem('nbe.tab') || 'build'; c0 = sessionStorage.getItem('nbe.ch') || (location.hash === '#pos' ? 'pos' : 'online'); } catch (e) {}
 S.ch = CH[c0] ? c0 : 'online';

@@ -467,6 +467,40 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('each draft is in the log', lg === 2 || await until(() => DB.activity.filter((a) => a.action === 'Bank draft created').length === 2, 10000), DB.activity.map((a) => a.action));
     await shot(nb, 'nbe-gmail-done');
     await nb.evaluate(() => document.getElementById('mailDlg').close());
+
+    /* NBE Online refunds: "300.00 CR" goes to Kashier's tool as -300.00 */
+    console.log('NBE refunds (CR)');
+    await nb.evaluate(() => { NBE.setTab('build'); NBE.setCh('online'); NBE.state.f.online.ms = []; NBE.render(); });
+    const crCsv = 'Merchant Name,Merchant Address1,Merchant Address2,Statement Date,Merchant Number,Currency,Card Holder No.,Tran. Date,Trans. Batch No.,Trans. Amount,Trans. Commission,Trans. Net Value\n' +
+      'SHOP X,,,9 12 2026,MER001116105928,EGP,409091******3873,08 12 2026,4255,300.00 CR,,300.00 CR\n' +
+      'SHOP Y,,,9 12 2026,MER001116107928,EGP,518433******8754,07 12 2026,T06745,"4,500.00 CR",,"4,500.00 CR"\n' +
+      'SHOP Z,,,9 12 2026,MER001116000329,EGP,438877******7923,08 12 2026,318793,5340,123.97,"5,216.03"\n';
+    await nb.setInputFiles('#fMs', { name: 'MS NBE 09 Dec.csv', mimeType: 'text/csv', buffer: Buffer.from(crCsv) });
+    await until(() => nb.evaluate(() => NBE.state.f.online.ms.length === 1 && !!NBE.state.f.online.ms[0].data));
+    const crRows = await nb.evaluate(() => NBE.build().rows.map((r) => [r[9], r[10], r[11]]));
+    check('CR amounts become minus in the file for Kashier’s tool', JSON.stringify(crRows) === JSON.stringify([['-300.00', '', '-300.00'], ['-4,500.00', '', '-4,500.00'], ['5340', '123.97', '5,216.03']]), crRows);
+    check('the build says how many refunds were turned to minus', await until(async () => /2 refund lines marked CR were written as minus \(-4,800\.00\)/.test(await nb.textContent('#bOut'))), await nb.textContent('#bOut'));
+
+    /* a merchant statement that did not arrive: recorded, draft to NBE, closed when it comes */
+    console.log('NBE statement did not arrive');
+    DB.shared.find((x) => x.key === 'bank-contacts').value.pos.nostmt = { to: ['print@bank.test'], cc: ['acq@bank.test'] };
+    await nb.evaluate(() => { NBE.setCh('pos'); });
+    check('the Build tab has a "didn’t arrive" card', await until(async () => /Merchant statement didn’t arrive/.test(await nb.textContent('#noStmt'))));
+    await nb.fill('#nsDate', '2026-12-10');
+    const gBefore = GMAIL.length;
+    await nb.click('#nsGo');
+    check('a draft to NBE is saved for the missing POS statement', await until(() => GMAIL.length === gBefore + 1));
+    const nm = GMAIL[GMAIL.length - 1].raw, nmBody = Buffer.from(((/charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=\r\n]+?)\r\n--/.exec(nm) || [])[1] || '').replace(/\s/g, ''), 'base64').toString('utf8');
+    check('it is worded as the team sends it, with no attachment', /\r\nSubject: Urgent: Missing VST3 Statements 10 Dec-26\r\n/.test(nm) && /\r\nTo: print@bank\.test\r\n/.test(nm) && /\r\nCc: acq@bank\.test, team@kashier\.test\r\n/.test(nm) && !/filename=/.test(nm) && /VST3 statement dated 10-12-2026, as we have not yet received the statement/.test(nmBody), nm.slice(0, 400));
+    const rec = await nb.evaluate(() => JSON.parse(localStorage.getItem('nbe.nostmt') || '{}')['pos|2026-12-10']);
+    check('the day is recorded as not arrived, with who and the draft', rec && rec.state === 'missing' && rec.by === "owner@example.com" && /mail\.google\.com/.test(rec.link), rec);
+    check('it shows in the list', /10 Dec 2026\s*Not arrived/.test(await nb.textContent('#noStmt')), await nb.textContent('#noStmt'));
+    await nb.click('#nsGo');
+    check('recording the same day again makes no second draft', await until(async () => /Already recorded/.test(await nb.textContent('body'))) && GMAIL.length === gBefore + 1);
+    await nb.evaluate(() => { NBE.state.f.pos.ms = [{ id: 'x', name: 'late.xlsx', meta: { sd: '2026-12-10' }, data: null }]; NBE.render(); });
+    check('once the statement is loaded the day is closed as arrived', await until(() => nb.evaluate(() => (JSON.parse(localStorage.getItem('nbe.nostmt') || '{}')['pos|2026-12-10'] || {}).state === 'arrived')) && /Arrived/.test(await nb.textContent('#noStmt')));
+    await shot(nb, 'nbe-nostmt');
+    await nb.evaluate(() => { NBE.state.f.pos.ms = []; NBE.state.f.online.ms = []; NBE.render(); });
     check('no script errors in NBE Reconciliation', nb.errors.length === 0, nb.errors);
     await nb.close();
 
