@@ -230,6 +230,26 @@
 
   /* ---------- the run: called by the portal's daily / manual team-sheet copy ---------- */
   var busy = false;
+  /* one archiver at a time across every open portal (each tab, each person):
+     a lease in shared · portal · archive-lock, renewed while it runs */
+  var LEASE = 5 * 60000, lease = '';
+  var lockRow = async function () { var r = (await KDB.select('shared', { select: 'value', tool: 'eq.portal', key: 'eq.archive-lock' }))[0]; return (r && r.value) || {}; };
+  var setLock = function (v) { return KDB.upsert('shared', [{ tool: 'portal', key: 'archive-lock', value: v }], 'tool,key'); };
+  async function takeLock() {
+    var cur = await lockRow();
+    if (cur.until > Date.now()) return false;
+    var me = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    await setLock({ me: me, by: (KDB.email && KDB.email()) || '', until: Date.now() + LEASE });
+    await new Promise(function (z) { setTimeout(z, KArchive.lockWait); });   // let a portal that wrote at the same moment win or lose cleanly
+    if ((await lockRow()).me !== me) return false;
+    lease = me; return true;
+  }
+  async function keepLock() {
+    if ((await lockRow()).me !== lease) { var e = new Error('Another portal took over the archive. Stopped here; it carries on.'); e.lost = true; throw e; }
+    await setLock({ me: lease, by: (KDB.email && KDB.email()) || '', until: Date.now() + LEASE });
+  }
+  async function dropLock() { try { if (lease && (await lockRow()).me === lease) await setLock({ me: '', until: 0 }); } catch (e) {} lease = ''; }
+
   async function run(opt) {
     opt = opt || {};
     if (busy || !window.KVault || !KVault.on()) return null;
@@ -237,20 +257,21 @@
     if (opt.scope && String(opt.scope).split(' ').indexOf(DRIVE_SCOPE) < 0) throw new Error('Allow Google Drive (files made by the portal) to write the archive.');
     busy = true;
     var out = { statements: 0, rows: 0, flags: 0, closed: 0, errors: [] };
+    try { if (!(await takeLock())) { busy = false; return null; } } catch (e) { busy = false; throw e; }
     try {
       var reg = await registry(); DAYS = {};
       var queue = await KDB.select('statements', { select: 'tool,channel,sdate,rows_n', order: 'sdate.asc', limit: 200 });
       for (var i = 0; i < queue.length; i++) {
-        try { var r = await archiveStatement(tok, reg, queue[i]); if (!r.skipped) { out.statements++; out.rows += r.rows; } }
-        catch (e) { console.error('archive', queue[i], e); out.errors.push(queue[i].sdate + ' ' + (TAB[queue[i].tool + '|' + queue[i].channel] || '') + ': ' + e.message); if (e.status === 401 || e.status === 403) break; }
+        try { await keepLock(); var r = await archiveStatement(tok, reg, queue[i]); if (!r.skipped) { out.statements++; out.rows += r.rows; } }
+        catch (e) { console.error('archive', queue[i], e); out.errors.push(queue[i].sdate + ' ' + (TAB[queue[i].tool + '|' + queue[i].channel] || '') + ': ' + e.message); if (e.status === 401 || e.status === 403 || e.lost) break; }
       }
       /* 1000 at a time (the server's page): each pass marks its flags copied, so the next one gets the rest */
-      try { for (var p = 0, f; p < 50; p++) { f = await archiveFlags(tok, reg); out.flags += f.flags; out.closed += f.closed; if (f.flags < 1000) break; } }
+      try { for (var p = 0, f; p < 50; p++) { await keepLock(); f = await archiveFlags(tok, reg); out.flags += f.flags; out.closed += f.closed; if (f.flags < 1000) break; } }
       catch (e) { console.error('archive flags', e); out.errors.push('Flags: ' + e.message); }
       out.folders = reg.years;
       return out;
-    } finally { busy = false; }
+    } finally { await dropLock(); busy = false; }
   }
 
-  window.KArchive = { DRIVE_SCOPE: DRIVE_SCOPE, run: run, registry: registry, TABS: TABS };
+  var KArchive = window.KArchive = { DRIVE_SCOPE: DRIVE_SCOPE, run: run, registry: registry, TABS: TABS, lockWait: 1500 };
 })();
