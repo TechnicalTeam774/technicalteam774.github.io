@@ -107,6 +107,15 @@
     var hdr = bm ? st.rows[0].slice(0, 11) : ['Statement date'].concat(st.rows[0]);
     var data = st.rows.slice(1).map(function (r) { return bm ? r.slice(0, 11) : [sd].concat(r); });
     var idx = await days(head.tool), chd = idx[head.channel] = idx[head.channel] || {};
+    /* an old copy left behind when the line dropped after its new copy was written: take it out first */
+    var dups = (idx['~dup'] || []).filter(function (x) { return x.id === id && x.channel === head.channel; });
+    for (var q = 0; q < dups.length; q++) {
+      var x = dups[q], probe = await vals(tok, id, qt(tab) + '!A' + x.from + ':A' + x.to, 'FORMATTED_VALUE');
+      if (probe.length !== x.n || probe.some(function (r) { return String(r[0]) !== x.sdate; })) throw new Error(tab + ': rows ' + x.from + '–' + x.to + ' are not the old copy of ' + x.sdate + ' any more. Nothing was changed.');
+      await S(tok, 'POST', encodeURIComponent(id) + ':batchUpdate', { requests: [{ deleteDimension: { range: { sheetId: sid, dimension: 'ROWS', startIndex: x.from - 1, endIndex: x.to } } }] });
+      Object.keys(chd).forEach(function (d) { if (chd[d].id === id && chd[d].from > x.to) { chd[d].from -= x.n; chd[d].to -= x.n; } });
+      idx['~dup'].splice(idx['~dup'].indexOf(x), 1); await saveDays(head.tool);
+    }
     var mine = Object.keys(chd).filter(function (d) { return chd[d].id === id; });
     var lastRow = mine.reduce(function (m, d) { return Math.max(m, chd[d].to); }, 1);
     /* the sheet must look the way the index says, or nothing is touched */
@@ -141,13 +150,19 @@
         throw e;
       }
       if (old) {
-        await S(tok, 'POST', encodeURIComponent(id) + ':batchUpdate', { requests: [{ deleteDimension: { range: { sheetId: sid, dimension: 'ROWS', startIndex: old.from - 1, endIndex: old.to } } }] });
+        try { await S(tok, 'POST', encodeURIComponent(id) + ':batchUpdate', { requests: [{ deleteDimension: { range: { sheetId: sid, dimension: 'ROWS', startIndex: old.from - 1, endIndex: old.to } } }] }); }
+        catch (e) {                                                  // the new copy is in; note the old one so the next run takes it out
+          (idx['~dup'] = idx['~dup'] || []).push({ id: id, channel: head.channel, sdate: sd, from: old.from, to: old.to, n: old.n });
+          chd[sd] = { id: id, tab: tab, from: at, to: at + n - 1, n: n, net: bm ? null : st.net_cents };
+          await saveDays(head.tool); throw e;
+        }
         delete chd[sd]; shift(old.to + 1, -old.n);
       }
     } else {
       for (var k = 0; k < n; k += 20000) await append(tok, id, tab, data.slice(k, k + 20000));
     }
     chd[sd] = { id: id, tab: tab, from: at, to: at + n - 1, n: n, net: bm ? null : st.net_cents };
+    await saveDays(head.tool);                                       // the index knows the rows as soon as they are in
     /* tie-out: the rows now in the sheet for this date, and their neighbours */
     var chk = await vals(tok, id, qt(tab) + '!A' + Math.max(1, at - 1) + ':A' + (at + n), 'FORMATTED_VALUE'), off = at > 1 ? 1 : 0;
     var got = chk.slice(off, off + n).filter(function (r) { return String(r[0]) === sd; }).length;

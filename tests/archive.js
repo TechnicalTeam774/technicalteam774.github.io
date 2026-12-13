@@ -69,7 +69,7 @@ const KDB = {
 
 /* ------------------------------ in-memory Drive + Sheets ------------------------------ */
 const FILES = {};          // id → { name, mimeType, parents, tabs: [{ sheetId, title, rows }] }
-let seq = 0, CALLS = [], DENY = new Set(), FAIL_PUT = 0;
+let seq = 0, CALLS = [], DENY = new Set(), FAIL_PUT = 0, FAIL_IF = null;
 const colN = (s) => s.split('').reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
 function range(a1) {
   const i = a1.lastIndexOf('!'), tab = a1.slice(0, i).replace(/^'|'$/g, '').replace(/''/g, "'"), ref = a1.slice(i + 1);
@@ -93,6 +93,7 @@ const bad = (s, m) => ({ ok: false, status: s, json: async () => ({ error: { mes
 async function fetchFake(url, opt) {
   opt = opt || {}; const u = new URL(url), method = opt.method || 'GET', body = opt.body ? JSON.parse(opt.body) : null;
   CALLS.push(method + ' ' + u.pathname);
+  if (FAIL_IF && FAIL_IF(method, u, body)) { FAIL_IF = null; throw new TypeError('Failed to fetch'); }   // the line drops
   if (u.pathname === '/drive/v3/files' && method === 'POST') {
     const id = 'F' + (++seq); FILES[id] = { name: body.name, mimeType: body.mimeType, parents: body.parents || [], tabs: body.mimeType.endsWith('spreadsheet') ? [{ sheetId: 0, title: 'Sheet1', rows: [], cols: 26 }] : null };
     return ok({ id });
@@ -226,6 +227,25 @@ const netOf = (rows) => rows.slice(1).reduce((c, r) => c + win.cents(r[11]), 0);
   r = await KArchive.run({ token: 'gtok', scope: SCOPE });
   const bp3 = tab('BM POS 2026', 'BM POS'), bix3 = T.shared.find((x) => x.tool === 'rrn-check' && x.key === 'archive-days').value.pos;
   check('…and the next run adds the new row to the same day, in place', r.statements === 1 && bp3.slice(1).map((x) => x[0] + ':' + x[10]).join() === '2026-02-05:555,2026-02-05:556,2026-02-05:557,2026-06-30:600,2026-12-09:111,2026-12-09:222,2026-12-09:333' && bix3['2026-02-05'].to === 4 && bix3['2026-06-30'].from === 5 && bix3['2026-12-09'].to === 8, [r, bp3.map((x) => x[0] + ':' + x[10]), bix3]);
+  console.log('Archive: the line drops after the rows are written');
+  let put = false;
+  FAIL_IF = (m, u) => { if (m === 'PUT') put = true; return put && m === 'GET' && /\/values\//.test(u.pathname); };
+  await KVault.saveStatement({ tool: 'rrn-check', channel: 'pos', sdate: '2026-04-01', rows: [BM_H, bm('2026-04-01', '401', 'apr.xlsx')], mode: 'merge', keyCols: 11 });
+  r = await KArchive.run({ token: 'gtok', scope: SCOPE });
+  let bix4 = T.shared.find((x) => x.tool === 'rrn-check' && x.key === 'archive-days').value.pos;
+  check('a drop during the check after writing: the index already knows the new day', r.errors.length === 1 && bix4['2026-04-01'] && bix4['2026-04-01'].from === 5 && bix4['2026-06-30'].from === 6, [r, bix4]);
+  r = await KArchive.run({ token: 'gtok', scope: SCOPE });
+  check('…and the next run finds it there and adds nothing twice', !r.errors.length && tab('BM POS 2026', 'BM POS').filter((x) => x[0] === '2026-04-01').length === 1 && !T.statements.some((x) => x.sdate === '2026-04-01'), [r, tab('BM POS 2026', 'BM POS').map((x) => x[0])]);
+  FAIL_IF = (m, u, b) => m === 'POST' && b && b.requests && b.requests[0].deleteDimension;
+  await KVault.saveStatement({ tool: 'rrn-check', channel: 'pos', sdate: '2026-04-01', rows: [BM_H, bm('2026-04-01', '402', 'apr2.xlsx')], mode: 'merge', keyCols: 11 });
+  r = await KArchive.run({ token: 'gtok', scope: SCOPE });
+  const dupAt = T.shared.find((x) => x.tool === 'rrn-check' && x.key === 'archive-days').value['~dup'];
+  check('a drop while taking out the old copy: the old copy is noted', r.errors.length === 1 && dupAt && dupAt.length === 1 && tab('BM POS 2026', 'BM POS').filter((x) => x[0] === '2026-04-01').length === 3, [r, dupAt]);
+  await KVault.saveStatement({ tool: 'rrn-check', channel: 'pos', sdate: '2026-04-02', rows: [BM_H, bm('2026-04-02', '403', 'apr3.xlsx')], mode: 'merge', keyCols: 11 });
+  r = await KArchive.run({ token: 'gtok', scope: SCOPE });
+  const bp5 = tab('BM POS 2026', 'BM POS'), all5 = T.shared.find((x) => x.tool === 'rrn-check' && x.key === 'archive-days').value, ix5 = all5.pos;
+  const okIx = Object.keys(ix5).every((d) => bp5.slice(ix5[d].from - 1, ix5[d].to).every((x) => x[0] === d) && ix5[d].to - ix5[d].from + 1 === ix5[d].n);
+  check('…and the next run takes it out: each day once, in order, the index matches', !r.errors.length && !(all5['~dup'] || []).length && bp5.filter((x) => x[0] === '2026-04-01').map((x) => x[10]).sort().join() === '401,402' && okIx && bp5.slice(1).every((x, i, a) => !i || a[i - 1][0] <= x[0]), [r, bp5.map((x) => x[0] + ':' + x[10])]);
   FILES[bmf].tabs[0].rows.push(['2026-12-31', 'typed by hand']);
   await KVault.saveStatement({ tool: 'rrn-check', channel: 'pos', sdate: '2026-03-01', rows: [BM_H, bm('2026-03-01', '700', 'mar.xlsx')], mode: 'merge', keyCols: 11 });
   r = await KArchive.run({ token: 'gtok', scope: SCOPE });
