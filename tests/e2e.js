@@ -427,9 +427,11 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
       const L = (o) => Object.assign({ knames: [], kmids: [], n: 0, cr: 0, diff: 0, hint: '', tx: [], credits: [] }, o);
       NBE.setCh('pos');
       NBE.state.memo = { sig: 'x', res: [{ ch: 'pos', sd: '2026-12-09', vd: '2026-12-08', lines: [
-        L({ mid: '001555080017', raw: '001555080017', bname: 'SHOP A', ms: null, bank: 676600, st: 'bank', credits: [{ td: '2026-12-09', vd: '2026-12-08', desc: 'Credit Batch EOD File-SHOP A 001555080017', amt: 676600 }] }),
+        L({ mid: '001555080017', raw: '001555080017', bname: 'SHOP A', ms: null, bank: 676600, st: 'bank', credits: [{ td: '2026-12-09', vd: '2026-12-08', ref: '7829275263430153', desc: 'Credit Batch EOD File-SHOP A 001555080017', amt: 676600, dc: 'Cr', cur: 'EGP' }] }),
         L({ mid: '001555022017', raw: '001555022017', bname: 'SHOP B', ms: null, bank: 213470, st: 'bank' }),
-        L({ mid: '001555758031', raw: 'MER001555758031', bname: 'SHOP C', ms: 98, bank: null, st: 'unpaid', tx: [{ sd: '2026-12-09', midRaw: 'MER001555758031', bname: 'SHOP C', cur: 'EGP', card: '540725******9496', td: '2026-12-08', appr: '209115', amt: 100, net: 98 }] }),
+        L({ mid: '001555758031', raw: 'MER001555758031', bname: 'SHOP C', ms: 98, bank: null, st: 'unpaid', tx: [{ sd: '2026-12-09', midRaw: 'MER001555758031', bname: 'SHOP C', cur: 'EGP', card: '540725******9496', td: '2026-12-08', appr: '209115', amt: 100, net: 98,
+          head: ['Merchant Name', 'Statement Date', 'Merchant Number', 'Currency', 'Trans. Amount', 'Trans. Net Value', 'ID', 'Status'], row: ['SHOP C', '9 12 2026', 'MER001555758031', 'EGP', '1.00', '0.98', 'K-1', 'MATCHED'],
+          m: { name: 0, sdate: 1, mid: 2, cur: 3, amt: 4, net: 5, kid: 6, status: 7 } }] }),
         L({ mid: '001555000001', raw: '001555000001', bname: 'SHOP D', ms: 1000, bank: 900, st: 'diff' })] }] };
       const cs = ['001555080017|bank|676600', '001555022017|bank|213470', '001555758031|unpaid|98', '001555000001|diff|0'].map((x) => { const p = x.split('|'); return { ch: 'pos', sd: '2026-12-09', vd: '2026-12-08', mid: p[0], raw: p[0], type: p[1], bank: +p[2], ms: +p[2], name: '' }; });
       NBE.openMail(cs);
@@ -458,11 +460,14 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('missing-statement draft: subject, To, Cc and sheet name', m0.subject === 'POS Missing Merchant statement - 09 Dec 2026' && m0.to === 'pos.ms@bank.test' && m0.cc === 'acq@bank.test, team@kashier.test' && m0.file === 'Missing NBE POS 09 Dec-26.xlsx' && GMAIL[0].type === 'message/rfc822', { s: m0.subject, to: m0.to, cc: m0.cc, f: m0.file });
     check('its message asks for the statements and names the parent MID', /We have not yet received the merchant statements/.test(m0.body) && /"001555017"/.test(m0.body), m0.body);
     const xl = await nb.evaluate(async (b64) => { const u8 = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); const r = await SHEET.read(new File([u8], 'x.xlsx')); return r.sheets.map((s) => ({ name: s.name, rows: s.rows.map((row) => row.map((v) => v instanceof Date ? v.toISOString().slice(0, 10) : v)) })); }, m0.att.toString('base64'));
-    check('the attached sheet has details and parent mid, with the amounts', xl.length === 2 && xl[0].name === 'details' && xl[0].rows.length === 3 && String(xl[0].rows[0]) === 'Statement Date,Missing MID,Amount' && xl[0].rows[1][2] === 6766 && xl[1].name === 'parent mid' && String(xl[1].rows[1]) === '001555017', xl);
+    check('bank-only lines go in the bank statement layout', xl.length === 1 && String(xl[0].rows[0]) === 'Transaction Date,Value Date,Transaction Reference No.,Description,Currency,Amount,Debit/Credit' && xl[0].rows.length === 3 &&
+      JSON.stringify(xl[0].rows[1]) === JSON.stringify(['2026-12-09', '2026-12-08', '7829275263430153', 'Credit Batch EOD File-SHOP A 001555080017', 'EGP', 6766, 'Cr']), xl);
     const sheetXml = (() => { const i = m0.att.indexOf('<worksheet'); return i >= 0 ? m0.att.slice(i, i + 6000).toString('latin1') : ''; })();
     check('the attached sheet has no header colors or bold', sheetXml && !/ s="1"| s="6"| s="8"/.test(sheetXml), sheetXml.slice(0, 300));
     check('unreceived-funds draft goes to its own contacts with the statement lines', m1.subject === 'Urgent: Unreceived Funds - Request for Settlement 09 Dec 2026' && m1.to === 'pos.funds@bank.test' && m1.cc === 'team@kashier.test' && m1.file === 'Unsettled NBE POS 09 Dec-26.xlsx' && /has been received in the merchant statement/.test(m1.body), { s: m1.subject, to: m1.to, cc: m1.cc, f: m1.file });
     const lk = await until(async () => (await nb.$$('#mailGm a[href*="mail.google.com"]')).length === 2); const lg = (await nb.evaluate(() => (JSON.parse(localStorage.getItem('kfo.log.inbox') || '[]')).filter((e) => e.action === 'Bank draft created').length));
+    const xl1 = await nb.evaluate(async (b64) => { const u8 = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); const r = await SHEET.read(new File([u8], 'x.xlsx')); return r.sheets.map((s) => s.rows); }, m1.att.toString('base64'));
+    check('unpaid lines go as the merchant statement rows, as they came, without Kashier columns', JSON.stringify(xl1) === JSON.stringify([[['Merchant Name', 'Statement Date', 'Merchant Number', 'Currency', 'Trans. Amount', 'Trans. Net Value'], ['SHOP C', '9 12 2026', 'MER001555758031', 'EGP', '1.00', '0.98']]]), xl1);
     check('each draft links to Gmail', lk, await nb.innerHTML('#mailGm'));
     check('each draft is in the log', lg === 2 || await until(() => DB.activity.filter((a) => a.action === 'Bank draft created').length === 2, 10000), DB.activity.map((a) => a.action));
     await shot(nb, 'nbe-gmail-done');

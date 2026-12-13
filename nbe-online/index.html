@@ -333,7 +333,7 @@ function bankTable(sheets) {
       var ks = (rows[r] || []).map(nk);
       if (ks.indexOf('valuedate') >= 0 && ks.indexOf('description') >= 0 && (ks.indexOf('amount') >= 0 || ks.indexOf('credit') >= 0)) {
         var at = function (k) { return ks.indexOf(k); };
-        return { rows: rows, hi: r, c: { td: at('transactiondate'), vd: at('valuedate'), ref: ks.findIndex(function (k) { return /^transactionreference/.test(k) || k === 'reference' || k === 'refno'; }), desc: at('description'), amt: at('amount'), dc: ks.findIndex(function (k) { return k === 'debitcredit' || k === 'drcr' || k === 'crdr'; }), cr: at('credit'), dr: at('debit') } };
+        return { rows: rows, hi: r, c: { td: at('transactiondate'), vd: at('valuedate'), ref: ks.findIndex(function (k) { return /^transactionreference/.test(k) || k === 'reference' || k === 'refno'; }), desc: at('description'), amt: at('amount'), dc: ks.findIndex(function (k) { return k === 'debitcredit' || k === 'drcr' || k === 'crdr'; }), cr: at('credit'), dr: at('debit'), cur: at('currency') } };
       }
     }
   }
@@ -670,7 +670,8 @@ function msTx(ch) {
       var dupAt = idk && ids[idk] !== undefined ? ids[idk] : -1;
       if (dupAt >= 0) { out.dupTx++; if (!(out.tx[dupAt].nm && !nm)) continue; }   /* the same Kashier row twice: keep the matched copy */
       var tx = { sd: sd, mid: mid, midRaw: midRaw, bname: isK ? (nm ? nmName : '') : nmName, kname: isK && !nm ? nmName : '', kmid: kmid, ktx: kt, kid: kid, status: st, nm: nm,
-        card: String(sv(g('card'))), td: pdate(g('tdate'), tdMdy), appr: String(sv(g('appr')) !== '' ? sv(g('appr')) : sv(g('batch'))), amt: cents(g('amt')), net: cents(g('net')), cur: String(sv(g('cur'))) };
+        card: String(sv(g('card'))), td: pdate(g('tdate'), tdMdy), appr: String(sv(g('appr')) !== '' ? sv(g('appr')) : sv(g('batch'))), amt: cents(g('amt')), net: cents(g('net')), cur: String(sv(g('cur'))),
+        row: row, head: t.rows[t.hi], m: m };   /* the statement row as it came, for the bank email */
       if (dupAt >= 0) out.tx[dupAt] = tx; else { if (idk) ids[idk] = out.tx.length; out.tx.push(tx); }
     }
   });
@@ -705,7 +706,7 @@ function bankData(ch) {
       if (rk) { if (refs[rk]) { out.dup++; continue; } refs[rk] = 1; }
       var mt = SETTLE.exec(desc), tok = null, name = '';
       if (mt) { var body = mt[2].trim(), toks = body.split(/\s+/); tok = toks[toks.length - 1]; if (MIDTOK.test(tok)) name = body.slice(0, body.length - tok.length).trim(); else tok = null; }
-      var line = { vd: vd || td, td: td || vd, ref: ref, desc: desc, amt: credit ? amt : -amt, dc: credit ? 'Cr' : 'Dr', file: fe.name };
+      var line = { vd: vd || td, td: td || vd, ref: ref, desc: desc, amt: credit ? amt : -amt, dc: credit ? 'Cr' : 'Dr', file: fe.name, cur: c.cur >= 0 ? String(sv(cellAt(row, c.cur))) : '' };
       if (tok) { var mid = nmid(tok); line.mid = mid; line.midRaw = tok; line.name = name; line.inScope = C.rec(mid); out.lines.push(line); }
       else out.other.push(line);
     }

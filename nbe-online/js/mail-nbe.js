@@ -34,21 +34,14 @@
   var KINDS = {
     'online|bank': {
       title: 'Missing from merchant statement', subject: function (sd) { return 'Add Merchants to online daily statement - ' + long(sd); },
-      file: function (sd) { return 'Missing St. NBE Online ' + short(sd) + '.xlsx'; },
+      file: function (sd, lines) { return allInst(lines) ? 'Missing TKST MID ' + long(sd) + '.xlsx' : 'Missing St. NBE Online ' + short(sd) + '.xlsx'; },
       body: function () {
         return 'Dears,\nGood day,\n\nCould you please provide the missing statements for the attached transactions.\n\n' +
           'Additionally, we have noticed that statements for the MIDs listed in the attached file have been consistently missing on a daily basis. ' +
           'We would appreciate it if you could update your database to include these MIDs to help prevent this issue from recurring.\n\n' +
           'Thank you in advance for your support.\n\n' + SIGN();
       },
-      tabs: function (sd, vd, lines) {
-        var rows = [['Transaction Date', 'Value Date', 'Description', 'Currency', 'Debit', 'Credit', 'MID']];
-        lines.forEach(function (L) {
-          if (L.credits && L.credits.length) L.credits.forEach(function (c) { rows.push([asDate(c.td), asDate(c.vd), c.desc, 'EGP', c.amt < 0 ? egp(-c.amt) : '', c.amt > 0 ? egp(c.amt) : '', L.raw]); });
-          else rows.push(['', asDate(vd), '', 'EGP', L.bank < 0 ? egp(-L.bank) : '', L.bank > 0 ? egp(L.bank) : '', L.raw]);
-        });
-        return [{ name: 'Sheet1', rows: rows }];
-      }
+      tabs: function (sd, vd, lines) { return [{ name: 'Sheet1', rows: bankRows(vd, lines) }]; }
     },
     'pos|bank': {
       title: 'Missing from merchant statement', subject: function (sd) { return 'POS Missing Merchant statement - ' + long(sd); },
@@ -60,12 +53,7 @@
           ' and ensure they are added to your database. This will help minimise missing merchant statements on a daily basis.\n\n' +
           'Thank you for your support and cooperation. We look forward to your prompt response.\n\n' + SIGN();
       },
-      tabs: function (sd, vd, lines) {
-        var det = [['Statement Date', 'Missing MID', 'Amount']], par = [['Missing MID']];
-        lines.forEach(function (L) { det.push([asDate(sd), L.raw, egp(L.bank)]); });
-        uniq(lines.map(function (L) { return parentMid(L.raw); })).forEach(function (m) { par.push([m]); });
-        return [{ name: 'details', rows: det }, { name: 'parent mid', rows: par }];
-      }
+      tabs: function (sd, vd, lines) { return [{ name: 'Sheet1', rows: bankRows(vd, lines) }]; }
     },
     'pos|unpaid': {
       title: 'Not paid by the bank', subject: function (sd) { return 'Urgent: Unreceived Funds - Request for Settlement ' + long(sd); },
@@ -88,9 +76,30 @@
       tabs: function (sd, vd, lines) { return [{ name: 'Sheet1', rows: msRows(sd, lines) }]; }
     }
   };
+  function allInst(lines) { return lines.length > 0 && lines.every(function (L) { return /^IN[A-Z]/i.test(String(L.raw || L.mid)); }); }
+  /* bank lines the merchant statement lacks, in the bank statement's own layout */
+  function bankRows(vd, lines) {
+    var rows = [['Transaction Date', 'Value Date', 'Transaction Reference No.', 'Description', 'Currency', 'Amount', 'Debit/Credit']];
+    lines.forEach(function (L) {
+      if (L.credits && L.credits.length) L.credits.forEach(function (c) { rows.push([asDate(c.td), asDate(c.vd), String(c.ref || ''), c.desc, c.cur || 'EGP', egp(Math.abs(c.amt)), c.dc || (c.amt < 0 ? 'Dr' : 'Cr')]); });
+      else rows.push(['', asDate(vd), '', 'Credit Batch EOD File-' + (L.bname ? L.bname + '  ' : '') + L.raw, 'EGP', egp(Math.abs(L.bank || 0)), (L.bank || 0) < 0 ? 'Dr' : 'Cr']);
+    });
+    return rows;
+  }
   function uniq(a) { var s = {}, o = []; a.forEach(function (x) { if (x && !s[x]) { s[x] = 1; o.push(x); } }); return o; }
   /* merchant-statement lines the bank did not pay, in the statement's own columns */
+  var KCOL = { kid: 1, kmid: 1, ktx: 1, status: 1 };
   function msRows(sd, lines) {
+    var first = null; lines.some(function (L) { return (L.tx || []).some(function (t) { if (t.row && t.head && t.m) { first = t; return true; } }); });
+    if (first) {
+      var ms = Object.keys(first.m).filter(function (k) { return !KCOL[k]; }).map(function (k) { return first.m[k]; });
+      var ks = Object.keys(first.m).filter(function (k) { return KCOL[k]; }).map(function (k) { return first.m[k]; });
+      var last = Math.max.apply(null, ms), cols = [];
+      for (var i = 0; i <= last; i++) if (ks.indexOf(i) < 0) cols.push(i);
+      var out = [cols.map(function (i) { return first.head[i] == null ? '' : first.head[i]; })];
+      lines.forEach(function (L) { (L.tx || []).forEach(function (t) { if (t.row) out.push(cols.map(function (i) { var v = t.row[i]; return v == null ? '' : v; })); }); });
+      return out;
+    }
     var rows = [['Merchant Name', 'Statement Date', 'Merchant Number', 'Currency', 'Card Holder No.', 'Trans. Date', 'Trans. Approval No.', 'Trans. Amount', 'Trans. Net Value']];
     lines.forEach(function (L) {
       if (L.tx && L.tx.length) L.tx.forEach(function (t) { rows.push([t.bname || L.bname || '', asDate(t.sd || sd), t.midRaw || L.raw, t.cur || 'EGP', t.card, asDate(t.td), t.appr, egp(t.amt), egp(t.net)]); });
@@ -130,7 +139,7 @@
     });
     return Object.keys(groups).sort().map(function (k) {
       var g = groups[k], K = KINDS[g.ch + '|' + g.type], who = contactsFor(g.ch, g.type);
-      g.kind = K; g.subject = K.subject(g.sd); g.file = K.file(g.sd); g.body = K.body(g.sd, g.vd, g.lines);
+      g.kind = K; g.subject = K.subject(g.sd); g.file = K.file(g.sd, g.lines); g.body = K.body(g.sd, g.vd, g.lines);
       g.to = who.to; g.cc = who.cc;
       g.total = g.lines.reduce(function (a, L) { return a + ((g.type === 'bank' ? L.bank : L.ms) || 0); }, 0);
       return g;
