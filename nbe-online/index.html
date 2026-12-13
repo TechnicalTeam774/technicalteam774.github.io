@@ -974,6 +974,14 @@ function saveNm(ch, ms) {
   if (dirty) { lsSet(NM, reg); renderBadges(); if (window.NV) NV.sync(ch); }
   logs.forEach(function (x) { KFO.log(x[0], x[1]); });
 }
+/* what the bank email needs later: the bank lines, or the statement rows as they came (JSON text) */
+function caseDetail(l) {
+  var d = {};
+  if (l.st === 'bank' || l.st === 'diff') d.credits = l.credits.map(function (c) { return { td: c.td, vd: c.vd, ref: c.ref, desc: c.desc, amt: c.amt, dc: c.dc, cur: c.cur }; });
+  var t0 = l.tx.filter(function (t) { return t.row && t.head; })[0];
+  if (l.st === 'unpaid' && t0) { d.head = t0.head; d.m = t0.m; d.rows = l.tx.filter(function (t) { return t.row; }).map(function (t) { return t.row.map(function (v) { return v instanceof Date ? KFO.dmy(v) : v; }); }); }
+  return JSON.stringify(d);
+}
 function saveRuns(ch, res) {
   var now = Date.now(), me = who();
   var runs = lsGet(RUNS, {}) || {}, cases = lsGet(CASES, {}) || {};
@@ -1004,7 +1012,7 @@ function saveRuns(ch, res) {
         return;
       }
       if (!c) { c = cases[k] = { ch: ch, sd: R.sd, mid: l.mid, found: now, state: 'open', by: me }; dirty.cases = true; }
-      var upd = { vd: R.vd, raw: l.raw, type: l.st, name: l.bname, kname: l.knames.join(' · '), ms: l.ms, bank: l.bank, diff: l.ms === null || l.bank === null ? null : l.diff, note: l.hint };
+      var upd = { vd: R.vd, raw: l.raw, type: l.st, name: l.bname, kname: l.knames.join(' · '), ms: l.ms, bank: l.bank, diff: l.ms === null || l.bank === null ? null : l.diff, note: l.hint, det: caseDetail(l) };
       Object.keys(upd).forEach(function (f) { if (c[f] !== upd[f]) { c[f] = upd[f]; dirty.cases = true; } });
       if (c.state === 'void' || (c.state === 'resolved' && c.resolvedBy === 'reconciliation')) { c.state = c.sentAt ? 'sent' : 'open'; delete c.resolvedAt; delete c.resolvedBy; dirty.cases = true; }
     });
@@ -1058,6 +1066,7 @@ function renderFollow() {
   var nsel = Object.keys(S.sel.cases).filter(function (k) { return S.sel.cases[k]; }).length;
   h += '<div class="nb-bulk"' + (cs.length ? '' : ' hidden') + '><span class="k-sm k-faint">' + (nsel ? nsel + ' selected' : 'Select rows, or') + '</span>' +
     '<button class="k-btn k-btn-sm k-btn-primary" type="button" id="cMail">' + (nsel ? 'Email the bank' : 'Email the bank about all not sent') + '</button>' +
+    '<button class="k-btn k-btn-sm" type="button" id="cXl">' + (nsel ? 'Download for the bank' : 'Download all not sent') + '</button>' +
     '<button class="k-btn k-btn-sm" type="button" id="cSent"' + (nsel ? '' : ' disabled') + '>Mark sent</button>' +
     '<button class="k-btn k-btn-sm" type="button" id="cRes"' + (nsel ? '' : ' disabled') + '>Mark resolved</button>' +
     '<button class="k-btn k-btn-sm" type="button" id="cOpen"' + (nsel ? '' : ' disabled') + '>Back to not sent</button></div></div>';
@@ -1101,6 +1110,11 @@ function wireFollow(shown, nshown) {
   var ac = box.querySelector('[data-allc]'); if (ac) { ac.checked = shown.length > 0 && shown.every(function (c) { return S.sel.cases[c.key]; }); ac.onchange = function () { shown.forEach(function (c) { S.sel.cases[c.key] = ac.checked; }); renderFollow(); }; }
   var an = box.querySelector('[data-alln]'); if (an) { an.checked = nshown.length > 0 && nshown.every(function (x) { return S.sel.nm[x.key]; }); an.onchange = function () { nshown.forEach(function (x) { S.sel.nm[x.key] = an.checked; }); renderFollow(); }; }
   var selC = function () { var cs = lsGet(CASES, {}) || {}; return Object.keys(S.sel.cases).filter(function (k) { return S.sel.cases[k] && cs[k]; }).map(function (k) { var c = cs[k]; c.key = k; return c; }); };
+  if ($('cXl')) $('cXl').onclick = function () {
+    var list = selC(); if (!list.length) list = caseList(S.ch).filter(function (c) { return c.state === 'open'; });
+    if (!list.length) { KFO.toast('Nothing open to download', 'warn'); return; }
+    if (window.NBEMail) NBEMail.download(list);
+  };
   if ($('cMail')) $('cMail').onclick = function () {
     var list = selC(); if (!list.length) list = caseList(S.ch).filter(function (c) { return c.state === 'open'; });
     if (!list.length) { KFO.toast('Nothing open to email', 'warn'); return; }

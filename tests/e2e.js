@@ -473,6 +473,30 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await shot(nb, 'nbe-gmail-done');
     await nb.evaluate(() => document.getElementById('mailDlg').close());
 
+
+    /* Follow-up: download the selected rows for the bank, in the email-attachment layouts */
+    console.log('NBE follow-up download');
+    await nb.evaluate(() => {
+      const det1 = JSON.stringify({ credits: [{ td: '2026-12-09', vd: '2026-12-08', ref: '7829275263430153', desc: 'Credit Batch EOD File-SHOP A 001555000088', amt: 15805058, dc: 'Cr', cur: 'EGP' }] });
+      const det2 = JSON.stringify({ head: ['Merchant Name', 'Statement Date', 'Merchant Number', 'Trans. Net Value', 'ID'], m: { name: 0, sdate: 1, mid: 2, net: 3, kid: 4 }, rows: [['SHOP C', '9 12 2026', 'MER001555758031', '23,724.00', 'K-9']] });
+      localStorage.setItem('nbe.cases', JSON.stringify({
+        'pos|2026-12-09|001555000088': { ch: 'pos', sd: '2026-12-09', vd: '2026-12-08', mid: '001555000088', raw: '001555000088', type: 'bank', name: 'SHOP A', bank: 15805058, ms: null, state: 'open', found: Date.now(), det: det1 },
+        'pos|2026-12-09|001555758031': { ch: 'pos', sd: '2026-12-09', vd: '2026-12-08', mid: '001555758031', raw: 'MER001555758031', type: 'unpaid', name: 'SHOP C', ms: 2372400, bank: null, state: 'open', found: Date.now(), det: det2 } }));
+      NBE.setCh('pos'); NBE.setTab('follow');
+    });
+    check('Follow-up has a download button next to Email the bank', await until(async () => !!(await nb.$('#cXl'))));
+    const dls = [];
+    nb.on('download', (d) => dls.push(d));
+    await nb.click('#cXl');
+    await until(() => dls.length === 2, 8000);
+    const names = dls.map((d) => d.suggestedFilename()).sort();
+    check('one file per kind, named as in the emails', JSON.stringify(names) === JSON.stringify(['Missing NBE POS 09 Dec-26.xlsx', 'Unsettled NBE POS 09 Dec-26.xlsx']), names);
+    const readDl = async (d) => { const buf = fs.readFileSync(await d.path()); return nb.evaluate(async (b64) => { const u8 = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); const r = await SHEET.read(new File([u8], 'x.xlsx')); return r.sheets.map((s) => s.rows.map((row) => row.map((v) => v instanceof Date ? v.toISOString().slice(0, 10) : v))); }, buf.toString('base64')); };
+    const byName = {}; for (const d of dls) byName[d.suggestedFilename()] = await readDl(d);
+    const bk = byName['Missing NBE POS 09 Dec-26.xlsx'], un = byName['Unsettled NBE POS 09 Dec-26.xlsx'];
+    check('missing-from-statement file: the bank line with its reference', bk && JSON.stringify(bk[0][1]) === JSON.stringify(['2026-12-09', '2026-12-08', '7829275263430153', 'Credit Batch EOD File-SHOP A 001555000088', 'EGP', 158050.58, 'Cr']), bk);
+    check('not-paid file: the statement row as it came, no Kashier columns', un && JSON.stringify(un[0]) === JSON.stringify([['Merchant Name', 'Statement Date', 'Merchant Number', 'Trans. Net Value'], ['SHOP C', '9 12 2026', 'MER001555758031', '23,724.00']]), un);
+    await nb.evaluate(() => { localStorage.removeItem('nbe.cases'); NBE.setTab('build'); });
     /* NBE Online refunds: "300.00 CR" goes to Kashier's tool as -300.00 */
     console.log('NBE refunds (CR)');
     await nb.evaluate(() => { NBE.setTab('build'); NBE.setCh('online'); NBE.state.f.online.ms = []; NBE.render(); });

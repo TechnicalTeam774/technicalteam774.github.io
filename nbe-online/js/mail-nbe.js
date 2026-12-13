@@ -126,6 +126,12 @@
   }
 
   /* ---------- the plan for the day: one draft per kind that has MIDs ---------- */
+  /* a follow-up from an earlier day: its saved bank lines or statement rows */
+  function fromCase(c) {
+    var d = {}; try { d = JSON.parse(c.det || '{}') || {}; } catch (e) {}
+    return { mid: c.mid, raw: c.raw, bname: c.name, ms: c.ms, bank: c.bank, credits: d.credits || [],
+      tx: (d.rows || []).map(function (r) { return { row: r, head: d.head, m: d.m }; }) };
+  }
   function planFor(cases) {
     var st = window.NBE.state, res = st.memo && st.memo.res ? st.memo.res : [];
     var ch = cases[0].ch, groups = {};
@@ -134,7 +140,7 @@
       var R = res.filter(function (r) { return r.ch === ch && r.sd === c.sd; })[0];
       var L = R ? R.lines.filter(function (l) { return l.mid === c.mid; })[0] : null;
       var g = groups[c.sd + '|' + c.type] || (groups[c.sd + '|' + c.type] = { ch: ch, sd: c.sd, vd: c.vd, type: c.type, lines: [], keys: [] });
-      g.lines.push(L || { mid: c.mid, raw: c.raw, bname: c.name, ms: c.ms, bank: c.bank, tx: [], credits: [] });
+      g.lines.push(L || fromCase(c));
       g.keys.push(c.key || (c.ch + '|' + c.sd + '|' + c.mid));
     });
     return Object.keys(groups).sort().map(function (k) {
@@ -311,5 +317,17 @@
     M.nsBusy = false; paintMissing();
   }
 
-  window.NBEMail = { paintMissing: paintMissing, noStatement: noStatement,  plan: plan, parentMid: parentMid, kinds: KINDS, planFor: planFor, mime: mime, _m: M, _setContacts: function (c) { M.contacts = c; M.loaded = true; } };
+  /* the same sheets as the email attachments, downloaded: one file per kind */
+  function download(cases) {
+    var plan = planFor(cases), diffN = cases.filter(function (c) { return c.type === 'diff'; }).length;
+    if (!plan.length) { KFO.toast(diffN ? 'Amount differences have no bank sheet — use Email the bank → Copy message.' : 'Nothing missing or unpaid selected.', 'warn'); return; }
+    plan.forEach(function (g) {
+      SHEET.write(g.kind.tabs(g.sd, g.vd, g.lines).map(function (t) { return { name: t.name, head: [], rows: t.rows, freeze: false, autofilter: false }; }), g.file);
+      KFO.log('Bank sheet downloaded', window.NBE.CH[g.ch].name + ' ' + long(g.sd) + ' · ' + g.file + ' · ' + g.lines.length + ' MID' + (g.lines.length > 1 ? 's' : ''));
+    });
+    KFO.toast(plan.length + ' file' + (plan.length > 1 ? 's' : '') + ' downloaded' + (diffN ? ' · ' + diffN + ' amount difference' + (diffN > 1 ? 's' : '') + ' not included' : ''));
+    return plan.map(function (g) { return g.file; });
+  }
+
+  window.NBEMail = { download: download, fromCase: fromCase,  paintMissing: paintMissing, noStatement: noStatement,  plan: plan, parentMid: parentMid, kinds: KINDS, planFor: planFor, mime: mime, _m: M, _setContacts: function (c) { M.contacts = c; M.loaded = true; } };
 })();
