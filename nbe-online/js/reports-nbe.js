@@ -2,7 +2,7 @@
    After step 2 the tool already knows, for each statement day:
      Not matched  Kashier's NOT_MATCHED rows (count of MIDs and transactions)
      Chargebacks  bank statement debits whose description has a part that
-                  starts with "CB" (e.g. "Debit Batch EOD File-CB Master …",
+                  starts with "CB", less those already in the uploaded sheet (e.g. "Debit Batch EOD File-CB Master …",
                   "Misc Customer Debit-CB Master …"). They carry no MID.
    From that it prepares, as Gmail DRAFTS only (nothing is sent):
      Finance  "NBE POS|Online Reconciliation - DD Mon YYYY", the REC file
@@ -34,8 +34,42 @@
       (D.nm || []).forEach(function (t) { out.nmTx++; out.nmTot += t.net || 0; var m = String(t.midRaw || t.mid || ''); if (m && !mids[m]) { mids[m] = 1; out.nmMids.push(m); } });
       (D.off || []).forEach(function (l) { if (!isCb(l)) return; if (l.amt < 0) out.cb.push({ sd: D.sd, line: l }); else out.cbCr++; });
     });
+    /* chargebacks whose MIDs were already found and added to the reconciliation sheet are not asked for again */
+    var found = cbInRec(out.ch, out.cb);
+    out.cbFound = out.cb.filter(function (c, i) { return found[i]; });
+    out.cb = out.cb.filter(function (c, i) { return !found[i]; });
     out.cbTot = out.cb.reduce(function (a, x) { return a - x.line.amt; }, 0);
+    out.cbFoundTot = out.cbFound.reduce(function (a, x) { return a - x.line.amt; }, 0);
     return out;
+  }
+  /* A CB line ("…-CB Master 01112026 - AUTH (111111) - 1111") is found in the uploaded
+     reconciliation sheet when one row there has a Kashier MID (MID-…), the same amount
+     (sign ignored), and the card ending in the same 4 digits or the same AUTH code.
+     Each sheet row is used for one CB line only. */
+  var KMID = /^MID-\d+-\d+$/i;
+  function cbInRec(ch, cbs) {
+    var hit = cbs.map(function () { return false; });
+    if (!cbs.length || !window.NBE || !NBE.state.f[ch]) return hit;
+    var rows = [];
+    (NBE.state.f[ch].rm || []).forEach(function (fe) { ((fe.data && fe.data.sheets) || []).forEach(function (sh) { (sh.rows || []).forEach(function (r) {
+      var cells = (r || []).map(function (v) { return v == null ? '' : v instanceof Date ? '' : String(v).trim(); });
+      if (cells.some(function (v) { return KMID.test(v); })) rows.push(cells);
+    }); }); });
+    var used = {};
+    cbs.forEach(function (c, i) {
+      var d = String(c.line.desc || ''), amt = Math.abs(c.line.amt);
+      var l4 = (/-\s*(\d{4})\s*$/.exec(d) || [])[1], auth = (/AUTH\s*\(\s*(\d+)\s*\)/i.exec(d) || [])[1];
+      if (!l4 && !auth) return;
+      for (var k = 0; k < rows.length; k++) {
+        if (used[k]) continue;
+        var r = rows[k];
+        var sameAmt = r.some(function (v) { return /^-?[\d,]+(\.\d+)?( ?CR)?$/i.test(v) && Math.abs(NBE.cents(v)) === amt; });
+        if (!sameAmt) continue;
+        var key = r.some(function (v) { return (l4 && /\d{4}$/.test(v) && /[*xX]/.test(v) && v.slice(-4) === l4) || (auth && v.replace(/^0+/, '') === auth.replace(/^0+/, '')); });
+        if (key) { used[k] = 1; hit[i] = true; return; }
+      }
+    });
+    return hit;
   }
 
   /* ---------- wording, as the team writes it ---------- */
@@ -106,7 +140,7 @@
   /* ---------- the card under the day cards ---------- */
   function paint(last) {
     var box = $('nbRep'); if (!box || !last || !window.NBEMail) return;
-    var x = read(last), key = x.ch + '|' + x.sds.join() + '|' + x.nmTx + '|' + x.cb.length;
+    var x = read(last), key = x.ch + '|' + x.sds.join() + '|' + x.nmTx + '|' + x.cb.length + '|' + x.cbFound.length;
     R.x = x; R.last = last;
     if (R.key !== key) { R.key = key; R.plan = []; R.loading = true; NBEMail.loadContacts(true).then(function () { R.loading = false; R.plan = planFor(x); draw(); }); }
     draw();
@@ -116,7 +150,8 @@
     var h = '<div class="k-card"><div class="k-card-h"><div><div class="k-eyebrow">Read from this reconciliation</div><b style="font-size:13.5px">Emails to Finance and Risk</b></div><span class="k-spacer"></span><span class="k-sm k-faint">Saved as Gmail drafts only — nothing is sent.</span></div><div class="k-card-b">';
     h += '<div class="k-stats">' +
       stat('Not Matched MIDs', String(x.nmMids.length), x.nmTx ? plural(x.nmTx, 'transaction') + ' · EGP ' + money(x.nmTot) : 'none in Kashier’s export') +
-      stat('Chargebacks (CB)', String(x.cb.length), x.cb.length ? 'EGP ' + money(x.cbTot) + ' · MIDs missing' : 'none in the bank statement') + '</div>';
+      stat('Chargebacks missing MIDs', String(x.cb.length), x.cb.length ? 'EGP ' + money(x.cbTot) + (x.cbFound.length ? ' · ' + x.cbFound.length + ' already found' : '') : x.cbFound.length ? 'all ' + x.cbFound.length + ' already in the sheet' : 'none in the bank statement') + '</div>';
+    if (x.cbFound.length) h += '<div class="k-note">' + plural(x.cbFound.length, 'chargeback') + ' (EGP ' + money(x.cbFoundTot) + ') already ' + (x.cbFound.length === 1 ? 'has its MID' : 'have their MIDs') + ' in the reconciliation sheet, so ' + (x.cbFound.length === 1 ? 'it is' : 'they are') + ' not asked for again.</div>';
     if (x.cbCr) h += '<div class="k-note">' + plural(x.cbCr, 'CB credit line') + ' on the bank statement ' + (x.cbCr === 1 ? 'is' : 'are') + ' not a chargeback debit and ' + (x.cbCr === 1 ? 'is' : 'are') + ' left out of the Risk sheet.</div>';
     if (R.loading) h += '<div class="k-sm k-faint">Loading the recipients…</div>';
     R.plan.forEach(function (g, i) {
