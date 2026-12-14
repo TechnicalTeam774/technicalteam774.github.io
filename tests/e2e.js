@@ -639,7 +639,8 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
         'online|K-3': { ch: 'online', id: 'K-3', sd: '2026-12-10', mid: '001116105928', raw: 'MER001116105928', name: 'SHOP O', card: '438877******7923', td: '2026-12-09', appr: '001234', amt: 5000, net: 4950, found: t, state: 'open', by: 'owner@example.com' } }));
       NBE.setCh('pos'); NBE.setTab('follow');
     });
-    check('Follow-up shows not-matched totals only (no transaction table)', await until(async () => /Not in the sheet yet\s*2/.test(await nb.textContent('#fOut'))) && !(await nb.$('#nXl')) && /1,485\.00|1485\.00/.test(await nb.textContent('#fOut')), await nb.textContent('#fOut'));
+    check('Follow-up shows not-matched totals', await until(async () => /Not in the sheet yet\s*2/.test(await nb.textContent('#fOut'))) && !(await nb.$('#nXl')) && /1,485\.00|1485\.00/.test(await nb.textContent('#fOut')), await nb.textContent('#fOut'));
+    check('…and lists the ones still searching, not the matched one', (await nb.$$('#nmOpen [data-nm]')).length === 1 && /093800/.test(await nb.textContent('#nmOpen')) && !/8\.00E\+05/.test(await nb.textContent('#nmOpen')), await nb.textContent('#fOut'));
     await nb.click('#nmSync');
     await until(() => !!BOOKS.NEWBOOK1);
     const book = BOOKS.NEWBOOK1;
@@ -659,6 +660,17 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('Online rows go to the Online tab of the same sheet', await until(() => book.tabs.Online.length === 2) && Object.keys(BOOKS).length === 2, Object.keys(BOOKS));
     check('the transfer is in the activity log', await until(() => DB.activity.some((a) => a.action === 'Not matched → sheet')));
     await nb.evaluate(() => document.querySelector('#nmSync').scrollIntoView()); await shot(nb, 'nbe-nm-sheet');
+    await nb.check('#nmOpen [data-nm]');
+    await until(async () => !(await nb.$eval('#nmRes', (b) => b.disabled)));
+    await nb.click('#nmRes');
+    check('Mark resolved takes a not-matched row off the list and keeps it saved as resolved', await until(async () => !(await nb.$('#nmOpen'))) && await nb.evaluate(() => JSON.parse(localStorage.getItem('nbe.nm'))['online|K-3'].state === 'resolved'));
+    /* bank follow-up: resolved cases leave the list */
+    await nb.evaluate(() => { const t = Date.now(); localStorage.setItem('nbe.cases', JSON.stringify({ 'pos|2026-12-09|1555000111': { ch: 'pos', sd: '2026-12-09', vd: '2026-12-08', mid: '1555000111', raw: '1555000111', type: 'bank', bank: 10000, found: t, state: 'open' }, 'pos|2026-12-09|1555000222': { ch: 'pos', sd: '2026-12-09', vd: '2026-12-08', mid: '1555000222', raw: '1555000222', type: 'bank', bank: 20000, found: t, state: 'resolved', resolvedAt: t } })); NBE.setCh('pos'); NBE.state.cf = 'all'; NBE.refresh(); });
+    const fu = await nb.textContent('#fOut');
+    check('All open hides resolved follow-ups; Resolved still lists them', /All open · 1/.test(fu) && /Resolved · 1/.test(fu) && /1555000111/.test(fu) && !/1555000222/.test(fu), fu);
+    await nb.click('[data-cf="resolved"]');
+    check('…the Resolved chip shows the resolved one', await until(async () => /1555000222/.test(await nb.textContent('#fOut'))));
+    await nb.evaluate(() => { localStorage.setItem('nbe.cases', '{}'); NBE.state.cf = 'open'; });
     await nb.evaluate(() => { localStorage.removeItem('nbe.nm'); NBE.setTab('build'); });
     await nb.evaluate(() => { NBE.state.f.pos.ms = []; NBE.state.f.online.ms = []; NBE.render(); });
     const plainX = await nb.evaluate(async () => await SHEET.write([{ name: 'Not matched', head: ['Approval', 'Net (EGP)'], colStyle: [0, 3], rows: [['093800', 1.5]], plain: true, totalRow: true }]).text());
