@@ -13,7 +13,7 @@
               Date, Value Date, Transaction Reference No., Description,
               Currency, Amount, MID (N/A). Plain cells, no formatting.
    Recipients are team data in the database (shared nbe-online/bank-contacts,
-   keys finance and risk), like the bank contacts. Owner/Admin can save them.
+   keys finance and risk; own: true = use their cc only, not kashierCc). Owner/Admin can save them.
    Uses window.NBE, window.NBEMail (Gmail drafts), ../sheet.js, ../kit.js. */
 (function () {
   'use strict';
@@ -87,7 +87,7 @@
     var c = (window.NBEMail && NBEMail.contacts()) || {}, k = c[kind] || {}, me = String(((window.KFO && KFO.session()) || {}).email || '').toLowerCase();
     var to = (k.to || []).slice(), seen = {};
     to.forEach(function (a) { seen[a.toLowerCase()] = 1; });
-    var cc = (k.cc || []).concat(c.kashierCc || []).filter(function (a) { var l = String(a).toLowerCase(); if (seen[l] || l === me) return false; seen[l] = 1; return true; });
+    var cc = (k.cc || []).concat(k.own ? [] : c.kashierCc || []).filter(function (a) { var l = String(a).toLowerCase(); if (seen[l] || l === me) return false; seen[l] = 1; return true; });
     return { to: to, cc: cc };
   }
 
@@ -147,7 +147,7 @@
   }
   async function saveContacts() {
     var c = JSON.parse(JSON.stringify(NBEMail.contacts() || {})), kc = (c.kashierCc || []).map(function (a) { return a.toLowerCase(); });
-    R.plan.forEach(function (g) { c[g.id] = { to: g.to, cc: g.cc.filter(function (a) { return kc.indexOf(a.toLowerCase()) < 0; }) }; });
+    R.plan.forEach(function (g) { var own = !!(c[g.id] && c[g.id].own); c[g.id] = { to: g.to, cc: own ? g.cc : g.cc.filter(function (a) { return kc.indexOf(a.toLowerCase()) < 0; }), own: own || undefined }; });
     try { await KDB.upsert('shared', [{ tool: 'nbe-online', key: 'bank-contacts', value: c }], 'tool,key'); NBEMail._setContacts(c); KFO.toast('Recipients saved for the team'); KFO.log('Finance/Risk contacts saved', R.plan.map(function (g) { return g.title; }).join(' · ')); }
     catch (e) { KFO.toast('Could not save: ' + e.message, 'bad'); }
   }
