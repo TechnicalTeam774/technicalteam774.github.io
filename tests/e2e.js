@@ -498,6 +498,52 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await shot(nb, 'nbe-gmail-done');
     await nb.evaluate(() => document.getElementById('mailDlg').close());
 
+    /* NBE → Finance and Risk drafts, read from a real reconciliation (never sent) */
+    console.log('NBE Finance and Risk drafts');
+    const ct = DB.shared.find((x) => x.key === 'bank-contacts').value;
+    const ccWas = ct.kashierCc; ct.finance = { to: ['finance@kashier.test'], cc: [] }; ct.risk = { to: ['risk@kashier.test'], cc: [] }; ct.kashierCc = ['team@kashier.test', OWNER];
+    const recHead = ['ID', 'Transaction Settlement Type', 'Merchant Name', 'Merchant Address 1', 'Merchant Address 2', 'Statement Date', 'Merchant Number', 'Currency', 'Card Holder No', 'Transaction Date', 'Transaction Batch No', 'Transaction Amount', 'Transaction Commission', 'Transaction Net Value', 'Merchant ID', 'Store Name', 'Kashier Transaction ID', 'Transaction Type', 'Bank', 'Status', 'Upload Date'];
+    const recRows = [recHead,
+      ['R-1', 'pf', 'SHOP A', '', '', '9 12 2026', 'MER001555000001', 'EGP', '400000******0001', '8 12 2026', '111111', '100', '0.75', '99.25', 'MID-1-1', '', 'TX-1', 'pos', 'nbe', 'MATCHED', ''],
+      ['R-2', 'pf', 'SHOP B', '', '', '9 12 2026', 'MER001555000002', 'EGP', '400000******0002', '8 12 2026', '222222', '50', '0.50', '49.50', '', '', '', 'pos', 'nbe', 'NOT_MATCHED', ''],
+      ['R-3', 'pf', 'SHOP B', '', '', '9 12 2026', 'MER001555000002', 'EGP', '400000******0003', '8 12 2026', '333333', '10', '0', '10', '', '', '', 'pos', 'nbe', 'NOT_MATCHED', ''],
+      ['R-4', 'pf', 'SHOP C', '', '', '9 12 2026', 'MER001555000003', 'EGP', '400000******0004', '8 12 2026', '444444', '20', '0', '20', '', '', '', 'pos', 'nbe', 'NOT_MATCHED', '']];
+    const bankCsv = 'Transaction Date,Value Date,Transaction Reference No.,Description,Currency,Amount,Debit/Credit\n' +
+      '2026-12-08,2026-12-08,REF1,Credit Batch EOD File-SHOP A 001555000001,EGP,99.25,Cr\n' +
+      '2026-12-08,2026-12-08,782ch9326342D03V,Debit Batch EOD File-CB Master 16112026 - AUTH (818724) - 2380,EGP,605.00,Dr\n' +
+      '2026-12-08,2026-12-08,782ch9026342C5P9,Misc Customer Debit-CB Master 06112026 - AUTH (808388) - 2370,EGP,"18,110.00",Dr\n' +
+      '2026-12-08,2026-12-08,REFX,Misc Customer Debit-CBE fees,EGP,5.00,Dr\n' +
+      '2026-12-07,2026-12-07,REFOLD,Debit Batch EOD File-CB Master 01112026 - AUTH (1) - 1,EGP,1.00,Dr\n';
+    const recB64 = await nb.evaluate(async (rows) => { const u8 = new Uint8Array(await SHEET.write([{ name: 'Bank Transactions', head: [], rows, plain: true }]).arrayBuffer()); let s = ''; u8.forEach((b) => { s += String.fromCharCode(b); }); return btoa(s); }, recRows);
+    await nb.evaluate(() => { window._nmSync = NMS.sync; NMS.sync = async () => 0; NBE.setCh('pos'); NBE.setTab('rec'); NBE.state.f.pos.rm = []; NBE.state.f.pos.bk = []; NBE.render(); });
+    await nb.setInputFiles('#fRm', { name: 'bank_transactions_1.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(recB64, 'base64') });
+    await nb.setInputFiles('#fBk', { name: 'NBE POS bank.csv', mimeType: 'text/csv', buffer: Buffer.from(bankCsv) });
+    check('the reconciliation shows a Finance and Risk card', await until(async () => /Emails to Finance and Risk/.test(await nb.textContent('#rOut'))), await nb.textContent('#rOut'));
+    check('it counts 2 Not Matched MIDs (3 transactions) and 2 chargebacks (CBE fee and other value dates left out)', await until(async () => /Not Matched MIDs\s*2\s*3 transactions · EGP 79\.50/.test(await nb.textContent('#nbRep')) && /Chargebacks \(CB\)\s*2\s*EGP 18,715\.00/.test(await nb.textContent('#nbRep'))), await nb.textContent('#nbRep'));
+    check('two drafts planned with the team recipients, the sender not copied', await until(async () => (await nb.$$('#nbRep .nb-gm')).length === 2) && (await nb.inputValue('#rpTo0')) === 'finance@kashier.test' && (await nb.inputValue('#rpCc0')) === 'team@kashier.test' && (await nb.inputValue('#rpTo1')) === 'risk@kashier.test', await nb.textContent('#nbRep'));
+    check('date wording: 06 & 07 Dec 2026 · 30 Nov 2026 & 01 Dec 2026 · 09 Dec-26', await nb.evaluate(() => NBR.days(['2026-12-06', '2026-12-07'], false) === '06 & 07 Dec 2026' && NBR.days(['2026-11-30', '2026-12-01'], false) === '30 Nov 2026 & 01 Dec 2026' && NBR.days(['2026-12-09'], true) === '09 Dec-26'));
+    await nb.evaluate(() => document.getElementById('nbRep').scrollIntoView()); await shot(nb, 'nbe-finance-risk');
+    const g0 = GMAIL.length;
+    await nb.click('#rpGo');
+    check('two Gmail drafts are saved (Finance and Risk)', await until(() => GMAIL.length === g0 + 2), GMAIL.length - g0);
+    check('still nothing is sent', GMAIL_SENT.length === 0, GMAIL_SENT);
+    const fin = mail(g0), risk = mail(g0 + 1);
+    check('Finance draft: subject, To, Cc and the REC file name', fin.subject === 'NBE POS Reconciliation - 09 Dec 2026' && fin.to === 'finance@kashier.test' && fin.cc === 'team@kashier.test' && fin.file === 'REC NBE POS MS 09 Dec 2026.xlsx', { s: fin.subject, to: fin.to, cc: fin.cc, f: fin.file });
+    check('Finance message: Not Matched MIDs and chargebacks missing MIDs', /Please find attached the merchant statement for the POS transactions\./.test(fin.body) && /there are 2 Not Matched MIDs \(3 transactions, EGP 79\.50\) on the merchant statement\. We are working on them and will provide them once available\./.test(fin.body) && /Additionally, 2 chargeback transactions on the bank statement \(EGP 18,715\.00\) are missing MIDs\./.test(fin.body), fin.body);
+    check('the REC file is attached byte for byte as uploaded', fin.att.equals(Buffer.from(recB64, 'base64')), fin.att.length);
+    check('Risk draft: subject, To and sheet name as Jimy sends it', risk.subject === 'Request for MIDs - POS Chargeback Transactions 09 Dec-26' && risk.to === 'risk@kashier.test' && risk.file === 'Request CB 09 Dec 2026 POS NBE.xlsx' && /We kindly request your assistance in providing the MIDs for the attached chargeback transactions\./.test(risk.body), { s: risk.subject, to: risk.to, f: risk.file });
+    const cbx = await nb.evaluate(async (b64) => { const u8 = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); const r = await SHEET.read(new File([u8], 'x.xlsx')); return r.sheets.map((s) => s.rows.map((row) => row.map((v) => v instanceof Date ? v.toISOString().slice(0, 10) : v))); }, risk.att.toString('base64'));
+    check('CB sheet: the bank lines in the Request CB layout, MID N/A', JSON.stringify(cbx) === JSON.stringify([[['Transaction Date', 'Value Date', 'Transaction Reference No.', 'Description', 'Currency', 'Amount', 'MID'],
+      ['2026-12-08', '2026-12-08', '782ch9326342D03V', 'Debit Batch EOD File-CB Master 16112026 - AUTH (818724) - 2380', 'EGP', 605, 'N/A'],
+      ['2026-12-08', '2026-12-08', '782ch9026342C5P9', 'Misc Customer Debit-CB Master 06112026 - AUTH (808388) - 2370', 'EGP', 18110, 'N/A']]]), cbx);
+    const cbXml = (() => { const i = risk.att.indexOf('<worksheet'); return i >= 0 ? risk.att.slice(i, i + 6000).toString('latin1') : ''; })();
+    check('the CB sheet has no header colors, bold, frozen row or filter', cbXml && !/ s="1"| s="6"| s="8"|<pane|<autoFilter/.test(cbXml), cbXml.slice(0, 300));
+    check('both drafts link to Gmail', await until(async () => (await nb.$$('#nbRep a[href*="mail.google.com"]')).length === 2));
+    await nb.click('#rpGo'); await new Promise((r) => setTimeout(r, 400));
+    check('pressing again makes no second copy', GMAIL.length === g0 + 2, GMAIL.length - g0);
+    ct.kashierCc = ccWas; delete ct.finance; delete ct.risk;
+    await nb.evaluate(() => { NMS.sync = window._nmSync; NBE.state.f.pos.rm = []; NBE.state.f.pos.bk = []; localStorage.setItem('nbe.nm', '{}'); localStorage.setItem('nbe.cases', '{}'); NBE.setTab('build'); });
+
 
     /* Follow-up: download the selected rows for the bank, in the email-attachment layouts */
     console.log('NBE follow-up download');

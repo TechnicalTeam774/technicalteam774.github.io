@@ -14,6 +14,7 @@
 <script src="js/vault-nbe.js"></script>
 <script src="js/flags-nbe.js"></script>
 <script src="js/mail-nbe.js"></script>
+<script src="js/reports-nbe.js"></script>
 <script src="js/nm-sheet-nbe.js"></script>
 <style>
 .nb-wrap{max-width:1240px;margin:0 auto;padding:22px 22px 48px}
@@ -836,8 +837,10 @@ function renderRec() {
   var h = notesHtml(notes);
   res.forEach(function (R, ri) { h += dayCard(R, ri, vds); });
   if (res.length) h += '<div class="nb-actions"><button class="k-btn" type="button" id="rXl">Download results (Excel)</button><span class="k-sm k-faint">Summary, follow-up, all MIDs, not matched, other bank lines and the bank settlements.</span></div>';
+  if (res.length) h += '<div id="nbRep"></div>';
   box.innerHTML = h;
   wireRec();
+  if (window.NBR) NBR.paint(S.last);
   if (!memo || !memo.res) saveRuns(ch, res);
   S.memo = { sig: sig, ms: ms, bk: bk, res: res };
 }
@@ -1227,7 +1230,7 @@ async function addFiles(zone, list) {
   var files = [].slice.call(list || []); if (!files.length) return;
   var fz = F();
   for (var i = 0; i < files.length; i++) {
-    var f = files[i], fe = { id: uid(), name: f.name, size: f.size };
+    var f = files[i], fe = { id: uid(), name: f.name, size: f.size, file: f };   /* kept: the Finance email attaches the REC as uploaded */
     try { fe.data = await readFile(f); }
     catch (e) { fe.err = e && e.message ? e.message : String(e); }
     var group = zone === 'ms' || zone === 'tk' ? fz.ms.concat(fz.tk) : fz.rm.concat(fz.bk);
