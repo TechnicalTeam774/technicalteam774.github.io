@@ -312,9 +312,16 @@ var ALIAS = {
   net: ['transnetvalue', 'transactionnetvalue'], statNet: ['stattotalnetbalance'],
   kid: ['id'], kmid: ['merchantid'], ktx: ['kashiertransactionid'], status: ['status']
 };
-function mapCols(row) {
-  var m = {};
-  (row || []).forEach(function (h, i) { var k = nk(h); if (!k) return; Object.keys(ALIAS).forEach(function (a) { if (m[a] === undefined && ALIAS[a].indexOf(k) >= 0) m[a] = i; }); });
+/* the installment (TKST) file as NBE sends it: MerName, Add1, StatDate, MerNo_Mer4, Curency, CardHolderNo, TransDate, BatchNo, ApprovalNo, Amount, Commission, NetValue, TotalBal.
+   One total line per MID (name, address, TotalBal) above its transactions. Read only when the merchant statement headers are not there. */
+var ALIAS_TK = {
+  name: ['mername'], addr1: ['add1'], addr2: ['add2'], sdate: ['statdate'], mid: ['mernomer4', 'merno'], cur: ['curency', 'currency'],
+  card: ['cardholderno'], tdate: ['transdate'], batch: ['batchno'], appr: ['approvalno'],
+  amt: ['amount'], comm: ['commission'], net: ['netvalue'], statNet: ['totalbal']
+};
+function mapCols(row, alias) {
+  var m = {}, A = alias || ALIAS;
+  (row || []).forEach(function (h, i) { var k = nk(h); if (!k) return; Object.keys(A).forEach(function (a) { if (m[a] === undefined && A[a].indexOf(k) >= 0) m[a] = i; }); });
   return m;
 }
 function msTable(sheets) {
@@ -323,6 +330,8 @@ function msTable(sheets) {
     for (var r = 0; r < Math.min(rows.length, 40); r++) {
       var m = mapCols(rows[r]);
       if (m.mid !== undefined && m.net !== undefined) return { rows: rows, hi: r, m: m, sheet: sheets[s].name };
+      m = mapCols(rows[r], ALIAS_TK);
+      if (m.mid !== undefined && m.net !== undefined && m.statNet !== undefined && m.card !== undefined) return { rows: rows, hi: r, m: m, sheet: sheets[s].name, rawTk: true };
     }
   }
   return null;
@@ -531,13 +540,19 @@ function build() {
     var t = msTable(fe.data.sheets);
     if (!t) { fe.kind = null; res.checks.push(['bad', esc(fe.name) + ': no merchant statement columns in it (Merchant Number, Trans. Net Value).']); return; }
     fe.kind = C.tk ? kindOf(t) : 'ms';
-    var m = t.m, n = 0;
+    if (t.rawTk) res.rawTk = (res.rawTk || 0) + 1;
+    var m = t.m, n = 0, tkHead = {};
     for (var r = t.hi + 1; r < t.rows.length; r++) {
       var row = t.rows[r]; if (!filled(row)) continue;
       var g = function (k) { return cellAt(row, m[k]); };
       var midRaw = sv(g('mid')); if (!midRaw) continue;
       var mid = nmid(midRaw), sdRaw = g('sdate'), sd = pdate(sdRaw);
       var tieKey = fe.id + '|' + sd + '|' + mid;
+      if (t.rawTk) {   /* raw TKST: name and address sit on the MID's total line only; the rows have no currency */
+        var hd = tkHead[mid] || (tkHead[mid] = {});
+        ['name', 'addr1', 'addr2'].forEach(function (k) { if (sv(g(k)) !== '') hd[k] = g(k); });
+        g = (function (g0, hd) { return function (k) { var v = g0(k); if ((v === null || v === undefined || String(v).trim() === '') && hd[k] !== undefined) return hd[k]; if (k === 'cur' && (v === null || v === undefined || String(v).trim() === '')) return 'EGP'; return v; }; })(g, hd);
+      }
       if (!sv(g('card')) && !sv(g('tdate'))) {
         res.drop.totals++;
         if (m.statNet !== undefined && sv(g('statNet')) !== '') (ties[tieKey] = ties[tieKey] || { want: null, got: 0, kept: false, mid: midRaw, name: sv(g('name')) }).want = cents(g('statNet'));
@@ -576,6 +591,7 @@ function build() {
   if (sds.length > 1) res.checks.push(['warn', 'More than one statement date: ' + sds.map(function (d) { return dd(d) + ' (' + res.sdates[d] + ' rows)'; }).join(' · ') + '.']);
   if (res.crN) res.checks.push(['ok', res.crN + ' refund line' + (res.crN > 1 ? 's' : '') + ' marked CR ' + (res.crN > 1 ? 'were' : 'was') + ' written as minus (' + KFO.money(res.crT / 100) + '), so Kashier’s recon tool reads ' + (res.crN > 1 ? 'them' : 'it') + ' as refunds.']);
   if (res.sciAppr) res.checks.push(['bad', res.sciAppr + ' approval code' + (res.sciAppr > 1 ? 's are' : ' is') + ' written like 9.38E+04 in the file: Excel cut the digits when the file was saved, so the real code can’t be read back. Use the merchant statement as it came from the bank (not opened and saved in Excel).']);
+  if (res.rawTk) res.checks.push(['ok', res.rawTk + ' installment file' + (res.rawTk > 1 ? 's' : '') + ' in the bank’s TKST layout ' + (res.rawTk > 1 ? 'were' : 'was') + ' turned into merchant statement rows (name and address from the MID’s total line, currency EGP).']);
   if (res.dup) res.checks.push(['warn', res.dup + ' row' + (res.dup > 1 ? 's appear' : ' appears') + ' more than once (same MID, card, date, approval and amount). They are kept — check that no file was added twice.']);
   if (res.drop.notInst) res.checks.push(['warn', res.drop.notInst + ' row(s) in the installment files are not installment MIDs and were left out.']);
   var cur = Object.keys(res.drop.cur).map(function (c) { return c + ' ' + res.drop.cur[c]; }).join(' · '), gone = [];

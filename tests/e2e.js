@@ -535,6 +535,22 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('CR amounts become minus in the file for Kashier’s tool', JSON.stringify(crRows) === JSON.stringify([['-300.00', '', '-300.00'], ['-4,500.00', '', '-4,500.00'], ['5340', '123.97', '5,216.03']]), crRows);
     check('the build says how many refunds were turned to minus', await until(async () => /2 refund lines marked CR were written as minus \(-4,800\.00\)/.test(await nb.textContent('#bOut'))), await nb.textContent('#bOut'));
 
+    /* NBE installments in the bank's own TKST layout become merchant statement rows */
+    console.log('NBE raw TKST');
+    await nb.evaluate(() => { NBE.state.f.online.ms = []; NBE.state.f.online.tk = []; NBE.render(); });
+    const tkCsv = 'Serial,MerName,Add1,Add2,StatDate,MerNo_Mer4,Curency,CardHolderNo,TransDate,BatchNo,ApprovalNo,TerminalID,RRN,ARN,Amount,Commission,NetValue,TotalVal,TotalCom,TotalBal,Project,MerInternalNo,TotalTransNo\n' +
+      ',TEST SHOP A,1 TEST ST,CAIRO,9 12 2026,MERINKASHRTST01,INK,,,,,,,,,,,1500.00,100.00,1400.00,mdc_tkst,1,2\n' +
+      '1,,,,9 12 2026,MERINKASHRTST01,,400000******0001,08 12 2026,111111,111111,T0001,,,1000.00,60.00,940.00,,,,,,\n' +
+      '2,,,,9 12 2026,MERINKASHRTST01,,400000******0002,08 12 2026,222222,222222,T0001,,,500.00,40.00,460.00,,,,,,\n';
+    await nb.setInputFiles('#fTk', { name: 'TKST 09 Dec.csv', mimeType: 'text/csv', buffer: Buffer.from(tkCsv) });
+    await until(() => nb.evaluate(() => NBE.state.f.online.tk.length === 1 && !!NBE.state.f.online.tk[0].data));
+    const tk = await nb.evaluate(() => { const b = NBE.build(); return { rows: b.rows, mids: b.mids.map((x) => [x.mid, x.kind, x.n, x.net]), checks: b.checks.map((c) => c[0] + ':' + c[1]) }; });
+    check('raw TKST rows come out in the merchant statement columns', JSON.stringify(tk.rows) === JSON.stringify([
+      ['TEST SHOP A', '1 TEST ST', 'CAIRO', '9 12 2026', 'MERINKASHRTST01', 'EGP', '400000******0001', '08 12 2026', '111111', '1000.00', '60.00', '940.00'],
+      ['TEST SHOP A', '1 TEST ST', 'CAIRO', '9 12 2026', 'MERINKASHRTST01', 'EGP', '400000******0002', '08 12 2026', '222222', '500.00', '40.00', '460.00']]), tk.rows);
+    check('the TKST MID counts as installment and ties to its TotalBal line', JSON.stringify(tk.mids) === JSON.stringify([['MERINKASHRTST01', 'tkst', 2, 140000]]) && tk.checks.some((c) => /^ok:Every MID adds up/.test(c)) && tk.checks.some((c) => /TKST layout/.test(c)), tk);
+    await nb.evaluate(() => { NBE.state.f.online.tk = []; NBE.render(); });
+
     /* a merchant statement that did not arrive: recorded, draft to NBE, closed when it comes */
     console.log('NBE statement did not arrive');
     DB.shared.find((x) => x.key === 'bank-contacts').value.pos.nostmt = { to: ['print@bank.test'], cc: ['acq@bank.test'] };
