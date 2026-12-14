@@ -539,7 +539,7 @@
     '</styleSheet>';
 
   /* tabs: [{name, head:[…], rows:[[…]], colStyle:[…], widths:[…], totalRow:bool, freeze:bool, plain:bool}]
-     plain: header like any row, no frozen row, no filter, no total styling — copies and pastes as plain cells */
+     plain: no formatting at all — header like any row, no column widths, no number formats, no frozen row, no filter, no total styling (dates keep a date format) */
   function xlsxFiles(tabs) {
     var sheetXml = tabs.map(function (tab, ti) {
       var head = tab.head || [];
@@ -558,13 +558,13 @@
         (tab.freeze === false || tab.plain ? '' : '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>') +
         '</sheetView></sheetViews>' +
         '<sheetFormatPr defaultRowHeight="15"/>' +
-        '<cols>' + widths.map(function (w, i) {
+        (tab.plain || !widths.length ? '' : '<cols>' + widths.map(function (w, i) {
           return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>';
-        }).join('') + '</cols><sheetData>';
+        }).join('') + '</cols>') + '<sheetData>';
 
       function cell(v, ci, ri, forceStyle) {
         var ref = colName(ci) + (ri + 1);
-        var s = forceStyle !== undefined ? forceStyle : (cs[ci] || 0);
+        var s = tab.plain ? 0 : forceStyle !== undefined ? forceStyle : (cs[ci] || 0);   /* plain: no widths, no number formats, no header style */
         if (v === null || v === undefined || v === '') return '<c r="' + ref + '" s="' + s + '"/>';
         if (v instanceof Date) return '<c r="' + ref + '" s="' + (s || 2) + '"><v>' + dateSerial(v) + '</v></c>';
         if (typeof v === 'number' && isFinite(v)) return '<c r="' + ref + '" s="' + s + '"><v>' + v + '</v></c>';

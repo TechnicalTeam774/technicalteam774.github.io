@@ -603,6 +603,9 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     const tkName = tkDl[0].suggestedFilename(), tkBuf = fs.readFileSync(await tkDl[0].path());
     const tkX = await nb.evaluate(async (b64) => { const u8 = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); const r = await SHEET.read(new File([u8], 'x.xlsx')); return r.sheets[0].rows; }, tkBuf.toString('base64'));
     check('the Online file for Kashier is an Excel file (zip) named Tool_Online_NBE_09_Dec_2026.xlsx', tkName === 'Tool_Online_NBE_09_Dec_2026.xlsx' && tkBuf[0] === 0x50 && tkBuf[1] === 0x4B, tkName);
+    const zipText = (buf, want) => { for (let i = 0; i < buf.length - 30; i++) { if (buf.readUInt32LE(i) !== 0x04034b50) continue; const meth = buf.readUInt16LE(i + 8), csz = buf.readUInt32LE(i + 18), nl = buf.readUInt16LE(i + 26), xl = buf.readUInt16LE(i + 28); const nm = buf.slice(i + 30, i + 30 + nl).toString(); const d = buf.slice(i + 30 + nl + xl, i + 30 + nl + xl + csz); if (nm === want) return (meth === 8 ? require('zlib').inflateRawSync(d) : d).toString(); } return ''; };
+    const tkXml = zipText(tkBuf, 'xl/worksheets/sheet1.xml');
+    check('the Tool file has no formatting: no column widths, no styles, no frozen row, no filter', tkXml.includes('<sheetData>') && !/<cols>|<pane|<autoFilter|customHeight| s="[1-9]/.test(tkXml), tkXml.slice(0, 400));
     check('…with the header and the two TKST rows, amounts as numbers', tkX.length === 3 && tkX[0][4] === 'chant Number' && tkX[1][4] === 'MERINKASHRTST01' && tkX[1][9] === 1000 && tkX[1][11] === 940 && tkX[2][11] === 460, tkX);
     await nb.evaluate(() => { NBE.state.f.online.tk = []; NBE.render(); });
 
