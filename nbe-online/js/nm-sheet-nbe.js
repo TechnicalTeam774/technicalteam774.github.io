@@ -2,8 +2,8 @@
    Kashier's NOT_MATCHED transactions are worked on in one Google Sheet a
    year ("NBE Not Matched YYYY", tabs POS and Online). Each reconciliation
    adds the new ones; a row already in the sheet (same Kashier row ID, or the
-   same key when there is no ID) is never added twice. The tool keeps the
-   totals only. Values are written RAW: approval codes stay text, no format.
+   same key when there is no ID) is never added twice. The tool shows the
+   totals and the rows still searching (Mark resolved takes them off). Values are written RAW: approval codes stay text, no format.
    The sheet's ID is team data in the database (shared: nbe-online/nm-sheet).
    Uses window.NBE (googleToken, nm, lsGet/lsSet, CH, dd), ../db.js, ../kit.js. */
 (function () {
@@ -11,7 +11,7 @@
   var TOOL = 'nbe-online', KEY = 'nm-sheet', API = 'https://sheets.googleapis.com/v4/spreadsheets';
   var HEAD = ['Statement date', 'MID', 'Merchant', 'Card', 'Trans. date', 'Approval', 'Amount (EGP)', 'Net (EGP)', 'Kashier row ID', 'Found (Cairo)', 'Found by', 'Key'];
   var TAB = { pos: 'POS', online: 'Online' };
-  var S = { ids: null, busy: false, msg: '' };
+  var S = { ids: null, busy: false, msg: '', sel: {} };
   var dbOn = function () { return !!(window.KDB && KDB.session()); };
   var canSave = function () { var s = window.KFO && KFO.session(); return !!s && (s.role === 'Owner' || s.role === 'Admin'); };
   var LOCAL = 'nbe.nmsheet';
@@ -91,11 +91,34 @@
     h += '<div class="k-tablewrap"><table class="k-table"><thead><tr><th>Statement</th><th class="k-n">Not matched</th><th class="k-n">Total (EGP)</th><th class="k-n">Still searching</th><th class="k-n">Searching total (EGP)</th></tr></thead><tbody>' +
       Object.keys(byDay).sort().reverse().map(function (d) { var b = byDay[d]; return '<tr><td>' + esc(window.NBE.dd(d)) + '</td><td class="k-n">' + b.n + '</td><td class="k-n">' + fm(b.t) + '</td><td class="k-n">' + b.o + '</td><td class="k-n">' + fm(b.ot) + '</td></tr>'; }).join('') +
       '</tbody></table></div>';
+    /* the ones still searching, one by one; resolved and matched ones leave the list (Jimy, 2026-12-14) */
+    if (open.length) {
+      h += '<div class="k-tablewrap"><table class="k-table" id="nmOpen"><thead><tr><th class="nb-cb"><input type="checkbox" class="nb-ck" data-nmall aria-label="Select all"></th><th>Statement</th><th>MID</th><th>Merchant</th><th>Card</th><th>Trans. date</th><th>Approval</th><th class="k-n">Amount</th><th class="k-n">Net</th></tr></thead><tbody>' +
+        open.slice().sort(function (a, b) { return a.sd < b.sd ? 1 : a.sd > b.sd ? -1 : 0; }).map(function (x) {
+          return '<tr><td class="nb-cb"><input type="checkbox" class="nb-ck" data-nm="' + esc(x.key) + '"' + (S.sel[x.key] ? ' checked' : '') + ' aria-label="Select"></td><td>' + esc(window.NBE.dd(x.sd)) + '</td><td class="k-num">' + esc(x.raw || x.mid) + '</td><td>' + esc(x.name) + '</td><td class="k-num">' + esc(x.card) + '</td><td>' + esc(window.NBE.dd(x.td)) + '</td><td class="k-num">' + esc(x.appr) + '</td><td class="k-n">' + fm(x.amt) + '</td><td class="k-n">' + fm(x.net) + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    var nsel = open.filter(function (x) { return S.sel[x.key]; }).length;
     h += '<div class="nb-bulk"><span class="k-sm k-faint" id="nmMsg">' + esc(S.busy ? 'Sending to the sheet…' : S.msg) + '</span><span class="k-spacer"></span>' +
+      '<button class="k-btn k-btn-sm" type="button" id="nmRes"' + (nsel ? '' : ' disabled') + '>Mark resolved' + (nsel ? ' (' + nsel + ')' : '') + '</button>' +
       '<button class="k-btn k-btn-sm k-btn-primary" type="button" id="nmSync"' + (S.busy || !wait ? ' disabled' : '') + '>Send to the sheet' + (wait ? ' (' + wait + ')' : '') + '</button></div></div>';
     return h;
   }
-  function wire(ch) { var b = document.getElementById('nmSync'); if (b) b.addEventListener('click', function () { sync(ch, true); }); }
+  function wire(ch) {
+    var b = document.getElementById('nmSync'); if (b) b.addEventListener('click', function () { sync(ch, true); });
+    var t = document.getElementById('nmOpen'), re = function () { window.NBE.refresh(); };
+    if (t) {
+      t.querySelectorAll('[data-nm]').forEach(function (cb) { cb.addEventListener('change', function () { S.sel[cb.getAttribute('data-nm')] = cb.checked; re(); }); });
+      var all = t.querySelector('[data-nmall]'), boxes = t.querySelectorAll('[data-nm]');
+      if (all) { all.checked = boxes.length > 0 && Array.prototype.every.call(boxes, function (cb) { return cb.checked; }); all.addEventListener('change', function () { boxes.forEach(function (cb) { S.sel[cb.getAttribute('data-nm')] = all.checked; }); re(); }); }
+    }
+    var r = document.getElementById('nmRes');
+    if (r) r.addEventListener('click', function () {
+      var keys = Object.keys(S.sel).filter(function (k) { return S.sel[k]; });
+      S.sel = {}; var n = window.NBE.nmResolve(keys);
+      KFO.toast(n + ' not-matched transaction' + (n > 1 ? 's' : '') + ' marked resolved');
+    });
+  }
   function paint() { var m = document.getElementById('nmMsg'); if (m) m.textContent = S.busy ? 'Sending to the sheet…' : S.msg; var b = document.getElementById('nmSync'); if (b) b.disabled = S.busy; }
 
   window.NMS = { sync: sync, card: card, wire: wire, ids: ids, HEAD: HEAD, _s: S };
