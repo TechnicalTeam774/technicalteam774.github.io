@@ -501,7 +501,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     /* NBE → Finance and Risk drafts, read from a real reconciliation (never sent) */
     console.log('NBE Finance and Risk drafts');
     const ct = DB.shared.find((x) => x.key === 'bank-contacts').value;
-    const ccWas = ct.kashierCc; ct.finance = { to: ['finance@kashier.test'], cc: [] }; ct.risk = { to: ['risk@kashier.test'], cc: [] }; ct.kashierCc = ['team@kashier.test', OWNER];
+    const ccWas = ct.kashierCc; ct.finance = { to: ['finance@kashier.test'], cc: [] }; ct.risk = { to: ['risk@kashier.test'], cc: ['ops@kashier.test'], own: true }; ct.kashierCc = ['team@kashier.test', OWNER];
     const recHead = ['ID', 'Transaction Settlement Type', 'Merchant Name', 'Merchant Address 1', 'Merchant Address 2', 'Statement Date', 'Merchant Number', 'Currency', 'Card Holder No', 'Transaction Date', 'Transaction Batch No', 'Transaction Amount', 'Transaction Commission', 'Transaction Net Value', 'Merchant ID', 'Store Name', 'Kashier Transaction ID', 'Transaction Type', 'Bank', 'Status', 'Upload Date'];
     const recRows = [recHead,
       ['R-1', 'pf', 'SHOP A', '', '', '9 12 2026', 'MER001555000001', 'EGP', '400000******0001', '8 12 2026', '111111', '100', '0.75', '99.25', 'MID-1-1', '', 'TX-1', 'pos', 'nbe', 'MATCHED', ''],
@@ -520,7 +520,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await nb.setInputFiles('#fBk', { name: 'NBE POS bank.csv', mimeType: 'text/csv', buffer: Buffer.from(bankCsv) });
     check('the reconciliation shows a Finance and Risk card', await until(async () => /Emails to Finance and Risk/.test(await nb.textContent('#rOut'))), await nb.textContent('#rOut'));
     check('it counts 2 Not Matched MIDs (3 transactions) and 2 chargebacks (CBE fee and other value dates left out)', await until(async () => /Not Matched MIDs\s*2\s*3 transactions · EGP 79\.50/.test(await nb.textContent('#nbRep')) && /Chargebacks \(CB\)\s*2\s*EGP 18,715\.00/.test(await nb.textContent('#nbRep'))), await nb.textContent('#nbRep'));
-    check('two drafts planned with the team recipients, the sender not copied', await until(async () => (await nb.$$('#nbRep .nb-gm')).length === 2) && (await nb.inputValue('#rpTo0')) === 'finance@kashier.test' && (await nb.inputValue('#rpCc0')) === 'team@kashier.test' && (await nb.inputValue('#rpTo1')) === 'risk@kashier.test', await nb.textContent('#nbRep'));
+    check('two drafts planned with the team recipients, the sender not copied', await until(async () => (await nb.$$('#nbRep .nb-gm')).length === 2) && (await nb.inputValue('#rpTo0')) === 'finance@kashier.test' && (await nb.inputValue('#rpCc0')) === 'team@kashier.test' && (await nb.inputValue('#rpTo1')) === 'risk@kashier.test' && (await nb.inputValue('#rpCc1')) === 'ops@kashier.test', await nb.textContent('#nbRep'));
     check('date wording: 06 & 07 Dec 2026 · 30 Nov 2026 & 01 Dec 2026 · 09 Dec-26', await nb.evaluate(() => NBR.days(['2026-12-06', '2026-12-07'], false) === '06 & 07 Dec 2026' && NBR.days(['2026-11-30', '2026-12-01'], false) === '30 Nov 2026 & 01 Dec 2026' && NBR.days(['2026-12-09'], true) === '09 Dec-26'));
     await nb.evaluate(() => document.getElementById('nbRep').scrollIntoView()); await shot(nb, 'nbe-finance-risk');
     const g0 = GMAIL.length;
