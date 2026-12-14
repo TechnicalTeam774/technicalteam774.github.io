@@ -553,6 +553,19 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await nb.evaluate(() => { NBE.state.f.pos.rm = []; NBE.render(); });
     await nb.setInputFiles('#fRm', { name: 'bank_transactions_3.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(rec3, 'base64') });
     check('when every CB is in the sheet: no Risk draft and no missing-MIDs line for Finance', await until(async () => /Chargebacks missing MIDs\s*0\s*all 2 already in the sheet/.test(await nb.textContent('#nbRep')) && (await nb.$$('#nbRep .nb-gm')).length === 1 && !/chargeback transaction/.test(await nb.textContent('#nbRep'))), await nb.textContent('#nbRep'));
+    /* MIDs left out of reconciliation (PSP MIDs, Settings list saved for the team) */
+    console.log('NBE MIDs left out');
+    check('the list starts with the PSP MID MER001555758031', await nb.evaluate(() => { document.getElementById('openSettings').click(); const v = document.getElementById('sExcl').value; document.getElementById('setDlg').close(); return v; }) === 'MER001555758031');
+    const midsIn = () => nb.evaluate(() => { const L = NBE.reconcile(); return L ? L.res.reduce((a, r) => a.concat(r.lines.map((l) => l.mid)), []) : null; });
+    check('before: SHOP A (1555000001) is reconciled', (await midsIn() || []).includes('1555000001'));
+    await nb.click('#openSettings');
+    await nb.fill('#sExcl', 'MER001555758031\nMER001555000001');
+    await nb.click('#setSave');
+    check('after adding it in Settings its statement rows and bank line are left out', await until(async () => { const m = await midsIn(); return m && !m.includes('1555000001'); }), await midsIn());
+    check('the page says what was left out', await until(async () => /Left out \(MIDs list in Settings\): MER001555000001 · 1 row · 99\.25/.test(await nb.textContent('#rOut')) && /1 bank line of MIDs on the Settings list left out \(99\.25\)/.test(await nb.textContent('#rOut'))), await nb.textContent('#rOut'));
+    check('the list is saved for the team in the database', await until(() => DB.shared.some((x) => x.tool === 'nbe-online' && x.key === 'excluded-mids' && JSON.stringify(x.value) === '["MER001555758031","MER001555000001"]')));
+    await nb.click('#openSettings'); await nb.fill('#sExcl', 'MER001555758031'); await nb.click('#setSave');
+    check('taking it off the list brings it back', await until(async () => (await midsIn() || []).includes('1555000001')));
     ct.kashierCc = ccWas; delete ct.finance; delete ct.risk;
     await nb.evaluate(() => { NMS.sync = window._nmSync; NBE.state.f.pos.rm = []; NBE.state.f.pos.bk = []; localStorage.setItem('nbe.nm', '{}'); localStorage.setItem('nbe.cases', '{}'); NBE.setTab('build'); });
 

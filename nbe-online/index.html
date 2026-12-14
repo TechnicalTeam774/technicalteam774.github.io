@@ -220,6 +220,7 @@ body:not(.embedded){padding-bottom:60px}
     <div class="k-field"><label for="sSheet">Merchant Statement Processor (Google Sheet link or ID)</label><input id="sSheet" autocomplete="off" spellcheck="false" dir="ltr"></div>
     <div class="k-field"><label for="sMailOnline">Bank email — Online</label><input id="sMailOnline" type="email" multiple autocomplete="off"></div>
     <div class="k-field"><label for="sMailPos">Bank email — POS</label><input id="sMailPos" type="email" multiple autocomplete="off"></div>
+    <div class="k-field"><label for="sExcl">MIDs left out of reconciliation (PSP MIDs, one per line)</label><textarea id="sExcl" rows="4" autocomplete="off" spellcheck="false" dir="ltr"></textarea><span class="k-sm k-faint" id="sExclHint">Their statement rows and bank lines are not reconciled. Owner/Admin save it for the whole team.</span></div>
     <div class="nb-actions"><span class="k-spacer"></span><button class="k-btn" value="cancel">Cancel</button><button class="k-btn k-btn-primary" type="button" id="setSave">Save</button></div>
   </form>
 </dialog>
@@ -272,6 +273,14 @@ function hash(u8) { var h = 2166136261 >>> 0; for (var i = 0; i < u8.length; i++
 function age(ms) { if (!(ms >= 0)) return ''; var m = Math.floor(ms / 60000); if (m < 60) return m + ' min'; var h = Math.floor(m / 60); if (h < 24) return h + ' h'; var d = Math.floor(h / 24); return d + ' d' + (h % 24 ? ' ' + (h % 24) + ' h' : ''); }
 var bankMid = function (raw) { var s = String(raw || '').toUpperCase(); return s.indexOf('MER') === 0 ? s.slice(3) : s; };
 var settings = function () { var s = lsGet(SETTINGS, {}) || {}; s.mail = s.mail || {}; s.acct = s.acct || {}; return s; };
+/* MIDs left out of reconciliation (PSP MIDs, Jimy 2026-12-14): team list in the database (shared nbe-online/excluded-mids), copy in this browser */
+var EXCL = 'nbe.excl', EXCL_SEED = ['MER001555758031'];
+var exclList = function () { var v = lsGet(EXCL, null); return Array.isArray(v) ? v : EXCL_SEED.slice(); };
+var exclSet = function () { var o = {}; exclList().forEach(function (m) { var k = nmid(m); if (k) o[k] = 1; }); return o; };
+async function exclLoad() {
+  if (!(window.KDB && KDB.session())) return;
+  try { var r = await KDB.select('shared', { select: 'value', tool: 'eq.nbe-online', key: 'eq.excluded-mids' }); if (r && r[0] && Array.isArray(r[0].value)) { var was = JSON.stringify(exclList()); lsSet(EXCL, r[0].value); if (was !== JSON.stringify(r[0].value)) { S.memo = null; if (S.tab === 'rec') render(); } } } catch (e) {}
+}
 
 /* ---------------------------- reading ---------------------------- */
 function decode(buf) { try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { return new TextDecoder('windows-1256').decode(buf); } }
@@ -665,7 +674,7 @@ async function downloadBuild() {
 
 /* ======================= 2 · reconciliation ======================= */
 function msTx(ch) {
-  var C = CH[ch], out = { tx: [], notes: [], kashier: false, outside: 0, nodate: 0, dupTx: 0 };
+  var C = CH[ch], out = { tx: [], notes: [], kashier: false, outside: 0, nodate: 0, dupTx: 0, excl: {} }, ex = exclSet();
   var ids = {};
   S.f[ch].rm.forEach(function (fe) {
     if (!fe.data) return;
@@ -680,6 +689,7 @@ function msTx(ch) {
       var midRaw = sv(g('mid')); if (!midRaw) continue;
       if (raw && !sv(g('card')) && !sv(g('tdate'))) continue;
       var mid = nmid(midRaw);
+      if (ex[mid]) { var e = out.excl[mid] || (out.excl[mid] = { raw: midRaw, n: 0, net: 0 }); e.n++; e.net += cents(g('net')); continue; }
       if (!C.rec(mid) || (!isInst(mid) && String(sv(g('cur'))).toUpperCase() !== 'EGP' && sv(g('cur')) !== '')) { out.outside++; continue; }
       var sd = pdate(g('sdate'), sdMdy); if (!sd) { out.nodate++; continue; }
       var kt = String(sv(g('ktx'))), kid = String(sv(g('kid')));
@@ -700,11 +710,13 @@ function msTx(ch) {
   if (out.dupTx) out.notes.push(['warn', out.dupTx + ' transaction(s) appeared twice (same Kashier row ID) and were counted once' + (out.tx.length ? ' — the matched copy is kept' : '') + '.']);
   if (out.outside) out.notes.push([out.tx.length ? 'info' : 'warn', out.outside + ' row(s) outside NBE ' + C.name + ' (other MIDs or currencies) were left out.' + (!out.tx.length ? ' Is this the ' + (ch === 'pos' ? 'Online' : 'POS') + ' file?' : '')]);
   if (out.nodate) out.notes.push(['warn', out.nodate + ' row(s) have no readable statement date and were left out.']);
+  var xs = Object.keys(out.excl);
+  if (xs.length) out.notes.push(['info', 'Left out (MIDs list in Settings): ' + xs.map(function (k) { var e = out.excl[k]; return esc(e.raw) + ' · ' + e.n + ' row' + (e.n > 1 ? 's' : '') + ' · ' + fm(e.net); }).join(' — ') + '.']);
   return out;
 }
 var SETTLE = /^(Credit|Debit)\s+Batch\s+EOD\s+File\s*-\s*(.+)$/i, MIDTOK = /^(\d{8,}|IN[A-Z0-9]{4,})$/i;
 function bankData(ch) {
-  var C = CH[ch], out = { lines: [], other: [], meta: [], notes: [], dup: 0 };
+  var C = CH[ch], out = { lines: [], other: [], meta: [], notes: [], dup: 0, exN: 0, exT: 0 }, ex = exclSet();
   var refs = {};
   S.f[ch].bk.forEach(function (fe) {
     if (!fe.data) return;
@@ -729,11 +741,12 @@ function bankData(ch) {
       var mt = SETTLE.exec(desc), tok = null, name = '';
       if (mt) { var body = mt[2].trim(), toks = body.split(/\s+/); tok = toks[toks.length - 1]; if (MIDTOK.test(tok)) name = body.slice(0, body.length - tok.length).trim(); else tok = null; }
       var line = { vd: vd || td, td: td || vd, ref: ref, desc: desc, amt: credit ? amt : -amt, dc: credit ? 'Cr' : 'Dr', file: fe.name, cur: c.cur >= 0 ? String(sv(cellAt(row, c.cur))) : '' };
-      if (tok) { var mid = nmid(tok); line.mid = mid; line.midRaw = tok; line.name = name; line.inScope = C.rec(mid); out.lines.push(line); }
+      if (tok) { var mid = nmid(tok); line.mid = mid; line.midRaw = tok; line.name = name; line.inScope = C.rec(mid); if (ex[mid]) { out.exN++; out.exT += line.amt; continue; } out.lines.push(line); }
       else out.other.push(line);
     }
   });
   if (out.dup) out.notes.push(['info', out.dup + ' bank line(s) were in two statements and are counted once.']);
+  if (out.exN) out.notes.push(['info', out.exN + ' bank line' + (out.exN > 1 ? 's' : '') + ' of MIDs on the Settings list left out (' + fm(out.exT) + ').']);
   var a4 = (out.meta.filter(function (x) { return x.acct; })[0] || {}).acct;
   if (a4) { var st = settings(); if (st.acct[ch] !== a4.slice(-4)) { st.acct[ch] = a4.slice(-4); lsSet(SETTINGS, st); } }
   return out;
@@ -814,7 +827,7 @@ function hint(L, sd, vd, ms, bk) {
 function renderRec() {
   var ch = S.ch, C = CH[ch], fz = F(), box = $('rOut');
   $('bkHint').textContent = 'The ' + C.name + ' account statement export. Settlements are matched by value date.';
-  var sig = ch + '|' + fz.rm.map(function (x) { return x.id; }).join() + '|' + fz.bk.map(function (x) { return x.id; }).join() + '|' + JSON.stringify(S.vd[ch]);
+  var sig = ch + '|' + fz.rm.map(function (x) { return x.id; }).join() + '|' + fz.bk.map(function (x) { return x.id; }).join() + '|' + JSON.stringify(S.vd[ch]) + '|' + exclList().join();
   var memo = S.memo && S.memo.sig === sig ? S.memo : null;
   var ms = memo ? memo.ms : fz.rm.length ? msTx(ch) : null;
   if (ms && !memo) saveNm(ch, ms);
@@ -1216,13 +1229,21 @@ function renderHist() {
 }
 
 /* ---------------------------- settings ---------------------------- */
-$('openSettings').onclick = function () { var st = settings(); $('sSheet').value = st.sheet || DEFAULT_PROC; $('sMailOnline').value = st.mail.online || ''; $('sMailPos').value = st.mail.pos || ''; $('setDlg').showModal(); };
+$('openSettings').onclick = function () { var st = settings(); $('sSheet').value = st.sheet || DEFAULT_PROC; $('sMailOnline').value = st.mail.online || ''; $('sMailPos').value = st.mail.pos || ''; $('sExcl').value = exclList().join('\n'); $('setDlg').showModal(); };
 $('setSave').onclick = function () {
   var st = settings(), v = $('sSheet').value.trim(), m = /\/d\/([A-Za-z0-9_-]{20,})/.exec(v);
   st.sheet = m ? m[1] : v; st.mail.online = $('sMailOnline').value.trim(); st.mail.pos = $('sMailPos').value.trim();
   if (st.sheet === DEFAULT_PROC) delete st.sheet;
-  lsSet(SETTINGS, st); $('setDlg').close(); KFO.toast('Saved');
+  lsSet(SETTINGS, st);
+  var xl = uniq($('sExcl').value.split(/[\s,;]+/).map(function (x) { return x.trim().toUpperCase(); }).filter(Boolean)), xChanged = JSON.stringify(xl) !== JSON.stringify(exclList());
+  if (xChanged) {
+    lsSet(EXCL, xl); S.memo = null; KFO.log('MIDs left out of reconciliation', xl.join(', ') || '(none)');
+    var ses = KFO.session(), team = ses && (ses.role === 'Owner' || ses.role === 'Admin') && window.KDB && KDB.session();
+    if (team) KDB.upsert('shared', [{ tool: 'nbe-online', key: 'excluded-mids', value: xl }], 'tool,key').then(function () { KFO.toast('Saved for the team'); }, function (e) { KFO.toast('Saved in this browser only: ' + e.message, 'warn'); });
+  }
+  $('setDlg').close(); KFO.toast('Saved'); render();
 };
+exclLoad();
 
 /* ---------------------------- files ---------------------------- */
 var ZONES = { ms: ['dMs', 'fMs', 'lMs'], tk: ['dTk', 'fTk', 'lTk'], rm: ['dRm', 'fRm', 'lRm'], bk: ['dBk', 'fBk', 'lBk'] };
