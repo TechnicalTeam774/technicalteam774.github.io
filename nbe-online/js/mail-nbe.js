@@ -111,8 +111,8 @@
   /* ---------- recipients: team data in the database ---------- */
   var dbOn = function () { return !!(window.KDB && KDB.session()); };
   var canSave = function () { var s = window.KFO && KFO.session(); return !!s && (s.role === 'Owner' || s.role === 'Admin'); };
-  async function loadContacts() {
-    if (M.loaded) return M.contacts;
+  async function loadContacts(force) {   /* force: read again (the Finance/Risk card, after another tab saved them) */
+    if (M.loaded && !force) return M.contacts;
     M.loaded = true;
     if (!dbOn()) return null;
     try { var r = await KDB.select('shared', { select: 'value', tool: 'eq.' + TOOL, key: 'eq.' + KEY }); M.contacts = r && r[0] ? r[0].value : null; }
@@ -205,10 +205,11 @@
   var hdr = function (s) { return /^[\x20-\x7e]*$/.test(s) ? s : '=?UTF-8?B?' + utf8b64(s) + '?='; };
   var wrap = function (s) { return s.replace(/.{1,76}/g, '$&\r\n'); };
   async function mime(g) {
-    var att = '', bd = 'kfo' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-    if (g.kind.tabs) {
+    var bd = 'kfo' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    var files = (g.files || []).slice();   /* [{ name, u8 }]: files attached as they are (the REC file as uploaded) */
+    if (g.kind && g.kind.tabs) {
       var blob = SHEET.write(g.kind.tabs(g.sd, g.vd, g.lines).map(function (t) { return { name: t.name, head: [], rows: t.rows, freeze: false, autofilter: false }; }));
-      att = b64(new Uint8Array(await blob.arrayBuffer()));
+      files.unshift({ name: g.file, u8: new Uint8Array(await blob.arrayBuffer()) });
     }
     var me = (window.KFO && KFO.session() || {}).email || '';
     var head = ['MIME-Version: 1.0'];
@@ -217,7 +218,10 @@
     if (g.cc.length) head.push('Cc: ' + g.cc.join(', '));
     head.push('Subject: ' + hdr(g.subject), 'Content-Type: multipart/mixed; boundary="' + bd + '"');
     var parts = ['', '--' + bd, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: base64', '', wrap(utf8b64(g.body.replace(/\r?\n/g, '\r\n')))];
-    if (att) parts.push('--' + bd, 'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet; name="' + g.file + '"', 'Content-Disposition: attachment; filename="' + g.file + '"', 'Content-Transfer-Encoding: base64', '', wrap(att));
+    files.forEach(function (f) {
+      var nm = String(f.name).replace(/["\r\n]/g, ''), type = /\.xls$/i.test(nm) ? 'application/vnd.ms-excel' : /\.csv$/i.test(nm) ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      parts.push('--' + bd, 'Content-Type: ' + type + '; name="' + nm + '"', 'Content-Disposition: attachment; filename="' + nm + '"', 'Content-Transfer-Encoding: base64', '', wrap(b64(f.u8)));
+    });
     parts.push('--' + bd + '--', '');
     return head.concat(parts).join('\r\n');
   }
@@ -329,5 +333,5 @@
     return plan.map(function (g) { return g.file; });
   }
 
-  window.NBEMail = { download: download, fromCase: fromCase,  paintMissing: paintMissing, noStatement: noStatement,  plan: plan, parentMid: parentMid, kinds: KINDS, planFor: planFor, mime: mime, _m: M, _setContacts: function (c) { M.contacts = c; M.loaded = true; } };
+  window.NBEMail = { loadContacts: loadContacts, contacts: function () { return M.contacts; }, saveDraft: saveDraft, gmailToken: gmailToken, canSave: canSave, dbOn: dbOn, list: list, download: download, fromCase: fromCase,  paintMissing: paintMissing, noStatement: noStatement,  plan: plan, parentMid: parentMid, kinds: KINDS, planFor: planFor, mime: mime, _m: M, _setContacts: function (c) { M.contacts = c; M.loaded = true; } };
 })();
