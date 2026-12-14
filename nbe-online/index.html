@@ -249,7 +249,7 @@ var MONS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'
 var MON = {}; MONS.forEach(function (m, i) { MON[m.toLowerCase()] = i; });
 var isInst = function (m) { return /^IN[A-Z]/.test(m); };
 var CH = {
-  online: { id: 'online', name: 'Online', tab: 'ONLINE', ms: /^1116/, rec: function (m) { return /^1116/.test(m) || isInst(m); }, msHint: 'The NBE online file as it comes. Kept: EGP only, MIDs starting 1116.', tk: true, out: 'csv' },
+  online: { id: 'online', name: 'Online', tab: 'ONLINE', ms: /^1116/, rec: function (m) { return /^1116/.test(m) || isInst(m); }, msHint: 'The NBE online file as it comes. Kept: EGP only, MIDs starting 1116.', tk: true, out: 'xlsx' },
   pos: { id: 'pos', name: 'POS', tab: 'POS', ms: /^1555/, rec: function (m) { return /^1555/.test(m); }, msHint: 'The POS statement — load it from the sheet above, or add the file. Kept: EGP only, MIDs starting 1555.', tk: false, out: 'xlsx' }
 };
 var S = { ch: 'online', tab: 'build', f: { online: { ms: [], tk: [], rm: [], bk: [] }, pos: { ms: [], tk: [], rm: [], bk: [] } }, vd: { online: {}, pos: {} },
@@ -650,9 +650,9 @@ async function downloadBuild() {
   var b = S.lastBuild; if (!b || !b.rows.length) return;
   var C = CH[b.ch], sds = Object.keys(b.sdates).sort(), net = b.mids.reduce(function (a, x) { return a + x.net; }, 0);
   if (C.out === 'xlsx') {
-    var d0 = sds[0] || '', name = 'Tool_POS_NBE_' + (d0 ? dmy(d0).replace(/-/g, '_') : 'statement') + '.xlsx';
+    var d0 = sds[0] || '', name = 'Tool_' + (b.ch === 'pos' ? 'POS' : 'Online') + '_NBE_' + (d0 ? dmy(d0).replace(/-/g, '_') : 'statement') + '.xlsx';
     $('bDl').disabled = true;
-    try { await SHEET.writeZ([{ name: 'Sheet1', head: OUT_HDR, rows: xlsxRows(b.rows), freeze: false, autofilter: false }], name); }
+    try { await SHEET.writeZ([{ name: 'Sheet1', head: OUT_HDR, rows: xlsxRows(b.rows), plain: true }], name); }
     finally { $('bDl').disabled = false; }
   } else {
     var tag = sds.length ? (sds.length > 1 ? sds[0] + '_to_' + sds[sds.length - 1] : sds[0]) : 'statement';

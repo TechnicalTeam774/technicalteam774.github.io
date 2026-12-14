@@ -549,6 +549,15 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
       ['TEST SHOP A', '1 TEST ST', 'CAIRO', '9 12 2026', 'MERINKASHRTST01', 'EGP', '400000******0001', '08 12 2026', '111111', '1000.00', '60.00', '940.00'],
       ['TEST SHOP A', '1 TEST ST', 'CAIRO', '9 12 2026', 'MERINKASHRTST01', 'EGP', '400000******0002', '08 12 2026', '222222', '500.00', '40.00', '460.00']]), tk.rows);
     check('the TKST MID counts as installment and ties to its TotalBal line', JSON.stringify(tk.mids) === JSON.stringify([['MERINKASHRTST01', 'tkst', 2, 140000]]) && tk.checks.some((c) => /^ok:Every MID adds up/.test(c)) && tk.checks.some((c) => /TKST layout/.test(c)), tk);
+    const tkDl = []; const onDl = (d) => tkDl.push(d); nb.on('download', onDl);
+    await until(async () => !!(await nb.$('#bDl:not([disabled])')));
+    check('the Online button says Excel, not CSV', /Download Excel/.test(await nb.textContent('#bDl')), await nb.textContent('#bDl'));
+    await nb.click('#bDl');
+    await until(() => tkDl.length === 1); nb.off('download', onDl);
+    const tkName = tkDl[0].suggestedFilename(), tkBuf = fs.readFileSync(await tkDl[0].path());
+    const tkX = await nb.evaluate(async (b64) => { const u8 = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); const r = await SHEET.read(new File([u8], 'x.xlsx')); return r.sheets[0].rows; }, tkBuf.toString('base64'));
+    check('the Online file for Kashier is an Excel file (zip) named Tool_Online_NBE_09_Dec_2026.xlsx', tkName === 'Tool_Online_NBE_09_Dec_2026.xlsx' && tkBuf[0] === 0x50 && tkBuf[1] === 0x4B, tkName);
+    check('…with the header and the two TKST rows, amounts as numbers', tkX.length === 3 && tkX[0][4] === 'chant Number' && tkX[1][4] === 'MERINKASHRTST01' && tkX[1][9] === 1000 && tkX[1][11] === 940 && tkX[2][11] === 460, tkX);
     await nb.evaluate(() => { NBE.state.f.online.tk = []; NBE.render(); });
 
     /* a merchant statement that did not arrive: recorded, draft to NBE, closed when it comes */
