@@ -208,7 +208,7 @@
     var bd = 'kfo' + Math.random().toString(36).slice(2) + Date.now().toString(36);
     var files = (g.files || []).slice();   /* [{ name, u8 }]: files attached as they are (the REC file as uploaded) */
     if (g.kind && g.kind.tabs) {
-      var blob = SHEET.write(g.kind.tabs(g.sd, g.vd, g.lines).map(function (t) { return { name: t.name, head: [], rows: t.rows, freeze: false, autofilter: false }; }));
+      var blob = SHEET.write(g.kind.tabs(g.sd, g.vd, g.lines).map(function (t) { return { name: t.name, head: [], rows: t.rows, freeze: false, autofilter: false, plain: true }; }));
       files.unshift({ name: g.file, u8: new Uint8Array(await blob.arrayBuffer()) });
     }
     var me = (window.KFO && KFO.session() || {}).email || '';
@@ -326,7 +326,7 @@
     var plan = planFor(cases), diffN = cases.filter(function (c) { return c.type === 'diff'; }).length;
     if (!plan.length) { KFO.toast(diffN ? 'Amount differences have no bank sheet — use Email the bank → Copy message.' : 'Nothing missing or unpaid selected.', 'warn'); return; }
     plan.forEach(function (g) {
-      SHEET.write(g.kind.tabs(g.sd, g.vd, g.lines).map(function (t) { return { name: t.name, head: [], rows: t.rows, freeze: false, autofilter: false }; }), g.file);
+      SHEET.write(g.kind.tabs(g.sd, g.vd, g.lines).map(function (t) { return { name: t.name, head: [], rows: t.rows, freeze: false, autofilter: false, plain: true }; }), g.file);
       KFO.log('Bank sheet downloaded', window.NBE.CH[g.ch].name + ' ' + long(g.sd) + ' · ' + g.file + ' · ' + g.lines.length + ' MID' + (g.lines.length > 1 ? 's' : ''));
     });
     KFO.toast(plan.length + ' file' + (plan.length > 1 ? 's' : '') + ' downloaded' + (diffN ? ' · ' + diffN + ' amount difference' + (diffN > 1 ? 's' : '') + ' not included' : ''));
