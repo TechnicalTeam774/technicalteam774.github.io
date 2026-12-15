@@ -38,7 +38,7 @@ function freshDb() {
   };
 }
 let DB = freshDb();
-const GMAIL = [], GMAIL_SENT = [];
+const GMAIL = [], GMAIL_SENT = [], GMAIL_RESUMABLE = [];
 const roleOf = (email) => { const m = DB.members.find((x) => x.email === email); return m && m.role !== 'Disabled' ? m.role : null; };
 const LV = { Owner: 4, Admin: 3, Editor: 2, Viewer: 1, Disabled: 0 };
 /* database/003: the Owner, or an active Admin/Editor with can_add */
@@ -298,6 +298,12 @@ async function route(r) {
   if (u.origin === 'https://sheets.googleapis.com') return r.fulfill(fakeSheets(req));
   if (u.origin === 'https://gmail.googleapis.com') { MAIL.push({ url: u.pathname, auth: req.headers().authorization, body: JSON.parse(req.postData() || '{}') }); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'm' + MAIL.length }) }); }
   if (u.origin === 'https://fonts.googleapis.com' || u.origin === 'https://fonts.gstatic.com') return r.fulfill({ status: 200, body: '' });
+  if (u.href.startsWith('https://www.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=resumable')) {   // big drafts: start, then PUT the message
+    if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, PUT' } });
+    if (req.method() === 'POST') { const auth = req.headers()['authorization'] || ''; if (!/gmail-ok/.test(auth)) return r.fulfill(json(403, { error: { message: 'Request had insufficient authentication scopes.' } })); GMAIL_RESUMABLE.push(+req.headers()['x-upload-content-length']); return r.fulfill(json(200, {}, { location: 'https://www.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=resumable&upload_id=U' + GMAIL_RESUMABLE.length, 'access-control-expose-headers': 'Location' })); }
+    GMAIL.push({ type: req.headers()['content-type'], raw: req.postData() || '', resumable: true });
+    return r.fulfill(json(200, { id: 'r-' + GMAIL.length, message: { id: 'm-' + GMAIL.length } }));
+  }
   if (u.href.startsWith('https://www.googleapis.com/upload/gmail/v1/users/me/drafts')) {          // Gmail drafts: kept, never sent
     const auth = req.headers()['authorization'] || '';
     if (!/gmail-ok/.test(auth)) return r.fulfill(json(403, { error: { message: 'Request had insufficient authentication scopes.' } }));
@@ -525,10 +531,13 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('date wording: 06 & 07 Dec 2026 · 30 Nov 2026 & 01 Dec 2026 · 09 Dec-26', await nb.evaluate(() => NBR.days(['2026-12-06', '2026-12-07'], false) === '06 & 07 Dec 2026' && NBR.days(['2026-11-30', '2026-12-01'], false) === '30 Nov 2026 & 01 Dec 2026' && NBR.days(['2026-12-09'], true) === '09 Dec-26'));
     await nb.evaluate(() => document.getElementById('nbRep').scrollIntoView()); await shot(nb, 'nbe-finance-risk');
     const g0 = GMAIL.length;
+    await nb.evaluate(() => { NBEMail.big = 3000; });   /* the REC draft is 'big': it must go as a resumable upload */
     await nb.click('#rpGo');
     check('two Gmail drafts are saved (Finance and Risk)', await until(() => GMAIL.length === g0 + 2), GMAIL.length - g0);
     check('still nothing is sent', GMAIL_SENT.length === 0, GMAIL_SENT);
     const fin = mail(g0), risk = mail(g0 + 1);
+    check('a draft over the simple-upload size goes as a resumable upload, with its size declared', GMAIL[g0].resumable && GMAIL_RESUMABLE.length >= 1 && GMAIL_RESUMABLE[0] === Buffer.byteLength(GMAIL[g0].raw), { r: GMAIL[g0].resumable, n: GMAIL_RESUMABLE, len: Buffer.byteLength(GMAIL[g0].raw) });
+    await nb.evaluate(() => { delete NBEMail.big; });
     check('Finance draft: subject, To, Cc and the REC file name', fin.subject === 'NBE POS Reconciliation - 09 Dec 2026' && fin.to === 'finance@kashier.test' && fin.cc === 'team@kashier.test' && fin.file === 'REC NBE POS MS 09 Dec 2026.xlsx', { s: fin.subject, to: fin.to, cc: fin.cc, f: fin.file });
     check('Finance message: Not Matched MIDs and chargebacks missing MIDs', /Please find attached the merchant statement for the POS transactions\./.test(fin.body) && /there are 2 Not Matched MIDs \(3 transactions, EGP 79\.50\) on the merchant statement\. We are working on them and will provide them once available\./.test(fin.body) && /Additionally, 3 chargeback transactions on the bank statement \(EGP 19,520\.00\) are missing MIDs\./.test(fin.body), fin.body);
     check('the REC file is attached byte for byte as uploaded', fin.att.equals(Buffer.from(recB64, 'base64')), fin.att.length);
