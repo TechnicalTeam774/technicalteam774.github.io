@@ -28,6 +28,33 @@ const lsSet=(k,v)=>{ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){}
 
 let cfg = Object.assign({sheetId:"", tab:DEFAULT_TAB, auto:true}, lsGet(CFG_KEY,{}));
 const saveCfg=()=>lsSet(CFG_KEY,cfg);
+
+/* ---------------- the tracker link, kept once for the team ----------------
+   The link is team data, so it lives in the database (shared table, RLS:
+   people with this tool read it, Owner/Admin change it), never in this public
+   code. This browser keeps a copy so the tool also works when offline. */
+const DB_KEY = "tracker-sheet";
+const dbOn = () => { try{ return !!(window.KDB && KDB.session()); }catch(e){ return false; } };
+const canShare = () => { const s=session(); return !!s && (s.role==="Owner" || s.role==="Admin"); };
+let teamLink=null;                 // {sheetId, tab} from the database, once read
+async function loadTeamLink(){
+  if(!dbOn()) return;
+  try{
+    const r=await KDB.select("shared",{select:"value",tool:"eq.ipn-splitter",key:"eq."+DB_KEY});
+    const v=r && r[0] && r[0].value;
+    if(v && v.sheetId){
+      teamLink=v;
+      if(cfg.sheetId!==v.sheetId || cfg.tab!==(v.tab||DEFAULT_TAB)){ cfg.sheetId=v.sheetId; cfg.tab=v.tab||DEFAULT_TAB; saveCfg(); }
+      if(lastMsg && lastMsg.kind==="info") lastMsg=null;
+      render();
+    } else if(cfg.sheetId && canShare()) await shareLink();     // first time: lift this browser's link into the database
+  }catch(e){}
+}
+async function shareLink(){
+  if(!dbOn() || !canShare() || !cfg.sheetId) return false;
+  try{ await KDB.upsert("shared",[{tool:"ipn-splitter",key:DB_KEY,value:{sheetId:cfg.sheetId,tab:cfg.tab}}],"tool,key"); teamLink={sheetId:cfg.sheetId,tab:cfg.tab}; return true; }
+  catch(e){ return false; }
+}
 let busy=false, lastMsg=null;     // lastMsg: {kind:'ok'|'bad'|'info', text}
 
 /* ---------------- who and when ---------------- */
@@ -257,6 +284,13 @@ function saveCfgUI(){
   if(v && !id){ say("bad",L("اللينك ده مش لينك Google Sheet.","That is not a Google Sheets link.")); return; }
   cfg.sheetId=id; cfg.tab=el("tr-tab").value.trim()||DEFAULT_TAB; cfg.auto=el("tr-auto").checked;
   saveCfg(); el("tr-cfg").hidden=true; lastMsg=null; render();
+  if(!id) return;
+  if(teamLink && teamLink.sheetId===cfg.sheetId && (teamLink.tab||DEFAULT_TAB)===cfg.tab) return;
+  shareLink().then(ok=>{
+    lastMsg = ok ? {kind:"ok", text:L("اللينك اتحفظ في الداتابيز للفريق كله. مش هتحتاج تحطه تاني.","Link saved in the database for the whole team. No need to paste it again.")}
+                 : {kind:"info", text:L("اللينك اتحفظ على المتصفح ده بس. صاحب البوابة أو الأدمن يقدر يحفظه للفريق.","Link saved on this browser only. The portal owner or an admin can save it for the team.")};
+    render();
+  });
 }
 
 function init(){
@@ -269,6 +303,7 @@ function init(){
   el("tdate").addEventListener("change",render);
   if(!cfg.sheetId) lastMsg={kind:"info", text:L("حط لينك شيت التراكر مرة واحدة من «تغيير».","Paste the tracker sheet link once, under Change.")};
   render();
+  loadTeamLink();
 }
 
 window.Tracker={onUpload, render, send, _rowKey:rowKey};
