@@ -225,8 +225,26 @@
     parts.push('--' + bd + '--', '');
     return head.concat(parts).join('\r\n');
   }
+  /* Gmail takes a simple upload up to 5 MB; a bigger message (the REC file attached) goes
+     as a resumable upload, which takes up to 35 MB. Either way it is only a draft. */
+  var UP = 'https://www.googleapis.com/upload/gmail/v1/users/me/drafts';
+  var BIG = 4 * 1024 * 1024;
   async function saveDraft(tok, g) {
-    var r = await fetch('https://www.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=media', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'message/rfc822' }, body: await mime(g) });
+    var raw = new TextEncoder().encode(await mime(g)), mb = (raw.length / 1048576).toFixed(1), r;
+    try {
+      if (raw.length <= (window.NBEMail && NBEMail.big || BIG)) {
+        r = await fetch(UP + '?uploadType=media', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'message/rfc822' }, body: raw });
+      } else {
+        if (raw.length > 35 * 1048576) throw new Error('The email is ' + mb + ' MB with its attachment; Gmail takes up to 35 MB.');
+        var s0 = await fetch(UP + '?uploadType=resumable', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': 'message/rfc822', 'X-Upload-Content-Length': String(raw.length) }, body: '{}' });
+        var loc = s0.headers.get('Location');
+        if (!s0.ok || !loc) { var e0 = await s0.json().catch(function () { return {}; }); throw new Error((e0.error && e0.error.message) || ('Gmail did not start the upload (' + s0.status + ')')); }
+        r = await fetch(loc, { method: 'PUT', headers: { 'Content-Type': 'message/rfc822' }, body: raw });
+      }
+    } catch (e) {
+      if (/fetch|network/i.test(e.message)) throw new Error('Gmail could not be reached for the draft (' + mb + ' MB). Check the connection and try again.');
+      throw e;
+    }
     var j = await r.json().catch(function () { return {}; });
     if (!r.ok) throw new Error((j.error && j.error.message) || ('Gmail answered ' + r.status));
     g.draftId = j.id; g.link = 'https://mail.google.com/mail/u/' + encodeURIComponent((KFO.session() || {}).email || '0') + '/#drafts?compose=' + encodeURIComponent((j.message && j.message.id) || '');
