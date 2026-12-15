@@ -927,6 +927,44 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await page.click('#burger');
     check('pressing it again shows the list', await until(() => page.isVisible('#rail')));
 
+    /* ---------- tools stay open when you switch (keep-alive frames) ---------- */
+    console.log('Tools stay open');
+    {
+      const k = await newPage(browser); const pg = k.page;
+      await signIn(pg, OWNER); await until(() => pg.isVisible('#app'));
+      const fr = (id) => pg.frame({ url: (u) => String(u).includes('/' + id + '/') });
+      await pg.evaluate(() => { location.hash = 'ipn-splitter'; });
+      check('Instant opens in the portal', await until(async () => { const f = fr('ipn-splitter'); return !!f && !!(await f.$('#tr-edit')); }));
+      await fr('ipn-splitter').evaluate(() => { window.__work = 'in progress'; });
+      await fr('ipn-splitter').click('#tr-edit');
+      await fr('ipn-splitter').fill('#tr-url', 'https://docs.google.com/spreadsheets/d/TRACKERxxxxxxxxxxxxxxxxxxxxx1/edit');
+      await fr('ipn-splitter').click('#tr-save');
+      check('the Instant tracker link is saved once for the team', await until(() => DB.shared.some((x) => x.tool === 'ipn-splitter' && x.key === 'tracker-sheet' && x.value.sheetId === 'TRACKERxxxxxxxxxxxxxxxxxxxxx1')), DB.shared.filter((x) => x.tool === 'ipn-splitter'));
+      check('…and Instant says so', await until(async () => /database|الداتابيز/.test(await fr('ipn-splitter').textContent('#tr-status'))));
+      await pg.evaluate(() => { location.hash = 'axispay'; });
+      check('a second tool opens in its own frame', await until(async () => !!fr('axispay') && (await pg.$$('#vTool iframe')).length === 2));
+      check('only the tool in use is shown', await pg.evaluate(() => [...document.querySelectorAll('#vTool iframe')].filter((f) => !f.hidden).map((f) => f.dataset.tool).join() === 'axispay'));
+      await pg.evaluate(() => { location.hash = 'overview'; }); await wait(200);
+      await pg.evaluate(() => { location.hash = 'ipn-splitter'; });
+      check('coming back to Instant keeps the work as it was (no reload)', await until(async () => (await fr('ipn-splitter').evaluate(() => window.__work)) === 'in progress'));
+      check('…and the loading cover is not left on', await until(async () => !(await pg.isVisible('#load'))));
+      /* another browser: the link comes from the database, nothing to paste */
+      const k2 = await newPage(browser); const p2 = k2.page;
+      await signIn(p2, OWNER); await until(() => p2.isVisible('#app'));
+      await p2.evaluate(() => { localStorage.removeItem('ipn.tracker.v1'); location.hash = 'ipn-splitter'; });
+      const f2 = () => p2.frame({ url: (u) => String(u).includes('/ipn-splitter/') });
+      check('a new browser gets the Instant tracker link from the database', await until(async () => !!f2() && (await f2().evaluate(() => (JSON.parse(localStorage.getItem('ipn.tracker.v1') || '{}').sheetId))) === 'TRACKERxxxxxxxxxxxxxxxxxxxxx1'));
+      /* opening more than the limit closes the one used longest ago */
+      const many = ['axispay', 'midlink', 'recondesk', 'rrn-check', 'wallet-reconciliation', 'nbe-online', 'idh-settlement'];
+      for (const id of many) { await pg.evaluate((h) => { location.hash = h; }, id); await wait(150); }
+      const open = await pg.evaluate(() => PFrames.open());
+      check('at most 6 tools stay open; the oldest is closed first', open.length <= 6 && !open.includes('ipn-splitter'), open);
+      await pg.click('#signOut');
+      check('sign-out closes every open tool', await until(() => pg.evaluate(() => PFrames.open().length === 0 && document.querySelectorAll('#vTool iframe:not([hidden])').length === 0)));
+      check('no script errors while switching tools', pg.errors.length === 0 && p2.errors.length === 0, pg.errors.concat(p2.errors));
+      await k.ctx.close(); await k2.ctx.close();
+    }
+
     /* ---------- session renewal and sign-out ---------- */
     console.log('Session');
     await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('kfo.auth')); s.expires_at = Date.now() - 1000; localStorage.setItem('kfo.auth', JSON.stringify(s)); });

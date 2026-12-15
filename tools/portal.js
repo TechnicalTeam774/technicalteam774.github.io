@@ -313,7 +313,7 @@ async function refreshAccess() {
     if (g.role !== s.role || g.tools.join() !== (s.tools || []).join() || !!g.canAdd !== !!s.canAdd) { s.role = g.role; s.tools = g.tools; s.canAdd = !!g.canAdd; lsSet(KFO.SESSION, s); renderNav(); go(); }
   } catch (e) {
     if (e.denied || e.status === 401) {
-      await KDB.signOut(); endSession(); $('frame').src = 'about:blank';
+      await KDB.signOut(); endSession(); PFrames.clear();
       showGate(e.denied ? L('صلاحيتك على البوابة اتغيرت أو اتشالت. ادخل تاني أو كلّم صاحبها.', 'Your access to the portal changed or was removed. Sign in again or talk to its owner.') : e.message);
     }
   }
@@ -625,7 +625,7 @@ var pendingKeys = {}, explicitAt = {};
 addEventListener('storage', function (e) {
   if (!e.key) return;
   if (e.key === KFO.INBOX) { drain(); return; }
-  if (e.key === KFO.SESSION) { if (!me() && !$('app').hidden) { $('frame').src = 'about:blank'; showGate(); } return; }   // signed out in another tab
+  if (e.key === KFO.SESSION) { if (!me() && !$('app').hidden) { PFrames.clear(); showGate(); } return; }   // signed out in another tab
   if (QUIET.test(e.key) || !isSuiteKey(e.key) || !me()) return;
   var p = pendingKeys[e.key] || { first: e.oldValue, last: e.newValue };
   p.last = e.newValue;
@@ -785,7 +785,7 @@ async function restore(snap, from) {
   keys.forEach(function (k) { if (SKIP_BACKUP.test(k) || !isSuiteKey(k)) return; try { localStorage.setItem(k, snap.data[k]); } catch (e) { failed++; } });
   await note(L('استرجاع نسخة', 'Backup restored'), KFO.cairo(snap.t) + ' · ' + keys.length + ' keys' + (from ? ' · ' + from : '') + (failed ? ' · ' + failed + ' failed' : ''));
   KFO.toast(failed ? L('اترجع مع ' + failed + ' أخطاء', 'Restored with ' + failed + ' errors') : L('اترجعت النسخة', 'Backup restored'), failed ? 'warn' : 'ok');
-  if ($('frame').src) $('frame').contentWindow.location.reload();
+  PFrames.reloadAll();
   renderBackups(); scheduleRecords();
 }
 /* ------------------------------ team sheet: the backup copy ------------------------------ */
@@ -1298,7 +1298,7 @@ function go() {
     $('vTool').classList.add('on'); $('title').textContent = t.n; $('crumb').textContent = sub(t);
     $('openTab').href = '../' + t.id + '/';
     var want = new URL('../' + t.id + '/', location.href).href;
-    if ($('frame').src !== want) { $('load').classList.remove('gone'); $('frame').src = want; note(L('فتح الأداة', 'Tool opened'), '', t.id); }
+    if (PFrames.show(t.id, want)) { $('load').classList.remove('gone'); note(L('فتح الأداة', 'Tool opened'), '', t.id); } else $('load').classList.add('gone');
   } else {
     var key = route.view, vid = 'v' + key.charAt(0).toUpperCase() + key.slice(1);
     $(vid).classList.add('on');
@@ -1422,7 +1422,7 @@ async function saveMember(stop) {
   } catch (e) { xmsg('bad', esc(e.message)); }
   finally { btn.disabled = false; }
 }
-$('frame').addEventListener('load', function () { $('load').classList.add('gone'); });
+PFrames.loaded(function () { $('load').classList.add('gone'); });
 
 /* ------------------------------ gate ------------------------------ */
 /* Google's own button gives an ID token for this site's Google client; the
@@ -1494,7 +1494,7 @@ async function onGoogle(r) {
 async function signOut() {
   var s = me();
   if (db && s) { await note(L('تسجيل خروج', 'Signed out'), s.email); await flush(); }
-  dropToken(); await KDB.signOut(); endSession(); $('frame').src = 'about:blank';
+  dropToken(); await KDB.signOut(); endSession(); PFrames.clear();
   try { if (gidReady()) google.accounts.id.disableAutoSelect(); } catch (e) {}
   showGate();
 }
@@ -1608,7 +1608,7 @@ KFO.onChange(function () { if (me() && db && !$('app').hidden) { renderNav(); go
 /* start */
 if (me() && KDB.session()) showApp(); else { endSession(); showGate(); }
 /* signed out in another tab */
-addEventListener('storage', function (e) { if (e.key === KDB.STORE && !e.newValue && me() && !$('app').hidden) { endSession(); $('frame').src = 'about:blank'; showGate(); } });
+addEventListener('storage', function (e) { if (e.key === KDB.STORE && !e.newValue && me() && !$('app').hidden) { endSession(); PFrames.clear(); showGate(); } });
 paintSync();
 window.Portal = { kick: kickArchive, record: record, drain: drain, snapshot: snapshot, flush: flush, collect: collect, cfg: function () { return cfg; }, log: function () { return LOG; }, sync: sync, auth: auth,
   entries: entries, loadTeam: loadTeam, syncData: syncData, dataSets: function () { return dataSets(me()); }, readAccess: readAccess, tabulate: tabulate, pushRecords: pushRecords, readMembers: readMembers, importFromSheet: importFromSheet, me: function () { return me(); },
