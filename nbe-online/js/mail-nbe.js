@@ -1,7 +1,8 @@
 /* NBE Reconciliation · Gmail drafts to the bank
    For one statement day and channel it prepares the same emails the team
    sends NBE by hand, each with its sheet attached, and saves them as Gmail
-   DRAFTS in the signed-in user's mailbox. Nothing is ever sent from here.
+   DRAFTS in the signed-in user's mailbox, or sends them from that mailbox
+   once the user presses Send and then Confirm send (nothing goes out before).
      missing from merchant statement (bank paid, no MS line)
        Online → "Add Merchants to online daily statement - DD Mon YYYY"
        POS    → "POS Missing Merchant statement - DD Mon YYYY"
@@ -154,29 +155,41 @@
 
   function paint() {
     var box = $('mailGm'); if (!box) return;
-    var diff = M.diffN ? '<div class="k-sm k-faint">' + M.diffN + ' MID' + (M.diffN > 1 ? 's' : '') + ' with an amount difference are not in the drafts — use Copy message for them.</div>' : '';
+    var diff = M.diffN ? '<div class="k-sm k-faint">' + M.diffN + ' MID' + (M.diffN > 1 ? 's' : '') + ' with an amount difference are not in these emails — use Copy message for them.</div>' : '';
     if (!M.plan.length) { box.innerHTML = diff || '<div class="k-sm k-faint">Nothing missing or unpaid on this day.</div>'; return; }
-    var h = '<div class="k-row"><b style="font-size:13.5px">Gmail drafts, as the team sends them</b><span class="k-spacer"></span><span class="k-sm k-faint">Saved as drafts only — nothing is sent.</span></div>';
+    var left = M.plan.filter(function (g) { return !g.sentAt; });
+    var h = '<div class="k-row"><b style="font-size:13.5px">Emails to the bank, as the team sends them</b><span class="k-spacer"></span><span class="k-sm k-faint">Sent from your Gmail only after Confirm send.</span></div>';
     M.plan.forEach(function (g, i) {
       h += '<div class="nb-gm"><div class="k-row"><span class="k-badge k-badge-' + (g.type === 'bank' ? 'warn' : 'bad') + '">' + esc(g.kind.title) + '</span><b class="k-sm">' + esc(g.subject) + '</b></div>' +
         '<div class="k-sm k-faint">' + g.lines.length + ' MID' + (g.lines.length > 1 ? 's' : '') + ' · EGP ' + KFO.money(g.total / 100) + ' · attached: ' + esc(g.file) + '</div>' +
-        '<div class="k-field"><label for="gmTo' + i + '">To</label><input id="gmTo' + i + '" data-gm="to" data-i="' + i + '" value="' + esc(g.to.join(', ')) + '" autocomplete="off"></div>' +
-        '<div class="k-field"><label for="gmCc' + i + '">Cc</label><input id="gmCc' + i + '" data-gm="cc" data-i="' + i + '" value="' + esc(g.cc.join(', ')) + '" autocomplete="off"></div>' +
-        (g.link ? '<div class="k-sm">Draft saved · <a href="' + esc(g.link) + '" target="_blank" rel="noopener">Open in Gmail</a></div>' : '') + '</div>';
+        '<div class="k-field"><label for="gmTo' + i + '">To</label><input id="gmTo' + i + '" data-gm="to" data-i="' + i + '" value="' + esc(g.to.join(', ')) + '" autocomplete="off"' + (g.sentAt ? ' disabled' : '') + '></div>' +
+        '<div class="k-field"><label for="gmCc' + i + '">Cc</label><input id="gmCc' + i + '" data-gm="cc" data-i="' + i + '" value="' + esc(g.cc.join(', ')) + '" autocomplete="off"' + (g.sentAt ? ' disabled' : '') + '></div>' +
+        (g.sentAt ? '<div class="k-sm"><span class="k-badge k-badge-ok">Sent</span> ' + esc(KFO.cairo(g.sentAt)) + ' · <a href="' + esc(g.link) + '" target="_blank" rel="noopener">Open in Gmail</a></div>'
+          : g.link ? '<div class="k-sm">Draft saved · <a href="' + esc(g.link) + '" target="_blank" rel="noopener">Open in Gmail</a></div>' : '') + '</div>';
     });
-    h += diff + '<div class="nb-actions">' + (canSave() && dbOn() ? '<button class="k-btn k-btn-sm" type="button" id="gmSave">Save recipients for the team</button>' : '') +
-      '<span class="k-spacer"></span><button class="k-btn k-btn-primary" type="button" id="gmGo"' + (M.busy ? ' disabled' : '') + '>' + (M.busy ? 'Saving drafts…' : 'Create Gmail draft' + (M.plan.length > 1 ? 's' : '') + ' with the sheet') + '</button></div>';
+    h += diff;
+    if (M.ask && left.length) h += confirmHtml('gmSend', left.map(function (g) { return { subject: g.subject, to: g.to, cc: g.cc, attach: g.file }; }));
+    else h += '<div class="nb-actions">' + (canSave() && dbOn() ? '<button class="k-btn k-btn-sm" type="button" id="gmSave">Save recipients for the team</button>' : '') +
+      '<span class="k-spacer"></span>' + (left.length ? '<button class="k-btn" type="button" id="gmGo"' + (M.busy ? ' disabled' : '') + '>' + (M.busy === 'draft' ? 'Saving drafts…' : 'Save as draft' + (left.length > 1 ? 's' : '')) + '</button>' +
+      '<button class="k-btn k-btn-primary" type="button" id="gmSend"' + (M.busy ? ' disabled' : '') + '>' + (M.busy === 'send' ? 'Sending…' : 'Send' + (left.length > 1 ? ' ' + left.length + ' emails' : '')) + '</button>' : '<span class="k-sm">All sent.</span>') + '</div>';
     box.innerHTML = h;
     box.querySelectorAll('[data-gm]').forEach(function (inp) {
       inp.addEventListener('change', function () { var g = M.plan[+inp.getAttribute('data-i')]; g[inp.getAttribute('data-gm')] = list(inp.value); });
     });
     if ($('gmGo')) $('gmGo').addEventListener('click', createAll);
     if ($('gmSave')) $('gmSave').addEventListener('click', saveContacts);
+    if ($('gmSend')) $('gmSend').addEventListener('click', function () {
+      var bad = left.filter(function (g) { return !g.to.length; });
+      if (bad.length) { KFO.toast('Add the bank contacts (To) for: ' + bad.map(function (g) { return g.subject; }).join(' · '), 'warn'); return; }
+      M.ask = true; paint();
+    });
+    if ($('gmSendNo')) $('gmSendNo').addEventListener('click', function () { M.ask = false; paint(); });
+    if ($('gmSendYes')) $('gmSendYes').addEventListener('click', sendAll);
   }
 
   async function plan(cases) {
     var box = $('mailGm'); if (!box) return;
-    M.plan = []; M.diffN = cases.filter(function (c) { return c.type === 'diff'; }).length;
+    M.plan = []; M.ask = false; M.diffN = cases.filter(function (c) { return c.type === 'diff'; }).length;
     box.innerHTML = '<div class="k-sm k-faint">Loading the bank contacts…</div>';
     await loadContacts();
     M.plan = planFor(cases);
@@ -226,11 +239,14 @@
     return head.concat(parts).join('\r\n');
   }
   /* Gmail takes a simple upload up to 5 MB; a bigger message (the REC file attached) goes
-     as a resumable upload, which takes up to 35 MB. Either way it is only a draft. */
-  var UP = 'https://www.googleapis.com/upload/gmail/v1/users/me/drafts';
+     as a resumable upload, which takes up to 35 MB. what: 'drafts' (kept in Gmail) or
+     'messages/send' (sent from the signed-in user's own Gmail, when they pressed Confirm send). */
+  var UPB = 'https://www.googleapis.com/upload/gmail/v1/users/me/';
   var BIG = 4 * 1024 * 1024;
-  async function saveDraft(tok, g) {
-    var raw = new TextEncoder().encode(await mime(g)), mb = (raw.length / 1048576).toFixed(1), r;
+  var me = function () { return ((window.KFO && KFO.session()) || {}).email || ''; };
+  var gLink = function (path) { return 'https://mail.google.com/mail/u/' + encodeURIComponent(me() || '0') + '/' + path; };
+  async function upload(tok, g, what) {
+    var raw = new TextEncoder().encode(await mime(g)), mb = (raw.length / 1048576).toFixed(1), r, UP = UPB + what;
     try {
       if (raw.length <= (window.NBEMail && NBEMail.big || BIG)) {
         r = await fetch(UP + '?uploadType=media', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'message/rfc822' }, body: raw });
@@ -242,29 +258,73 @@
         r = await fetch(loc, { method: 'PUT', headers: { 'Content-Type': 'message/rfc822' }, body: raw });
       }
     } catch (e) {
-      if (/fetch|network/i.test(e.message)) throw new Error('Gmail could not be reached for the draft (' + mb + ' MB). Check the connection and try again.');
+      if (/fetch|network/i.test(e.message)) throw new Error('Gmail could not be reached (' + mb + ' MB). Check the connection and try again.');
       throw e;
     }
     var j = await r.json().catch(function () { return {}; });
     if (!r.ok) throw new Error((j.error && j.error.message) || ('Gmail answered ' + r.status));
-    g.draftId = j.id; g.link = 'https://mail.google.com/mail/u/' + encodeURIComponent((KFO.session() || {}).email || '0') + '/#drafts?compose=' + encodeURIComponent((j.message && j.message.id) || '');
+    return j;
+  }
+  async function saveDraft(tok, g) {
+    var j = await upload(tok, g, 'drafts');
+    g.draftId = j.id; g.link = gLink('#drafts?compose=' + encodeURIComponent((j.message && j.message.id) || ''));
     return g;
+  }
+  /* send: a draft already saved for it is sent as it is in Gmail (so no draft is left behind); otherwise a new message */
+  async function sendMail(tok, g) {
+    var j;
+    if (g.draftId) {
+      var r = await fetch('https://www.googleapis.com/gmail/v1/users/me/drafts/send', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: g.draftId }) })
+        .catch(function () { throw new Error('Gmail could not be reached. Check the connection and try again.'); });
+      j = await r.json().catch(function () { return {}; });
+      if (!r.ok) throw new Error(r.status === 404 ? 'The Gmail draft is gone (sent or deleted in Gmail already?). Check Sent in Gmail.' : (j.error && j.error.message) || ('Gmail answered ' + r.status));
+    } else j = await upload(tok, g, 'messages/send');
+    g.sentAt = Date.now(); g.sentId = j.id || ''; g.link = gLink('#sent/' + encodeURIComponent(j.threadId || j.id || ''));
+    return g;
+  }
+  /* the line that asks before anything is sent: who it goes to, from whom, with what */
+  function confirmHtml(id, items) {
+    return '<div class="k-note warn nb-confirm" role="alert"><b>Send ' + (items.length > 1 ? 'these ' + items.length + ' emails' : 'this email') + ' now from ' + esc(me() || 'your Gmail') + '?</b>' +
+      items.map(function (g) {
+        return '<div class="k-sm" style="margin-top:6px;overflow-wrap:anywhere"><b>' + esc(g.subject) + '</b><br>To: ' + esc(g.to.join(', ')) + (g.cc.length ? '<br>Cc: ' + esc(g.cc.join(', ')) : '') + (g.attach ? '<br>Attached: ' + esc(g.attach) : '') + '</div>';
+      }).join('') +
+      '<div class="nb-actions" style="margin-top:10px"><span class="k-spacer"></span><button class="k-btn k-btn-sm" type="button" id="' + id + 'No">Cancel</button><button class="k-btn k-btn-sm k-btn-primary" type="button" id="' + id + 'Yes">Confirm send</button></div></div>';
   }
   async function createAll() {
     if (M.busy) return;
-    var bad = M.plan.filter(function (g) { return !g.to.length; });
+    var tokP = gmailToken(); tokP.catch(function () {});   /* asked inside the click, so Google's window is not blocked */
+    var todo = M.plan.filter(function (g) { return !g.link && !g.sentAt; });
+    var bad = todo.filter(function (g) { return !g.to.length; });
     if (bad.length) { KFO.toast('Add the bank contacts (To) for: ' + bad.map(function (g) { return g.subject; }).join(' · '), 'warn'); return; }
-    M.busy = true; paint();
+    M.busy = 'draft'; paint();
     try {
-      var tok = await gmailToken();
-      for (var i = 0; i < M.plan.length; i++) {
-        var g = M.plan[i]; if (g.link) continue;
+      var tok = await tokP;
+      for (var i = 0; i < todo.length; i++) {
+        var g = todo[i];
         await saveDraft(tok, g);
         KFO.log('Bank draft created', window.NBE.CH[g.ch].name + ' ' + long(g.sd) + ' · ' + g.subject + ' · ' + g.lines.length + ' MID' + (g.lines.length > 1 ? 's' : '') + ' · EGP ' + KFO.money(g.total / 100));
       }
-      KFO.toast('Draft' + (M.plan.length > 1 ? 's' : '') + ' saved in Gmail. Review and send from Gmail, then press Mark as sent.');
+      KFO.toast('Draft' + (todo.length > 1 ? 's' : '') + ' saved in Gmail. Send from here or from Gmail.');
     } catch (e) { KFO.toast(e.message, 'bad'); }
     M.busy = false; paint();
+  }
+  async function sendAll() {
+    if (M.busy) return;
+    var tokP = gmailToken(); tokP.catch(function () {});
+    var todo = M.plan.filter(function (g) { return !g.sentAt; }), n = 0;
+    M.ask = false; M.busy = 'send'; paint();
+    try {
+      var tok = await tokP;
+      for (var i = 0; i < todo.length; i++) {
+        var g = todo[i];
+        await sendMail(tok, g); n++;
+        if (window.NBE.markSent) window.NBE.markSent(g.keys);
+        KFO.log('Bank email sent', window.NBE.CH[g.ch].name + ' ' + long(g.sd) + ' · ' + g.subject + ' · to ' + g.to.join(', ') + ' · ' + g.lines.length + ' MID' + (g.lines.length > 1 ? 's' : '') + ' · EGP ' + KFO.money(g.total / 100));
+      }
+      KFO.toast(n + ' email' + (n > 1 ? 's' : '') + ' sent to the bank from your Gmail. The MIDs are marked as sent.');
+    } catch (e) { KFO.toast((n ? n + ' sent, then: ' : 'Not sent: ') + e.message, 'bad'); }
+    M.busy = false; paint();
+    if (n && window.NBE.refresh) window.NBE.refresh();
   }
 
   /* ---------- a merchant statement that did not arrive ----------
@@ -294,48 +354,99 @@
     var o = nsGet(), have = arrived(ch), changed = false;
     Object.keys(o).forEach(function (k) {
       var x = o[k]; if (x.ch !== ch || x.state !== 'missing' || !have[x.sd]) return;
-      x.state = 'arrived'; x.arrivedAt = Date.now(); changed = true;
+      x.state = 'arrived'; x.arrivedAt = Date.now(); x.how = 'loaded'; changed = true;
       KFO.log('Merchant statement arrived', window.NBE.CH[ch].name + ' ' + long(x.sd) + ' (recorded missing ' + KFO.cairo(x.at) + ')');
     });
     if (changed) nsSet(o);
     return o;
   }
+  /* by hand: the statement came (by email from the bank, say), or undo that */
+  function markArrived(ch, sd, back) {
+    var o = nsGet(), x = o[ch + '|' + sd]; if (!x) return;
+    var nm = window.NBE.CH[ch].name + ' ' + long(sd);
+    if (back) { x.state = 'missing'; delete x.arrivedAt; delete x.arrivedBy; delete x.how; KFO.log('Merchant statement reopened', nm); }
+    else { x.state = 'arrived'; x.arrivedAt = Date.now(); x.arrivedBy = me(); x.how = 'manual'; KFO.log('Merchant statement arrived', nm + ' · marked by hand'); }
+    nsSet(o); paintMissing();
+    KFO.toast(back ? nm + ' is open again.' : nm + ' marked as arrived.');
+  }
+  function nsMail(ch, sd) { var who = contactsFor(ch, 'nostmt'); return { ch: ch, sd: sd, kind: {}, to: who.to, cc: who.cc, subject: NOKIND[ch].subject(sd), body: noBody(ch, sd) }; }
   function paintMissing() {
     var box = $('noStmt'); if (!box || !window.NBE) return;
     var ch = window.NBE.state.ch, name = window.NBE.CH[ch].name, o = closeArrived(ch);
-    var list = Object.keys(o).map(function (k) { return o[k]; }).filter(function (x) { return x.ch === ch; }).sort(function (a, b) { return a.sd < b.sd ? 1 : -1; }).slice(0, 12);
+    var all = Object.keys(o).map(function (k) { return o[k]; }).filter(function (x) { return x.ch === ch; }).sort(function (a, b) { return a.sd < b.sd ? 1 : -1; });
+    var nArr = all.filter(function (x) { return x.state === 'arrived'; }).length;
+    var rows = all.filter(function (x) { return M.nsAll || x.state !== 'arrived'; }).slice(0, 15);
     var h = '<div class="k-card-h"><div><div class="k-eyebrow">NBE ' + esc(name) + '</div><b style="font-size:13.5px">Merchant statement didn’t arrive</b></div><span class="k-spacer"></span>' +
-      '<div class="nb-pick"><input type="date" id="nsDate" aria-label="Statement date" value="' + esc(M.nsDate || cairoToday()) + '"><button class="k-btn k-btn-sm k-btn-primary" type="button" id="nsGo"' + (M.nsBusy ? ' disabled' : '') + '>' +
-      (M.nsBusy ? 'Saving draft…' : 'Record it + Gmail draft to NBE') + '</button></div></div>';
-    if (list.length) h += '<div class="k-tablewrap"><table class="k-table"><thead><tr><th>Statement date</th><th>Status</th><th>Recorded</th><th>Draft</th></tr></thead><tbody>' + list.map(function (x) {
-      return '<tr><td>' + esc(long(x.sd)) + '</td><td><span class="k-badge k-badge-' + (x.state === 'arrived' ? 'ok">Arrived' : 'warn">Not arrived') + '</span></td><td class="k-sm">' + esc(KFO.cairo(x.at) + (x.by ? ' · ' + x.by : '')) + '</td><td class="k-sm">' +
-        (x.link ? '<a href="' + esc(x.link) + '" target="_blank" rel="noopener">Open in Gmail</a>' : '—') + '</td></tr>';
+      '<div class="nb-pick"><input type="date" id="nsDate" aria-label="Statement date" value="' + esc(M.nsDate || cairoToday()) + '">' +
+      '<button class="k-btn k-btn-sm" type="button" id="nsGo"' + (M.nsBusy ? ' disabled' : '') + '>' + (M.nsBusy === 'draft' ? 'Saving draft…' : 'Record + Gmail draft') + '</button>' +
+      '<button class="k-btn k-btn-sm k-btn-primary" type="button" id="nsSend"' + (M.nsBusy ? ' disabled' : '') + '>' + (M.nsBusy === 'send' ? 'Sending…' : 'Record + send to NBE') + '</button></div></div>';
+    if (M.nsAsk) { var g = nsMail(M.nsAsk.ch, M.nsAsk.sd); h += '<div class="k-card-b">' + confirmHtml('nsC', [g]) + '</div>'; }
+    if (all.length) h += '<div class="k-card-b k-row" style="padding-top:0;padding-bottom:0"><span class="k-sm k-faint">' + (all.length - nArr) + ' not arrived</span><span class="k-spacer"></span>' +
+      (nArr ? '<button class="k-btn k-btn-sm" type="button" id="nsAll" aria-pressed="' + (M.nsAll ? 'true' : 'false') + '">' + (M.nsAll ? 'Hide arrived' : 'Show arrived (' + nArr + ')') + '</button>' : '') + '</div>';
+    if (rows.length) h += '<div class="k-tablewrap"><table class="k-table"><thead><tr><th>Statement date</th><th>Status</th><th>Recorded</th><th>Email to NBE</th><th></th></tr></thead><tbody>' + rows.map(function (x) {
+      var got = x.state === 'arrived', d = esc(x.sd);
+      var st = '<span class="k-badge k-badge-' + (got ? 'ok">Arrived' : 'warn">Not arrived') + '</span>' +
+        (got && x.arrivedAt ? '<div class="k-sm k-faint">' + esc((x.how === 'manual' ? 'marked by ' + (x.arrivedBy || 'hand') : 'statement loaded') + ' · ' + KFO.cairo(x.arrivedAt)) + '</div>' : '');
+      var mail = x.sentAt ? '<span class="k-badge k-badge-ok">Sent</span> <span class="k-sm k-faint">' + esc(KFO.cairo(x.sentAt)) + '</span> · <a href="' + esc(x.link) + '" target="_blank" rel="noopener">Open in Gmail</a>'
+        : x.link ? 'Draft · <a href="' + esc(x.link) + '" target="_blank" rel="noopener">Open in Gmail</a>' : x.err ? '<span class="k-sm" style="color:var(--k-bad);overflow-wrap:anywhere">Not saved: ' + esc(x.err) + '</span>' : '—';
+      var act = got ? (x.how === 'manual' ? '<button class="k-btn k-btn-sm" type="button" data-nsback="' + d + '">Undo</button>' : '')
+        : (!x.sentAt ? '<button class="k-btn k-btn-sm" type="button" data-nssend="' + d + '">' + (x.link ? 'Send draft' : 'Send') + '</button>' + (!x.link ? '<button class="k-btn k-btn-sm" type="button" data-nsdraft="' + d + '">Draft</button>' : '') : '') +
+          '<button class="k-btn k-btn-sm k-btn-primary" type="button" data-nsok="' + d + '">Mark arrived</button>';
+      return '<tr><td>' + esc(long(x.sd)) + '</td><td>' + st + '</td><td class="k-sm">' + esc(KFO.cairo(x.at) + (x.by ? ' · ' + x.by : '')) + '</td><td class="k-sm">' + mail + '</td><td><div class="nb-actions" style="justify-content:flex-end">' + act + '</div></td></tr>';
     }).join('') + '</tbody></table></div>';
+    else if (all.length) h += '<div class="k-card-b k-sm k-faint">Every recorded statement has arrived.</div>';
     box.innerHTML = h;
     $('nsDate').addEventListener('change', function () { M.nsDate = $('nsDate').value; });
     $('nsGo').addEventListener('click', function () { noStatement(ch, $('nsDate').value); });
+    $('nsSend').addEventListener('click', function () { askSend(ch, $('nsDate').value); });
+    if ($('nsAll')) $('nsAll').addEventListener('click', function () { M.nsAll = !M.nsAll; paintMissing(); });
+    if ($('nsCNo')) $('nsCNo').addEventListener('click', function () { M.nsAsk = null; paintMissing(); });
+    if ($('nsCYes')) $('nsCYes').addEventListener('click', function () { var a = M.nsAsk; M.nsAsk = null; noStatement(a.ch, a.sd, true); });
+    box.querySelectorAll('[data-nsok]').forEach(function (b) { b.addEventListener('click', function () { markArrived(ch, b.getAttribute('data-nsok')); }); });
+    box.querySelectorAll('[data-nsback]').forEach(function (b) { b.addEventListener('click', function () { markArrived(ch, b.getAttribute('data-nsback'), true); }); });
+    box.querySelectorAll('[data-nssend]').forEach(function (b) { b.addEventListener('click', function () { askSend(ch, b.getAttribute('data-nssend')); }); });
+    box.querySelectorAll('[data-nsdraft]').forEach(function (b) { b.addEventListener('click', function () { noStatement(ch, b.getAttribute('data-nsdraft')); }); });
   }
-  async function noStatement(ch, sd) {
+  /* checks first, then shows who it goes to; nothing leaves until Confirm send */
+  async function askSend(ch, sd) {
     if (M.nsBusy) return;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(sd || '')) { KFO.toast('Pick the statement date', 'warn'); return; }
-    if (arrived(ch)[sd]) { KFO.toast('The ' + window.NBE.CH[ch].name + ' statement of ' + long(sd) + ' is already here.', 'warn'); return; }
-    var o = nsGet(), key = ch + '|' + sd, x = o[key];
-    if (x && x.link) { KFO.toast('Already recorded, and its draft is in Gmail.', 'warn'); return; }
+    var why = await nsCheck(ch, sd, true); if (why) { KFO.toast(why, 'warn'); return; }
+    M.nsAsk = { ch: ch, sd: sd }; paintMissing();
+  }
+  async function nsCheck(ch, sd, send) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(sd || '')) return 'Pick the statement date';
+    var x = nsGet()[ch + '|' + sd];
+    if (x && x.state === 'arrived') return 'The ' + window.NBE.CH[ch].name + ' statement of ' + long(sd) + ' is marked as arrived.';
+    if (!x && arrived(ch)[sd]) return 'The ' + window.NBE.CH[ch].name + ' statement of ' + long(sd) + ' is already here.';
+    if (x && x.sentAt) return 'Already sent to NBE on ' + KFO.cairo(x.sentAt) + '.';
+    if (x && x.link && !send) return 'Already recorded, and its draft is in Gmail.';
     await loadContacts();
-    var who = contactsFor(ch, 'nostmt');
-    if (!who.to.length) { M.loaded = false; await loadContacts(); who = contactsFor(ch, 'nostmt'); }   /* saved since the page opened */
-    if (!who.to.length) { KFO.toast('No NBE contacts saved for a missing ' + window.NBE.CH[ch].name + ' statement. Owner/Admin: add them to bank-contacts.', 'warn'); return; }
-    var me = window.KFO && KFO.session();
-    x = o[key] = x || { ch: ch, sd: sd, at: Date.now(), by: me ? me.email : '', state: 'missing' };
-    nsSet(o);
-    KFO.log('Merchant statement missing', window.NBE.CH[ch].name + ' ' + long(sd));
-    M.nsBusy = true; paintMissing();
+    if (!contactsFor(ch, 'nostmt').to.length) { M.loaded = false; await loadContacts(); }   /* saved since the page opened */
+    if (!contactsFor(ch, 'nostmt').to.length) return 'No NBE contacts saved for a missing ' + window.NBE.CH[ch].name + ' statement. Owner/Admin: add them to bank-contacts.';
+    return '';
+  }
+  /* record the day and save a draft, or (send) send it: Gmail permission is asked first, inside the click */
+  async function noStatement(ch, sd, send) {
+    if (M.nsBusy) return;
+    var tokP = gmailToken(); tokP.catch(function () {});
+    var why = await nsCheck(ch, sd, send); if (why) { KFO.toast(why, 'warn'); return; }
+    var o = nsGet(), key = ch + '|' + sd, x = o[key], nm = window.NBE.CH[ch].name + ' ' + long(sd);
+    if (!x) { x = o[key] = { ch: ch, sd: sd, at: Date.now(), by: me(), state: 'missing' }; nsSet(o); KFO.log('Merchant statement missing', nm); }
+    M.nsBusy = send ? 'send' : 'draft'; paintMissing();
     try {
-      var g = await saveDraft(await gmailToken(), { ch: ch, sd: sd, kind: {}, to: who.to, cc: who.cc, subject: NOKIND[ch].subject(sd), body: noBody(ch, sd) });
-      o = nsGet(); o[key].link = g.link; o[key].draftAt = Date.now(); nsSet(o);
-      KFO.log('Bank draft created', window.NBE.CH[ch].name + ' ' + long(sd) + ' · ' + g.subject);
-      KFO.toast('Recorded. The draft to NBE is in Gmail — review and send it from there.');
-    } catch (e) { KFO.toast('Recorded as missing. Draft not saved: ' + e.message, 'bad'); }
+      var g = nsMail(ch, sd); if (x.draftId) g.draftId = x.draftId;
+      var tok = await tokP;
+      if (send) await sendMail(tok, g); else await saveDraft(tok, g);
+      o = nsGet(); var y = o[key]; delete y.err; y.link = g.link;
+      if (send) { y.sentAt = g.sentAt; y.sentBy = me(); delete y.draftId; } else { y.draftId = g.draftId; y.draftAt = Date.now(); }
+      nsSet(o);
+      KFO.log(send ? 'Bank email sent' : 'Bank draft created', nm + ' · ' + g.subject + (send ? ' · to ' + g.to.join(', ') : ''));
+      KFO.toast(send ? 'Sent to NBE from your Gmail. Mark the day as arrived when the statement comes.' : 'Recorded. The draft to NBE is in Gmail.');
+    } catch (e) {
+      o = nsGet(); if (o[key]) { o[key].err = e.message; nsSet(o); }
+      KFO.log(send ? 'Bank email failed' : 'Bank draft failed', nm + ' · ' + e.message);
+      KFO.toast('Recorded as missing. ' + (send ? 'Not sent: ' : 'Draft not saved: ') + e.message, 'bad');
+    }
     M.nsBusy = false; paintMissing();
   }
 
@@ -351,5 +462,5 @@
     return plan.map(function (g) { return g.file; });
   }
 
-  window.NBEMail = { loadContacts: loadContacts, contacts: function () { return M.contacts; }, saveDraft: saveDraft, gmailToken: gmailToken, canSave: canSave, dbOn: dbOn, list: list, download: download, fromCase: fromCase,  paintMissing: paintMissing, noStatement: noStatement,  plan: plan, parentMid: parentMid, kinds: KINDS, planFor: planFor, mime: mime, _m: M, _setContacts: function (c) { M.contacts = c; M.loaded = true; } };
+  window.NBEMail = { loadContacts: loadContacts, contacts: function () { return M.contacts; }, saveDraft: saveDraft, sendMail: sendMail, confirmHtml: confirmHtml, markArrived: markArrived, gmailToken: gmailToken, canSave: canSave, dbOn: dbOn, list: list, download: download, fromCase: fromCase,  paintMissing: paintMissing, noStatement: noStatement,  plan: plan, parentMid: parentMid, kinds: KINDS, planFor: planFor, mime: mime, _m: M, _setContacts: function (c) { M.contacts = c; M.loaded = true; } };
 })();

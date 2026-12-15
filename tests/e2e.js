@@ -310,7 +310,12 @@ async function route(r) {
     GMAIL.push({ type: req.headers()['content-type'], raw: req.postData() || '' });
     return r.fulfill(json(200, { id: 'r-' + GMAIL.length, message: { id: 'm-' + GMAIL.length } }));
   }
-  if (/gmail\/v1\/users\/me\/(messages\/send|drafts\/send)/.test(u.href)) { GMAIL_SENT.push(u.href); return r.fulfill(json(500, {})); }
+  if (/gmail\/v1\/users\/me\/(messages\/send|drafts\/send)/.test(u.href)) {   // sent only after Send → Confirm send
+    const auth = req.headers()['authorization'] || '';
+    GMAIL_SENT.push({ url: u.href, type: req.headers()['content-type'], raw: req.postData() || '' });
+    if (!/gmail-ok/.test(auth)) return r.fulfill(json(403, { error: { message: 'Request had insufficient authentication scopes.' } }));
+    return r.fulfill(json(200, { id: 's-' + GMAIL_SENT.length, threadId: 't-' + GMAIL_SENT.length, labelIds: ['SENT'] }));
+  }
   return r.fulfill({ status: 599, body: 'blocked in tests: ' + u.href });
 }
 async function newPage(browser, opts) {
@@ -502,6 +507,20 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('each draft links to Gmail', lk, await nb.innerHTML('#mailGm'));
     check('each draft is in the log', lg === 2 || await until(() => DB.activity.filter((a) => a.action === 'Bank draft created').length === 2, 10000), DB.activity.map((a) => a.action));
     await shot(nb, 'nbe-gmail-done');
+    /* Send: asks first, then sends the saved drafts themselves (no copy left in Drafts) and marks the MIDs as sent */
+    await nb.evaluate(() => { const cs = NBE.lsGet('nbe.cases', {}) || {}; cs['pos|2026-12-09|001555080017'] = { ch: 'pos', sd: '2026-12-09', vd: '2026-12-08', mid: '001555080017', raw: '001555080017', type: 'bank', bank: 676600, state: 'open', found: Date.now() }; NBE.lsSet('nbe.cases', cs); });
+    await nb.click('#gmSend');
+    check('Send asks first, showing To and Cc, and sends nothing yet', await until(async () => /Send these 2 emails now from owner@example\.com\?/.test(await nb.textContent('#mailGm')) && /To: pos\.ms@bank\.test/.test(await nb.textContent('#mailGm'))) && GMAIL_SENT.length === 0, await nb.textContent('#mailGm'));
+    await nb.click('#gmSendNo');
+    check('Cancel sends nothing', await until(async () => !!(await nb.$('#gmSend'))) && GMAIL_SENT.length === 0);
+    await nb.click('#gmSend'); await nb.click('#gmSendYes');
+    check('Confirm send sends both drafts from Gmail', await until(() => GMAIL_SENT.length === 2) && GMAIL_SENT.every((x) => /\/gmail\/v1\/users\/me\/drafts\/send$/.test(x.url)) && JSON.parse(GMAIL_SENT[0].raw).id === 'r-1' && JSON.parse(GMAIL_SENT[1].raw).id === 'r-2', GMAIL_SENT);
+    check('both show Sent with a Gmail link, and no Send button is left', await until(async () => (await nb.$$('#mailGm .k-badge-ok')).length === 2 && !(await nb.$('#gmSend')) && (await nb.$$('#mailGm a[href*="#sent/t-"]')).length === 2), await nb.innerHTML('#mailGm'));
+    check('the MID is marked as sent to the bank in the follow-up', await nb.evaluate(() => (NBE.lsGet('nbe.cases', {})['pos|2026-12-09|001555080017'] || {}).state === 'sent'));
+    check('each sent email is in the log', await until(async () => (await nb.evaluate(() => (JSON.parse(localStorage.getItem('kfo.log.inbox') || '[]')).filter((e) => e.action === 'Bank email sent').length)) === 2 || DB.activity.filter((a) => a.action === 'Bank email sent').length === 2, 10000));
+    await shot(nb, 'nbe-gmail-sent');
+    await nb.evaluate(() => { const cs = NBE.lsGet('nbe.cases', {}) || {}; delete cs['pos|2026-12-09|001555080017']; NBE.lsSet('nbe.cases', cs); });
+    GMAIL_SENT.length = 0;
     await nb.evaluate(() => document.getElementById('mailDlg').close());
 
     /* NBE → Finance and Risk drafts, read from a real reconciliation (never sent) */
@@ -558,6 +577,16 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await nb.evaluate(() => { NBE.state.f.pos.rm = []; NBE.render(); });
     await nb.setInputFiles('#fRm', { name: 'bank_transactions_2.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(rec2, 'base64') });
     check('a CB already in the sheet (MID, amount, card ending 2222) is left out: 2 still missing', await until(async () => /Chargebacks missing MIDs\s*2\s*EGP 1,410\.00 · 1 already found/.test(await nb.textContent('#nbRep')) && /1 chargeback \(EGP 18,110\.00\) already has its MID in the reconciliation sheet/.test(await nb.textContent('#nbRep'))), await nb.textContent('#nbRep'));
+    /* Send only Finance: untick Risk, Send, Confirm: one email, the REC file attached as uploaded */
+    check('the new plan has Send and per-email Include boxes', await until(async () => !!(await nb.$('#rpSend')) && (await nb.$$('#nbRep [data-rpinc]')).length === 2), await nb.textContent('#nbRep'));
+    await nb.uncheck('#nbRep [data-rpinc="1"]');
+    await nb.click('#rpSend');
+    check('the confirm lists Finance only', await until(async () => /Send this email now/.test(await nb.textContent('#nbRep')) && /NBE POS Reconciliation - 09 Dec 2026/.test(await nb.textContent('.nb-confirm')) && !/Chargeback/.test(await nb.textContent('.nb-confirm'))) && GMAIL_SENT.length === 0, await nb.textContent('#nbRep'));
+    await nb.click('#rpSendYes');
+    check('one email is sent: Finance, with the REC file', await until(() => GMAIL_SENT.length === 1) && /upload\/gmail\/v1\/users\/me\/messages\/send\?uploadType=media/.test(GMAIL_SENT[0].url) && GMAIL_SENT[0].type === 'message/rfc822' && /\r\nSubject: NBE POS Reconciliation - 09 Dec 2026\r\n/.test(GMAIL_SENT[0].raw) && /filename="REC NBE POS MS 09 Dec 2026\.xlsx"/.test(GMAIL_SENT[0].raw) && /\r\nTo: finance@kashier\.test\r\n/.test(GMAIL_SENT[0].raw), GMAIL_SENT.map((x) => x.url));
+    check('Finance shows Sent; Risk is left to send', await until(async () => (await nb.$$('#nbRep .k-badge-ok')).length === 1 && /Tick an email to send it/.test(await nb.textContent('#nbRep'))), await nb.textContent('#nbRep'));
+    await shot(nb, 'nbe-finance-sent');
+    GMAIL_SENT.length = 0;
     check('the Finance message and the Risk sheet count only the missing one', await until(async () => /Additionally, 2 chargeback transactions on the bank statement \(EGP 1,410\.00\) are missing MIDs/.test(await nb.textContent('#nbRep')) && /2 chargebacks · EGP 1,410\.00/.test(await nb.textContent('#nbRep'))), await nb.textContent('#nbRep'));
     const recRows3 = recRows2.concat([['R-6', 'pf', 'TEST SHOP F', '', '', '9 12 2026', 'MER001555000010', 'EGP', '400000******1111', '1 11 2026', '111111', '-605', '0', '-605', 'MID-1-10', '', 'TX-10', 'pos', 'nbe', 'MATCHED', ''],
       ['R-7', 'pf', 'TEST SHOP G', '', '', '9 12 2026', 'MER001555000011', 'EGP', '400000******3333', '1 11 2026', '1000000001', '-805', '0', '-805', 'MID-1-11', '', 'TX-11', 'pos', 'nbe', 'MATCHED', '']]);
@@ -662,8 +691,38 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('it shows in the list', /10 Dec 2026\s*Not arrived/.test(await nb.textContent('#noStmt')), await nb.textContent('#noStmt'));
     await nb.click('#nsGo');
     check('recording the same day again makes no second draft', await until(async () => /Already recorded/.test(await nb.textContent('body'))) && GMAIL.length === gBefore + 1);
+    /* send straight to NBE: asks first; Gmail permission missing → the row keeps the reason */
+    await nb.evaluate(() => sessionStorage.setItem('kfo.portal.tok', JSON.stringify({ token: 'tok-no-gmail', exp: Date.now() + 3600e3, scope: 'https://www.googleapis.com/auth/spreadsheets' })));
+    await nb.fill('#nsDate', '2026-12-11');
+    await nb.click('#nsSend');
+    check('Send asks first with the NBE recipients', await until(async () => /Send this email now/.test(await nb.textContent('#noStmt')) && /Urgent: Missing VST3 Statements 11 Dec-26/.test(await nb.textContent('#noStmt')) && /To: print@bank\.test/.test(await nb.textContent('#noStmt'))) && GMAIL_SENT.length === 0, await nb.textContent('#noStmt'));
+    await nb.click('#nsCYes');
+    check('without Gmail permission it is recorded and the row says why', await until(async () => /11 Dec 2026\s*Not arrived/.test(await nb.textContent('#noStmt')) && /Not saved: .*(portal|insufficient)/i.test(await nb.textContent('#noStmt'))) && GMAIL_SENT.length === 0, await nb.textContent('#noStmt'));
+    await nb.evaluate(() => sessionStorage.setItem('kfo.portal.tok', JSON.stringify({ token: 'gmail-ok', exp: Date.now() + 3600e3, scope: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/gmail.compose' })));
+    await nb.click('[data-nssend="2026-12-11"]'); await nb.click('#nsCYes');
+    const s11 = await until(() => GMAIL_SENT.length === 1);
+    check('Retry from the row sends it from Gmail, worded as the team sends it', s11 && /messages\/send/.test(GMAIL_SENT[0].url) && /\r\nSubject: Urgent: Missing VST3 Statements 11 Dec-26\r\n/.test(GMAIL_SENT[0].raw) && /\r\nTo: print@bank\.test\r\n/.test(GMAIL_SENT[0].raw), GMAIL_SENT.map((x) => x.url));
+    await until(() => nb.evaluate(() => !!(JSON.parse(localStorage.getItem('nbe.nostmt') || '{}')['pos|2026-12-11'] || {}).sentAt));
+    const r11 = await nb.evaluate(() => JSON.parse(localStorage.getItem('nbe.nostmt') || '{}')['pos|2026-12-11']);
+    check('the day keeps when it was sent, the error is cleared', r11 && r11.sentAt && !r11.err && /#sent\/t-1/.test(r11.link) && await until(async () => /11 Dec 2026\s*Not arrived.*Sent/.test(await nb.textContent('#noStmt'))), r11);
+    await nb.click('#nsSend');
+    check('a day already sent is not sent twice', await until(async () => /Already sent to NBE/.test(await nb.textContent('body'))) && GMAIL_SENT.length === 1);
+    /* the 10 Dec draft is sent as is (no second message) */
+    await nb.click('[data-nssend="2026-12-10"]'); await nb.click('#nsCYes');
+    check('Send draft sends the saved Gmail draft itself', await until(() => GMAIL_SENT.length === 2) && /drafts\/send$/.test(GMAIL_SENT[1].url), GMAIL_SENT.map((x) => x.url));
+    /* by hand: the statement came by email */
+    await nb.click('[data-nsok="2026-12-11"]');
+    check('Mark arrived closes the day by hand, with who', await until(() => nb.evaluate(() => { const x = JSON.parse(localStorage.getItem('nbe.nostmt') || '{}')['pos|2026-12-11'] || {}; return x.state === 'arrived' && x.how === 'manual' && x.arrivedBy === 'owner@example.com'; })));
+    check('arrived days are hidden, behind Show arrived (1)', await until(async () => !/11 Dec 2026/.test(await nb.textContent('#noStmt table')) && /Show arrived \(1\)/.test(await nb.textContent('#noStmt'))), await nb.textContent('#noStmt'));
+    await nb.click('#nsAll');
+    check('Show arrived lists it, marked by hand', await until(async () => /11 Dec 2026\s*Arrived\s*marked by owner@example\.com/.test(await nb.textContent('#noStmt'))), await nb.textContent('#noStmt'));
+    await nb.click('[data-nsback="2026-12-11"]');
+    check('Undo opens it again', await until(() => nb.evaluate(() => (JSON.parse(localStorage.getItem('nbe.nostmt') || '{}')['pos|2026-12-11'] || {}).state === 'missing')));
+    await nb.click('[data-nsok="2026-12-11"]');
+    await shot(nb, 'nbe-nostmt-arrived');
+    GMAIL_SENT.length = 0;
     await nb.evaluate(() => { NBE.state.f.pos.ms = [{ id: 'x', name: 'late.xlsx', meta: { sd: '2026-12-10' }, data: null }]; NBE.render(); });
-    check('once the statement is loaded the day is closed as arrived', await until(() => nb.evaluate(() => (JSON.parse(localStorage.getItem('nbe.nostmt') || '{}')['pos|2026-12-10'] || {}).state === 'arrived')) && /Arrived/.test(await nb.textContent('#noStmt')));
+    check('once the statement is loaded the day is closed as arrived', await until(() => nb.evaluate(() => { const x = JSON.parse(localStorage.getItem('nbe.nostmt') || '{}')['pos|2026-12-10'] || {}; return x.state === 'arrived' && x.how === 'loaded'; })) && /10 Dec 2026\s*Arrived\s*statement loaded/.test(await nb.textContent('#noStmt')), await nb.textContent('#noStmt'));
     await shot(nb, 'nbe-nostmt');
     /* not matched → the team's Google Sheet; the tool keeps only totals */
     console.log('NBE not matched sheet');
