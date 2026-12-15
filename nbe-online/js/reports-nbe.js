@@ -4,7 +4,8 @@
      Chargebacks  bank statement debits whose description has a part that
                   starts with "CB" or "Refund request", less those already in the uploaded sheet (e.g. "Debit Batch EOD File-CB Master …",
                   "Misc Customer Debit-CB Master …"). They carry no MID.
-   From that it prepares, as Gmail DRAFTS only (nothing is sent):
+   From that it prepares these emails, saved as Gmail drafts or sent from the
+   user's Gmail after Send → Confirm send:
      Finance  "NBE POS|Online Reconciliation - DD Mon YYYY", the REC file
               attached exactly as it was uploaded, with the day's difference
               with the bank (MIDs not settled / settled less), the not
@@ -164,7 +165,7 @@
   }
   function draw() {
     var box = $('nbRep'), x = R.x; if (!box || !x) return;
-    var h = '<div class="k-card"><div class="k-card-h"><div><div class="k-eyebrow">Read from this reconciliation</div><b style="font-size:13.5px">Emails to Finance and Risk</b></div><span class="k-spacer"></span><span class="k-sm k-faint">Saved as Gmail drafts only — nothing is sent.</span></div><div class="k-card-b">';
+    var h = '<div class="k-card"><div class="k-card-h"><div><div class="k-eyebrow">Read from this reconciliation</div><b style="font-size:13.5px">Emails to Finance and Risk</b></div><span class="k-spacer"></span><span class="k-sm k-faint">Sent from your Gmail only after Confirm send.</span></div><div class="k-card-b">';
     h += '<div class="k-stats">' +
       stat('Not Matched MIDs', String(x.nmMids.length), x.nmTx ? plural(x.nmTx, 'transaction') + ' · EGP ' + money(x.nmTot) : 'none in Kashier’s export') +
       stat('Chargebacks missing MIDs', String(x.cb.length), x.cb.length ? 'EGP ' + money(x.cbTot) + (x.cbFound.length ? ' · ' + x.cbFound.length + ' already found' : '') : x.cbFound.length ? 'all ' + x.cbFound.length + ' already in the sheet' : 'none in the bank statement') + '</div>';
@@ -177,12 +178,26 @@
         '<div class="k-field"><label for="rpTo' + i + '">To</label><input id="rpTo' + i + '" data-rp="to" data-i="' + i + '" value="' + esc(g.to.join(', ')) + '" autocomplete="off"></div>' +
         '<div class="k-field"><label for="rpCc' + i + '">Cc</label><input id="rpCc' + i + '" data-rp="cc" data-i="' + i + '" value="' + esc(g.cc.join(', ')) + '" autocomplete="off"></div>' +
         '<details class="nb-more"><summary>Message</summary><pre class="k-sm" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0">' + esc(g.body) + '</pre></details>' +
-        (g.link ? '<div class="k-sm">Draft saved · <a href="' + esc(g.link) + '" target="_blank" rel="noopener">Open in Gmail</a></div>' : '') + '</div>';
+        (g.sentAt ? '<div class="k-sm"><span class="k-badge k-badge-ok">Sent</span> ' + esc(KFO.cairo(g.sentAt)) + ' · <a href="' + esc(g.link) + '" target="_blank" rel="noopener">Open in Gmail</a></div>'
+          : (g.link ? '<div class="k-sm">Draft saved · <a href="' + esc(g.link) + '" target="_blank" rel="noopener">Open in Gmail</a></div>' : '') +
+            '<label class="k-sm k-row" style="gap:6px"><input type="checkbox" data-rpinc="' + i + '"' + (g.skip ? '' : ' checked') + '> Include in Send / drafts</label>') + '</div>';
     });
-    if (R.plan.length) h += '<div class="nb-actions">' + (NBEMail.canSave() && NBEMail.dbOn() ? '<button class="k-btn k-btn-sm" type="button" id="rpSave">Save recipients for the team</button>' : '') +
+    var left = todo();
+    if (R.plan.length && R.ask && left.length) h += NBEMail.confirmHtml('rpSend', left.map(function (g) { return { subject: g.subject, to: g.to, cc: g.cc, attach: g.recs ? 'the REC file as uploaded' : g.file }; }));
+    else if (R.plan.length) h += '<div class="nb-actions">' + (NBEMail.canSave() && NBEMail.dbOn() ? '<button class="k-btn k-btn-sm" type="button" id="rpSave">Save recipients for the team</button>' : '') +
       (x.cb.length ? '<button class="k-btn k-btn-sm" type="button" id="rpCb">Download CB sheet</button>' : '') +
-      '<span class="k-spacer"></span><button class="k-btn k-btn-primary" type="button" id="rpGo"' + (R.busy ? ' disabled' : '') + '>' + (R.busy ? 'Saving drafts…' : 'Create Gmail draft' + (R.plan.length > 1 ? 's' : '')) + '</button></div>';
+      '<span class="k-spacer"></span>' + (left.length ? '<button class="k-btn" type="button" id="rpGo"' + (R.busy ? ' disabled' : '') + '>' + (R.busy === 'draft' ? 'Saving drafts…' : 'Save as draft' + (left.length > 1 ? 's' : '')) + '</button>' +
+      '<button class="k-btn k-btn-primary" type="button" id="rpSend"' + (R.busy ? ' disabled' : '') + '>' + (R.busy === 'send' ? 'Sending…' : 'Send' + (left.length > 1 ? ' ' + left.length + ' emails' : '')) + '</button>'
+        : '<span class="k-sm">' + (R.plan.some(function (g) { return !g.sentAt; }) ? 'Tick an email to send it.' : 'All sent.') + '</span>') + '</div>';
     box.innerHTML = h + '</div></div>';
+    box.querySelectorAll('[data-rpinc]').forEach(function (c) { c.addEventListener('change', function () { R.plan[+c.getAttribute('data-rpinc')].skip = !c.checked; draw(); }); });
+    if ($('rpSend')) $('rpSend').addEventListener('click', function () {
+      var bad = todo().filter(function (g) { return !g.to.length; });
+      if (bad.length) { KFO.toast('Add the To address for: ' + bad.map(function (g) { return g.title; }).join(' · '), 'warn'); return; }
+      R.ask = true; draw();
+    });
+    if ($('rpSendNo')) $('rpSendNo').addEventListener('click', function () { R.ask = false; draw(); });
+    if ($('rpSendYes')) $('rpSendYes').addEventListener('click', sendAll);
     box.querySelectorAll('[data-rp]').forEach(function (inp) {
       inp.addEventListener('change', function () { var g = R.plan[+inp.getAttribute('data-i')]; g[inp.getAttribute('data-rp')] = NBEMail.list(inp.value); });
     });
@@ -190,6 +205,7 @@
     if ($('rpSave')) $('rpSave').addEventListener('click', saveContacts);
     if ($('rpCb')) $('rpCb').addEventListener('click', downloadCb);
   }
+  var todo = function () { return R.plan.filter(function (g) { return !g.sentAt && !g.skip; }); };
   function stat(k, v, m) { return '<div class="k-stat"><div class="k-k">' + esc(k) + '</div><div class="k-v">' + esc(v) + '</div><div class="k-m">' + esc(m || '') + '</div></div>'; }
 
   function downloadCb() {
@@ -203,23 +219,47 @@
     try { await KDB.upsert('shared', [{ tool: 'nbe-online', key: 'bank-contacts', value: c }], 'tool,key'); NBEMail._setContacts(c); KFO.toast('Recipients saved for the team'); KFO.log('Finance/Risk contacts saved', R.plan.map(function (g) { return g.title; }).join(' · ')); }
     catch (e) { KFO.toast('Could not save: ' + e.message, 'bad'); }
   }
+  /* the attachments, made just before a draft or a send */
+  async function attach(g, x) {
+    if (g.recs) { g.files = await recFiles(x); if (!g.files.length) throw new Error('The REC file is not in this page any more. Add it again, then try again.'); }
+    if (g.id === 'risk') { var blob = SHEET.write(cbTab(x)); g.files = [{ name: g.file, u8: new Uint8Array(await blob.arrayBuffer()) }]; }
+  }
+  var what = function (g, x) { return 'NBE ' + chName(x.ch) + ' ' + days(x.sds, false) + ' · ' + g.subject + (g.id === 'risk' ? ' · ' + plural(x.cb.length, 'chargeback') : ' · ' + plural(x.nmMids.length, 'Not Matched MID')); };
   async function createAll() {
     if (R.busy) return;
-    var bad = R.plan.filter(function (g) { return !g.to.length; });
+    var tokP = NBEMail.gmailToken(); tokP.catch(function () {});   /* asked inside the click */
+    var list = todo().filter(function (g) { return !g.link; });
+    var bad = list.filter(function (g) { return !g.to.length; });
     if (bad.length) { KFO.toast('Add the To address for: ' + bad.map(function (g) { return g.title; }).join(' · '), 'warn'); return; }
     var x = R.x;
-    R.busy = true; draw();
+    R.busy = 'draft'; draw();
     try {
-      var tok = await NBEMail.gmailToken();
-      for (var i = 0; i < R.plan.length; i++) {
-        var g = R.plan[i]; if (g.link) continue;
-        if (g.recs) { g.files = await recFiles(x); if (!g.files.length) throw new Error('The REC file is not in this page any more. Add it again, then create the draft.'); }
-        if (g.id === 'risk') { var blob = SHEET.write(cbTab(x)); g.files = [{ name: g.file, u8: new Uint8Array(await blob.arrayBuffer()) }]; }
+      var tok = await tokP;
+      for (var i = 0; i < list.length; i++) {
+        var g = list[i];
+        await attach(g, x);
         await NBEMail.saveDraft(tok, g);
-        KFO.log(g.title + ' draft created', 'NBE ' + chName(x.ch) + ' ' + days(x.sds, false) + ' · ' + g.subject + (g.id === 'risk' ? ' · ' + plural(x.cb.length, 'chargeback') : ' · ' + plural(x.nmMids.length, 'Not Matched MID')));
+        KFO.log(g.title + ' draft created', what(g, x));
       }
-      KFO.toast('Draft' + (R.plan.length > 1 ? 's' : '') + ' saved in Gmail. Review and send from Gmail.');
+      if (list.length) KFO.toast('Draft' + (list.length > 1 ? 's' : '') + ' saved in Gmail. Send from here or from Gmail.');
     } catch (e) { KFO.toast(e.message, 'bad'); }
+    R.busy = false; draw();
+  }
+  async function sendAll() {
+    if (R.busy) return;
+    var tokP = NBEMail.gmailToken(); tokP.catch(function () {});
+    var list = todo(), x = R.x, n = 0;
+    R.ask = false; R.busy = 'send'; draw();
+    try {
+      var tok = await tokP;
+      for (var i = 0; i < list.length; i++) {
+        var g = list[i];
+        if (!g.draftId) await attach(g, x);
+        await NBEMail.sendMail(tok, g); n++;
+        KFO.log(g.title + ' email sent', what(g, x) + ' · to ' + g.to.join(', '));
+      }
+      KFO.toast(n + ' email' + (n > 1 ? 's' : '') + ' sent from your Gmail.');
+    } catch (e) { KFO.toast((n ? n + ' sent, then: ' : 'Not sent: ') + e.message, 'bad'); }
     R.busy = false; draw();
   }
 
