@@ -6,7 +6,8 @@
                   "Misc Customer Debit-CB Master …"). They carry no MID.
    From that it prepares, as Gmail DRAFTS only (nothing is sent):
      Finance  "NBE POS|Online Reconciliation - DD Mon YYYY", the REC file
-              attached exactly as it was uploaded, with a line on the not
+              attached exactly as it was uploaded, with the day's difference
+              with the bank (MIDs not settled / settled less), the not
               matched MIDs and on the chargebacks still missing their MIDs.
      Risk     "Request for MIDs - POS|Online Chargeback Transactions DD Mon-YY"
               with "Request CB DD Mon YYYY POS|Online NBE.xlsx": Transaction
@@ -28,10 +29,16 @@
   var CB = /(^|-)\s*(CB(?![A-Za-z])|Refund\s+request\b)/i;
   var isCb = function (l) { return CB.test(String(l.desc || '')); };
   function read(last) {
-    var days = (last && last.res) || [], out = { ch: last ? last.ch : '', sds: [], nmTx: 0, nmMids: [], nmTot: 0, cb: [], cbCr: 0 };
+    var days = (last && last.res) || [], out = { ch: last ? last.ch : '', sds: [], gaps: [], nmTx: 0, nmMids: [], nmTot: 0, cb: [], cbCr: 0 };
     var mids = {};
     days.forEach(function (D) {
       out.sds.push(D.sd);
+      /* the day's difference (statement − bank) and the MIDs behind it, for the Finance email */
+      if (D.covered) {
+        var ex = (D.lines || []).filter(function (l) { return l.st === 'unpaid' || l.st === 'diff' || l.st === 'bank'; });
+        var dif = (D.msNet || 0) - (D.bankNet || 0);
+        if (dif || ex.length) out.gaps.push({ sd: D.sd, vd: D.vd, dif: dif, lines: ex });
+      }
       (D.nm || []).forEach(function (t) { out.nmTx++; out.nmTot += t.net || 0; var m = String(t.midRaw || t.mid || ''); if (m && !mids[m]) { mids[m] = 1; out.nmMids.push(m); } });
       (D.off || []).forEach(function (l) { if (!isCb(l)) return; if (l.amt < 0) out.cb.push({ sd: D.sd, line: l }); else out.cbCr++; });
     });
@@ -92,7 +99,14 @@
     var L = ['Dear Team,', '', 'Please find attached the merchant statement for the ' + (x.ch === 'pos' ? 'POS' : 'online') + ' transactions.'];
     if (x.nmMids.length) L.push('', 'Kindly note that there ' + (x.nmMids.length === 1 ? 'is 1 Not Matched MID' : 'are ' + x.nmMids.length + ' Not Matched MIDs') + ' (' + plural(x.nmTx, 'transaction') + ', EGP ' + money(x.nmTot) +
       ') on the merchant statement. We are working on them and will provide them once available.');
-    if (x.cb.length) L.push('', (x.nmMids.length ? 'Additionally, ' : 'Kindly note that ') + plural(x.cb.length, 'chargeback transaction') + ' on the bank statement (EGP ' + money(x.cbTot) + ') ' + (x.cb.length === 1 ? 'is' : 'are') +
+    x.gaps.forEach(function (G) {
+      if (!G.dif) return;
+      var when = (x.gaps.length > 1 ? 'for the merchant statement of ' + days([G.sd], false) + ' ' : '') + '(bank value date ' + days([G.vd], false) + ')';
+      L.push('', G.dif > 0
+        ? 'Kindly note that there is a difference of EGP ' + money(G.dif) + ' that has not been settled in the bank statement ' + when + '. We are following up with the bank and will update you.'
+        : 'Kindly note that the bank statement ' + when + ' shows EGP ' + money(-G.dif) + ' more than the merchant statement. We are following up with the bank and will update you.');
+    });
+    if (x.cb.length) L.push('', (x.nmMids.length || x.gaps.some(function (G) { return G.dif; }) ? 'Additionally, ' : 'Kindly note that ') + plural(x.cb.length, 'chargeback transaction') + ' on the bank statement (EGP ' + money(x.cbTot) + ') ' + (x.cb.length === 1 ? 'is' : 'are') +
       ' missing MIDs. We have requested them from the Risk team and will share them once received.');
     L.push('', SIGN());
     return L.join('\n');
@@ -129,8 +143,9 @@
 
   function planFor(x) {
     var p = [], f = who('finance');
+    var gapTot = x.gaps.reduce(function (a, G) { return a + G.dif; }, 0);
     p.push({ id: 'finance', kind: {}, title: 'Finance', ch: x.ch, subject: 'NBE ' + chName(x.ch) + ' Reconciliation - ' + days(x.sds, false), body: financeBody(x), to: f.to, cc: f.cc, recs: true,
-      note: (x.nmMids.length ? plural(x.nmMids.length, 'Not Matched MID') + ' · ' : '') + (x.cb.length ? plural(x.cb.length, 'chargeback') + ' missing MIDs · ' : '') + 'attached: the REC file as uploaded' });
+      note: (gapTot ? 'difference EGP ' + money(Math.abs(gapTot)) + ' with the bank · ' : '') + (x.nmMids.length ? plural(x.nmMids.length, 'Not Matched MID') + ' · ' : '') + (x.cb.length ? plural(x.cb.length, 'chargeback') + ' missing MIDs · ' : '') + 'attached: the REC file as uploaded' });
     if (x.cb.length) {
       var r = who('risk');
       p.push({ id: 'risk', kind: {}, title: 'Risk', ch: x.ch, subject: 'Request for MIDs - ' + chName(x.ch) + ' Chargeback Transactions ' + days(x.sds, true), body: riskBody(), to: r.to, cc: r.cc, file: cbFile(x),
@@ -142,7 +157,7 @@
   /* ---------- the card under the day cards ---------- */
   function paint(last) {
     var box = $('nbRep'); if (!box || !last || !window.NBEMail) return;
-    var x = read(last), key = x.ch + '|' + x.sds.join() + '|' + x.nmTx + '|' + x.cb.length + '|' + x.cbFound.length;
+    var x = read(last), key = x.ch + '|' + x.sds.join() + '|' + x.nmTx + '|' + x.cb.length + '|' + x.cbFound.length + '|' + x.gaps.map(function (G) { return G.vd + ':' + G.dif; }).join();
     R.x = x; R.last = last;
     if (R.key !== key) { R.key = key; R.plan = []; R.loading = true; NBEMail.loadContacts(true).then(function () { R.loading = false; R.plan = planFor(x); draw(); }); }
     draw();
