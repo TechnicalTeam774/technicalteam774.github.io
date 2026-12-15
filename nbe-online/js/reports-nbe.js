@@ -2,7 +2,7 @@
    After step 2 the tool already knows, for each statement day:
      Not matched  Kashier's NOT_MATCHED rows (count of MIDs and transactions)
      Chargebacks  bank statement debits whose description has a part that
-                  starts with "CB", less those already in the uploaded sheet (e.g. "Debit Batch EOD File-CB Master …",
+                  starts with "CB" or "Refund request", less those already in the uploaded sheet (e.g. "Debit Batch EOD File-CB Master …",
                   "Misc Customer Debit-CB Master …"). They carry no MID.
    From that it prepares, as Gmail DRAFTS only (nothing is sent):
      Finance  "NBE POS|Online Reconciliation - DD Mon YYYY", the REC file
@@ -24,7 +24,8 @@
 
   /* ---------- reading the reconciliation ---------- */
   /* a chargeback: a debit whose description, or a part of it after "-", starts with CB */
-  var CB = /(^|-)\s*CB(?![A-Za-z])/i;
+  /* also "Misc Customer Debit-Refund request 1282280879" (Jimy, 2026-12-15) */
+  var CB = /(^|-)\s*(CB(?![A-Za-z])|Refund\s+request\b)/i;
   var isCb = function (l) { return CB.test(String(l.desc || '')); };
   function read(last) {
     var days = (last && last.res) || [], out = { ch: last ? last.ch : '', sds: [], nmTx: 0, nmMids: [], nmTot: 0, cb: [], cbCr: 0 };
@@ -44,7 +45,8 @@
   }
   /* A CB line ("…-CB Master 01112026 - AUTH (111111) - 1111") is found in the uploaded
      reconciliation sheet when one row there has a Kashier MID (MID-…), the same amount
-     (sign ignored), and the card ending in the same 4 digits or the same AUTH code.
+     (sign ignored), and the card ending in the same 4 digits, the same AUTH code or the
+     same refund request number.
      Each sheet row is used for one CB line only. */
   var KMID = /^MID-\d+-\d+$/i;
   function cbInRec(ch, cbs) {
@@ -58,14 +60,14 @@
     var used = {};
     cbs.forEach(function (c, i) {
       var d = String(c.line.desc || ''), amt = Math.abs(c.line.amt);
-      var l4 = (/-\s*(\d{4})\s*$/.exec(d) || [])[1], auth = (/AUTH\s*\(\s*(\d+)\s*\)/i.exec(d) || [])[1];
-      if (!l4 && !auth) return;
+      var l4 = (/-\s*(\d{4})\s*$/.exec(d) || [])[1], auth = (/AUTH\s*\(\s*(\d+)\s*\)/i.exec(d) || [])[1], rq = (/Refund\s+request\s*(\d+)/i.exec(d) || [])[1];
+      if (!l4 && !auth && !rq) return;
       for (var k = 0; k < rows.length; k++) {
         if (used[k]) continue;
         var r = rows[k];
         var sameAmt = r.some(function (v) { return /^-?[\d,]+(\.\d+)?( ?CR)?$/i.test(v) && Math.abs(NBE.cents(v)) === amt; });
         if (!sameAmt) continue;
-        var key = r.some(function (v) { return (l4 && /\d{4}$/.test(v) && /[*xX]/.test(v) && v.slice(-4) === l4) || (auth && v.replace(/^0+/, '') === auth.replace(/^0+/, '')); });
+        var key = r.some(function (v) { return (l4 && /\d{4}$/.test(v) && /[*xX]/.test(v) && v.slice(-4) === l4) || (auth && v.replace(/^0+/, '') === auth.replace(/^0+/, '')) || (rq && v === rq); });
         if (key) { used[k] = 1; hit[i] = true; return; }
       }
     });
