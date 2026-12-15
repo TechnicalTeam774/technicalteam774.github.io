@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>BM Payout Recon</title>
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js" data-kfo-guard data-kfo-tool="bm-payout-recon" data-kfo-fixed-lang></script>
+<script src="../sheet.js"></script>
+<style>
+.bp-wrap{max-width:1180px;margin:0 auto;padding:22px 22px 48px}
+.bp-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.bp-mark{width:40px;height:40px;border-radius:11px;background:linear-gradient(160deg,var(--k-accent),var(--k-primary));display:grid;place-items:center;flex:none}
+.bp-mark svg{width:22px;height:22px}
+.bp-top h1{font-size:19px}
+.bp-top p{font-size:12.5px;color:var(--k-ink-dim)}
+.bp-files{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.bp-file{border:1px dashed var(--k-line-strong);border-radius:var(--k-r);padding:12px;display:grid;gap:6px;background:var(--k-surface-2);min-width:0}
+.bp-file b{font-size:13px}
+.bp-file input{font-size:12px;max-width:100%}
+.bp-file .k-sm{overflow-wrap:anywhere}
+.bp-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.bp-sum>div{border:1px solid var(--k-line);border-radius:var(--k-r);padding:12px;min-width:0}
+.bp-sum .v{font-family:var(--k-font-num);font-size:18px;font-weight:600;margin-top:4px;overflow-wrap:anywhere}
+.bp-sec{margin-top:16px}
+.bp-desc{white-space:normal!important;min-width:260px;font-size:12px;color:var(--k-ink-dim);overflow-wrap:anywhere}
+body.embedded .bp-wrap{padding-top:16px}
+body.embedded #toggles{display:none}
+</style>
+</head>
+<body>
+<div class="bp-wrap">
+  <header class="bp-top">
+    <div class="bp-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h18M5 10v8m4-8v8m6-8v8m4-8v8M3 20h18M12 3 3 8h18z"/></svg></div>
+    <div>
+      <h1>BM Payout Recon</h1>
+      <p>Banque Misr ACC 026 · adds RTN and Credited Amounts to the day's transfers file</p>
+    </div>
+    <span class="k-spacer"></span>
+    <div class="k-row" id="toggles"></div>
+  </header>
+
+  <section class="k-card">
+    <div class="k-card-h"><h2>Files</h2><span class="k-spacer"></span><span class="k-sm k-faint">Read in this browser only. Nothing is uploaded.</span></div>
+    <div class="k-card-b" style="display:grid;gap:14px">
+      <div class="bp-files">
+        <label class="bp-file"><b>1 · Bank statement</b><span class="k-sm k-faint">Statement .xls (one or more)</span><input type="file" id="fStmt" multiple accept=".xls,.xlsx,.csv"><span class="k-sm" id="iStmt"></span></label>
+        <label class="bp-file"><b>2 · Transfers file of the day</b><span class="k-sm k-faint">transfers_….xlsx: the output keeps it as is</span><input type="file" id="fBase" accept=".xlsx"><span class="k-sm" id="iBase"></span></label>
+        <label class="bp-file"><b>3 · Audit Logs</b><span class="k-sm k-faint">Manual Operations .xlsx</span><input type="file" id="fAudit" accept=".xlsx,.xls,.csv"><span class="k-sm" id="iAudit"></span></label>
+        <label class="bp-file"><b>4 · Return transfers</b><span class="k-sm k-faint">TRANSFERS export, older REC or transfers files (optional)</span><input type="file" id="fRet" multiple accept=".xlsx,.xls,.csv"><span class="k-sm" id="iRet"></span></label>
+      </div>
+      <div class="k-row" style="align-items:flex-end">
+        <div class="k-field" style="flex:0 1 200px;min-width:170px"><label for="day">Transaction date</label><input type="date" id="day"></div>
+        <button class="k-btn k-btn-primary" type="button" id="download" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>
+          Download REC (.xlsx)</button>
+        <span class="k-sm k-faint" id="outName" style="overflow-wrap:anywhere"></span>
+      </div>
+      <div id="notes" style="display:grid;gap:8px"></div>
+    </div>
+  </section>
+
+  <section id="result" hidden>
+    <div class="bp-sec bp-sum" id="sum"></div>
+    <section class="k-card bp-sec"><div class="k-card-h"><h2>RTN</h2><span class="k-spacer"></span><span class="k-badge k-badge-info" id="cRtn"></span></div><div class="k-tablewrap" id="tRtn"></div></section>
+    <section class="k-card bp-sec"><div class="k-card-h"><h2>Credited Amounts</h2><span class="k-spacer"></span><span class="k-badge k-badge-info" id="cCr"></span></div><div class="k-tablewrap" id="tCr"></div></section>
+    <section class="k-card bp-sec"><div class="k-card-h"><h2>Left out</h2><span class="k-sm k-faint">Own accounts and interest. Not in the file.</span><span class="k-spacer"></span><span class="k-badge k-badge-mute" id="cEx"></span></div><div class="k-tablewrap" id="tEx"></div></section>
+  </section>
+</div>
+<script src="js/recon.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

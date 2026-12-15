@@ -16,7 +16,7 @@ const SITE = 'https://portal.test';
 const SB = 'https://mvgwmahckoajxzkveary.supabase.co';
 const CLIENT = '70393119624-fcrkknbsubmp2td2o4memo81hp0hiu6r.apps.googleusercontent.com';
 const OWNER = 'owner@example.com', EDITOR = 'editor@example.com', ADMIN = 'admin@example.com', STRANGER = 'stranger@example.com', GONE = 'gone@example.com';
-const TOOL_IDS = ['recondesk', 'wallet-reconciliation', 'rrn-check', 'midlink', 'event-settlement', 'ipn-splitter', 'idh-settlement', 'axispay', 'nbe-online'];
+const TOOL_IDS = ['recondesk', 'wallet-reconciliation', 'rrn-check', 'midlink', 'event-settlement', 'ipn-splitter', 'idh-settlement', 'axispay', 'nbe-online', 'bm-payout-recon'];
 
 /* ------------------------------ results ------------------------------ */
 let passed = 0; const failed = [];

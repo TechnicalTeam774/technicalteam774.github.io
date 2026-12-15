@@ -63,6 +63,7 @@ var TOOLS = [
   { id: 'ipn-splitter', g: 'pay', icon: 'bolt', n: 'Instant (IPN)', ar: 'التحويلات اللحظية', en: 'Banque Misr instant bulk payments', keys: /^kashier_ipn/ },
   { id: 'idh-settlement', g: 'pay', icon: 'lab', n: 'IDH Settlement', ar: 'تسوية IDH', en: 'Almokhtabar & Alborg', keys: /^idh\./ },
   { id: 'axispay', g: 'pay', icon: 'axis', n: 'AxisPay', ar: 'تحويل AxisPay', en: 'Daily Banque Misr transfer', keys: /^axispay\./ },
+  { id: 'bm-payout-recon', g: 'recon', icon: 'bank', n: 'BM Payout Recon', ar: 'مطابقة Payouts بنك مصر', en: 'ACC 026 · RTN & Credited Amounts', keys: /^bmpr\./ },
   { id: 'nbe-online', g: 'recon', icon: 'web', n: 'NBE Reconciliation', was: ['NBE Recon', 'NBE Online'], ar: 'مطابقة الأهلي', en: 'NBE · Online (MPI) & POS', keys: /^nbe\./ }
 ];
 var VIEWS = { overview: { icon: 'grid', t: 'v_overview' }, activity: { icon: 'list', t: 'v_activity' }, backups: { icon: 'safe', t: 'v_backups' }, access: { icon: 'users', t: 'v_access' }, settings: { icon: 'gear', t: 'v_settings' }, flags: { icon: 'check', t: 'v_flags' } };

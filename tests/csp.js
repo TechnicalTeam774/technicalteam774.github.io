@@ -14,8 +14,8 @@ const { chromium } = require('playwright');
 
 const NEW = path.resolve(__dirname, '..');
 const OLD = process.argv[2] ? path.resolve(process.argv[2]) : null;
-const TOOLS = ['recondesk', 'wallet-reconciliation', 'ipn-splitter', 'rrn-check', 'axispay', 'morning-settlement', 'midlink', 'nbe-online', 'idh-settlement'];
-const STRICT = ['recondesk', 'wallet-reconciliation', 'ipn-splitter', 'rrn-check', 'axispay', 'morning-settlement'];   // no 'unsafe-inline' for scripts
+const TOOLS = ['recondesk', 'wallet-reconciliation', 'ipn-splitter', 'rrn-check', 'axispay', 'morning-settlement', 'midlink', 'nbe-online', 'idh-settlement', 'bm-payout-recon'];
+const STRICT = ['recondesk', 'wallet-reconciliation', 'ipn-splitter', 'rrn-check', 'axispay', 'morning-settlement', 'bm-payout-recon'];   // no 'unsafe-inline' for scripts
 const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 
 let passed = 0; const failed = [];
@@ -38,7 +38,7 @@ async function open(browser, root, tool, sheet) {
   await ctx.route('**/*', server(root));
   await ctx.addInitScript(() => {
     const s = { v: 2, email: 'owner@example.com', name: 'Owner', picture: '', domain: 'example.com', role: 'Owner', via: 'google', at: Date.now(), exp: Date.now() + 3600000,
-      tools: ['recondesk', 'wallet-reconciliation', 'rrn-check', 'midlink', 'event-settlement', 'ipn-splitter', 'idh-settlement', 'axispay', 'nbe-online'] };
+      tools: ['recondesk', 'wallet-reconciliation', 'rrn-check', 'midlink', 'event-settlement', 'ipn-splitter', 'idh-settlement', 'axispay', 'nbe-online', 'bm-payout-recon'] };
     if (!localStorage.getItem('kfo.session')) localStorage.setItem('kfo.session', JSON.stringify(s));
     localStorage.setItem('kfo.ui', JSON.stringify({ theme: 'light', lang: 'en' }));
     window.__csp = [];
