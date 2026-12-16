@@ -455,6 +455,24 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     const nf2 = DB.flags.find((f) => f.tool === 'nbe-online' && f.fkey === 'tx:NF-2');
     check('a different auth code stays open', nf2 && nf2.status === 'open', nf2);
     check('the Flags tab shows both', await until(async () => /POS flags · 2/.test(await nb.textContent('#flOut'))), await nb.textContent('#flOut'));
+    /* NBE: search the saved merchant statements by card, auth, MID and amount */
+    check('the Flags tab has the statement search', await nb.isVisible('#mssGo'));
+    await until(async () => (await nb.inputValue('#mssTo')) === '2026-12-09');
+    check('the search dates default to the newest saved statement', (await nb.inputValue('#mssTo')) === '2026-12-09' && (await nb.inputValue('#mssFrom')) === '2026-11-26', [await nb.inputValue('#mssFrom'), await nb.inputValue('#mssTo')]);
+    await nb.fill('#mssCard', '400000XXXXXX0000'); await nb.fill('#mssAuth', '100005'); await nb.click('#mssGo');
+    check('card + auth finds the row in both saved dates', await until(async () => /Found 2 rows/.test(await nb.textContent('#mssMsg'))), await nb.textContent('#mssMsg'));
+    check('…and lists them with their statement dates', /09 Dec 2026[\s\S]*08 Dec 2026/.test(await nb.textContent('#mssOut')), await nb.textContent('#mssOut'));
+    await nb.fill('#mssFrom', '2026-12-09'); await nb.click('#mssGo');
+    await shot(nb, 'nbe-ms-search');
+    check('the date range narrows it to 9 Dec', await until(async () => /Found 1 row /.test(await nb.textContent('#mssMsg'))), await nb.textContent('#mssMsg'));
+    await nb.fill('#mssAuth', '999'); await nb.click('#mssGo');
+    check('a wrong auth code is not in the statements', await until(async () => /Not in the merchant statements/.test(await nb.textContent('#mssMsg'))), await nb.textContent('#mssMsg'));
+    await nb.click('#mssClr'); await nb.fill('#mssMid', 'MER00155500002'); await nb.fill('#mssFrom', '2026-12-01'); await nb.click('#mssGo');
+    check('MID alone finds that merchant\'s rows (MER prefix and zeros ignored)', await until(async () => /Found 96 rows/.test(await nb.textContent('#mssMsg'))), await nb.textContent('#mssMsg'));
+    await nb.click('#mssClr'); await nb.fill('#mssAmt', '100'); await nb.click('#mssGo');
+    check('an amount alone is refused', await until(async () => /amount alone/.test(await nb.textContent('#mssMsg'))));
+    await nb.click('#mssClr'); await nb.fill('#mssCard', '12345'); await nb.click('#mssGo');
+    check('a card of 5 digits asks for first 6 or last 4', await until(async () => /first 6 digits/.test(await nb.textContent('#mssMsg'))));
 
     /* NBE → Gmail drafts as the team sends them (never sent) */
     console.log('NBE bank drafts');
@@ -916,6 +934,24 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('a new BM flags file adds its new flag', await until(() => !!k78(), 10000), DB.flags.map((f) => f.fkey));
     check('…and closes the saved flag it no longer has (paid), saying why', await until(() => k77() && k77().status === 'closed' && /newest flags file/.test((k77().result || {}).gone || '')), k77());
     check('Flags Check says how many were closed', await until(async () => /1 no longer in the file, closed/.test(await rc.textContent('#splitmsg'))), await rc.textContent('#splitmsg'));
+    /* Flags Check: search the Banque Misr statements by card, auth, RRN and MID */
+    const msh = 'MERCHANT NUMBER,MERCHANT NAME,CARD NUMBER,TRANSACTION_AMOUNT,NET_AMOUNT,TRANSACTION_DATE,BATCH_DATE,AUTHORIZATION_CODE,REFERENCE_NUMBER,BATCH NUMBER,TERMINAL_ID\n' +
+      '1550000001,KASHIER*Shop Y,512345******1111,300,297,11/12/2026,12/12/2026,004321,634500000001,77,KA01\n' +
+      '1550000002,KASHIER*Shop Q,422222******2222,120,118,11/12/2026,12/12/2026,555555,634500000002,77,KA02\n';
+    await rc.setInputFiles('#iA', { name: 'Tool BM POS 12-12-2026.csv', mimeType: 'text/csv', buffer: Buffer.from(msh) });
+    check('Flags Check has the statement search', await until(async () => await rc.isVisible('#sqGo') && Object.keys(await rc.evaluate(() => DB.pos.files)).length === 1));
+    await rc.fill('#sqRrn', '634500000001'); await rc.click('#sqGo');
+    check('RRN finds the statement row', await until(async () => /Found 1 row/.test(await rc.textContent('#sqMsg'))), await rc.textContent('#sqMsg'));
+    check('…showing merchant no., auth and settled date', /1550000001[\s\S]*004321[\s\S]*/.test(await rc.textContent('#sqOut')) && /12 Dec 2026/.test(await rc.textContent('#sqOut')), await rc.textContent('#sqOut'));
+    await shot(rc, 'flags-ms-search');
+    await rc.click('#sqClr'); await rc.fill('#sqCard', '512345XXXXXX1111'); await rc.fill('#sqAuth', '4321'); await rc.fill('#sqMid', '1550000001'); await rc.click('#sqGo');
+    check('card + auth (zeros ignored) + MID finds it', await until(async () => /Found 1 row/.test(await rc.textContent('#sqMsg'))), await rc.textContent('#sqMsg'));
+    await rc.fill('#sqMid', '1550000002'); await rc.click('#sqGo');
+    check('the same card under another MID is not there', await until(async () => /Not in the merchant statements/.test(await rc.textContent('#sqMsg'))), await rc.textContent('#sqMsg'));
+    await rc.click('#sqClr'); await rc.fill('#sqCard', '2222'); await rc.selectOption('#sqCh', 'ecom'); await rc.click('#sqGo');
+    check('E-Commerce only, with no E-Commerce statements, says so', await until(async () => /No merchant statements are loaded for E-Commerce/.test(await rc.textContent('#sqMsg'))), await rc.textContent('#sqMsg'));
+    await rc.selectOption('#sqCh', 'both'); await rc.click('#sqGo');
+    check('last 4 alone finds the POS row', await until(async () => /Found 1 row/.test(await rc.textContent('#sqMsg'))), await rc.textContent('#sqMsg'));
     check('no script errors in Flags Check', rc.errors.length === 0, rc.errors);
     await rc.close();
     await page.evaluate(() => { location.hash = 'backups'; });
