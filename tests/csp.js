@@ -54,7 +54,8 @@ async function open(browser, root, tool, sheet) {
   await page.waitForTimeout(800);
   return { ctx, page };
 }
-const textOf = (page) => page.evaluate(() => document.body ? document.body.innerText.replace(/\s+/g, ' ').trim() : '');
+/* #drv: the Google Drive line (rrn-check/js/drive-rrn.js) is new on purpose, so it is left out of the comparison */
+const textOf = (page) => page.evaluate(() => { if (!document.body) return ''; const d = document.getElementById('drv'), v = d && d.style.display; if (d) d.style.display = 'none'; const t = document.body.innerText.replace(/\s+/g, ' ').trim(); if (d) d.style.display = v; return t; });
 
 (async () => {
   const browser = await chromium.launch();

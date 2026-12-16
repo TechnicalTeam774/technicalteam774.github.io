@@ -1290,7 +1290,7 @@ function go() {
   if (RETIRED[h]) { route = { view: 'overview', tool: null, retired: h }; }
   else if (tool(h)) route = canUse(h) ? { view: 'tool', tool: h } : { view: 'overview', tool: null, denied: h };
   else route = { view: VIEWS[h] && (h !== 'access' || canAddPeople()) && (h !== 'flags' || canSee('rrn-check') || canSee('nbe-online')) ? h : 'overview', tool: null, filter: filt && canSee(filt) ? filt : null };
-  if (pendingDenied && route.view === 'overview') { route.denied = pendingDenied; pendingDenied = null; }
+  if (pendingDenied && route.view === 'overview') route.denied = pendingDenied;   /* kept through re-draws until they move */
   ['vOverview', 'vTool', 'vActivity', 'vBackups', 'vAccess', 'vSettings', 'vFlags'].forEach(function (v) { $(v).classList.remove('on'); });
   var t = tool(route.tool);
   $('openTab').hidden = !t;
@@ -1601,7 +1601,7 @@ $('sLink').addEventListener('click', function () {
   navigator.clipboard.writeText(link).then(function () { KFO.toast(L('اتنسخ لينك الفريق', 'Team link copied')); }, function () { prompt('Team link', link); });
 });
 
-addEventListener('hashchange', function () { if (me() && db) go(); });
+addEventListener('hashchange', function () { pendingDenied = null; if (me() && db) go(); });
 KFO.mountToggles('#toggles');
 KFO.onChange(function () { if (me() && db && !$('app').hidden) { renderNav(); go(); } paintSync(); });
 
@@ -1619,12 +1619,14 @@ window.Portal = { kick: kickArchive, record: record, drain: drain, snapshot: sna
     if (!interactive) return Promise.reject(new Error(L('الدخول على Google انتهى.', 'Your Google sign-in expired.')));
     return requestToken(false).then(function (t) { if (!hasSheets()) throw new Error(L('لازم توافق على صلاحية Google Sheets.', 'Allow the Google Sheets permission.')); paintSync(); return t; });
   },
-  /* a token that can send mail and make Gmail drafts (gmail.compose), asked once on top of the others */
-  gmailToken: function (interactive) {
-    var G = KInvite.SCOPE, has = function () { return String(auth.scope).split(' ').indexOf(G) >= 0; };
-    if (!me()) return Promise.reject(new Error(L('ادخل على البوابة الأول.', 'Sign in to the portal first.')));
-    if (tokenValid() && has()) return Promise.resolve(auth.token);
-    if (!interactive) return Promise.reject(new Error(L('محتاج إذن Gmail.', 'Gmail permission needed.')));
-    return requestToken(false, G).then(function (t) { if (!has()) throw new Error(L('لازم توافق على صلاحية Gmail.', 'Allow the Gmail permission.')); return t; });
-  } };
+  /* extra permissions asked once on top of the others: Gmail drafts/sending, and read-only Drive (the team's Bank Statements folder, tools/drive.js) */
+  gmailToken: function (i) { return scopeToken(KInvite.SCOPE, i, 'Gmail'); },
+  driveToken: function (i) { return scopeToken('https://www.googleapis.com/auth/drive.readonly', i, 'Google Drive'); } };
+function scopeToken(G, interactive, n) {
+  var has = function () { return String(auth.scope).split(' ').indexOf(G) >= 0; };
+  if (!me()) return Promise.reject(new Error(L('ادخل على البوابة الأول.', 'Sign in to the portal first.')));
+  if (tokenValid() && has()) return Promise.resolve(auth.token);
+  if (!interactive) return Promise.reject(new Error(L('محتاج إذن ' + n + '.', n + ' permission needed.')));
+  return requestToken(false, G).then(function (t) { if (!has()) throw new Error(L('لازم توافق على صلاحية ' + n + '.', 'Allow the ' + n + ' permission.')); return t; });
+}
 })();
