@@ -29,7 +29,7 @@
 
   async function fillDays() {
     var d = D(); if (!d) return;
-    DAYS = (await d.days()).map(function (x) { return x.day; }).reverse().slice(0, 120);
+    DAYS = (await d.days()).map(function (x) { return x.day; }).reverse().slice(0, 800);   /* the folder goes back to May 2025 */
     var sel = $('drvDay'), cur = sel.value;
     sel.innerHTML = DAYS.map(function (x) { return '<option value="' + x + '">' + nice(x) + '</option>'; }).join('');
     if (cur && DAYS.indexOf(cur) >= 0) sel.value = cur;
