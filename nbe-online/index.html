@@ -633,6 +633,7 @@ function renderBuild() {
     S.lastBuild = null; return;
   }
   var b = build(); S.lastBuild = b;
+  if (window.NBEMail) NBEMail.paintMissing();   /* a statement file added by hand closes its "didn’t arrive" day */
   var tot = b.mids.reduce(function (a, x) { a.n += x.n; a.amt += x.amt; a.comm += x.comm; a.net += x.net; return a; }, { n: 0, amt: 0, comm: 0, net: 0 });
   var nMs = b.mids.filter(function (x) { return x.kind === 'ms'; }), nTk = b.mids.filter(function (x) { return x.kind === 'tkst'; });
   var sds = Object.keys(b.sdates).sort(), h = '';

@@ -298,6 +298,17 @@ async function route(r) {
   if (u.origin === 'https://sheets.googleapis.com') return r.fulfill(fakeSheets(req));
   if (u.origin === 'https://gmail.googleapis.com') { MAIL.push({ url: u.pathname, auth: req.headers().authorization, body: JSON.parse(req.postData() || '{}') }); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'm' + MAIL.length }) }); }
   if (u.origin === 'https://fonts.googleapis.com' || u.origin === 'https://fonts.gstatic.com') return r.fulfill({ status: 200, body: '' });
+  if (/^https:\/\/www\.googleapis\.com\/gmail\/v1\/users\/me\/(drafts|messages\/send|profile)$/.test(u.origin + u.pathname)) {   // Gmail's JSON endpoints (errors readable by the page)
+    const auth = req.headers()['authorization'] || '', kind = u.pathname.split('/me/')[1];
+    if (/gmail-off/.test(auth)) return r.fulfill(json(403, { error: { code: 403, message: 'Gmail API has not been used in project 1 before or it is disabled.', status: 'PERMISSION_DENIED' } }));
+    if (!/gmail-ok/.test(auth)) return r.fulfill(json(403, { error: { message: 'Request had insufficient authentication scopes.' } }));
+    if (kind === 'profile') return r.fulfill(json(200, { emailAddress: OWNER }));
+    const b = JSON.parse(req.postData() || '{}'), rawB64 = (b.message || b).raw || '';
+    const mimeText = Buffer.from(rawB64.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+    if (kind === 'drafts') { GMAIL.push({ type: 'json', raw: mimeText }); return r.fulfill(json(200, { id: 'r-' + GMAIL.length, message: { id: 'm-' + GMAIL.length } })); }
+    GMAIL_SENT.push({ url: u.href, type: 'json', raw: mimeText });
+    return r.fulfill(json(200, { id: 's-' + GMAIL_SENT.length, threadId: 't-' + GMAIL_SENT.length, labelIds: ['SENT'] }));
+  }
   if (u.href.startsWith('https://www.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=resumable')) {   // big drafts: start, then PUT the message
     if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, PUT' } });
     if (req.method() === 'POST') { const auth = req.headers()['authorization'] || ''; if (!/gmail-ok/.test(auth)) return r.fulfill(json(403, { error: { message: 'Request had insufficient authentication scopes.' } })); GMAIL_RESUMABLE.push(+req.headers()['x-upload-content-length']); return r.fulfill(json(200, {}, { location: 'https://www.googleapis.com/upload/gmail/v1/users/me/drafts?uploadType=resumable&upload_id=U' + GMAIL_RESUMABLE.length, 'access-control-expose-headers': 'Location' })); }
@@ -511,7 +522,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
         att: b64of(/filename="[^"]+"\r\nContent-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=\r\n]+?)\r\n--/) };
     };
     const m0 = mail(0), m1 = mail(1);
-    check('missing-statement draft: subject, To, Cc and sheet name', m0.subject === 'POS Missing Merchant statement - 09 Dec 2026' && m0.to === 'pos.ms@bank.test' && m0.cc === 'acq@bank.test, team@kashier.test' && m0.file === 'Missing NBE POS 09 Dec-26.xlsx' && GMAIL[0].type === 'message/rfc822', { s: m0.subject, to: m0.to, cc: m0.cc, f: m0.file });
+    check('missing-statement draft: subject, To, Cc and sheet name', m0.subject === 'POS Missing Merchant statement - 09 Dec 2026' && m0.to === 'pos.ms@bank.test' && m0.cc === 'acq@bank.test, team@kashier.test' && m0.file === 'Missing NBE POS 09 Dec-26.xlsx' && GMAIL[0].type === 'json', { s: m0.subject, to: m0.to, cc: m0.cc, f: m0.file });
     check('its message asks for the statements and names the parent MID', /We have not yet received the merchant statements/.test(m0.body) && /"001555017"/.test(m0.body), m0.body);
     const xl = await nb.evaluate(async (b64) => { const u8 = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); const r = await SHEET.read(new File([u8], 'x.xlsx')); return r.sheets.map((s) => ({ name: s.name, rows: s.rows.map((row) => row.map((v) => v instanceof Date ? v.toISOString().slice(0, 10) : v)) })); }, m0.att.toString('base64'));
     check('bank-only lines go in the bank statement layout', xl.length === 1 && String(xl[0].rows[0]) === 'Transaction Date,Value Date,Transaction Reference No.,Description,Currency,Amount,Debit/Credit' && xl[0].rows.length === 3 &&
@@ -601,7 +612,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await nb.click('#rpSend');
     check('the confirm lists Finance only', await until(async () => /Send this email now/.test(await nb.textContent('#nbRep')) && /NBE POS Reconciliation - 09 Dec 2026/.test(await nb.textContent('.nb-confirm')) && !/Chargeback/.test(await nb.textContent('.nb-confirm'))) && GMAIL_SENT.length === 0, await nb.textContent('#nbRep'));
     await nb.click('#rpSendYes');
-    check('one email is sent: Finance, with the REC file', await until(() => GMAIL_SENT.length === 1) && /upload\/gmail\/v1\/users\/me\/messages\/send\?uploadType=media/.test(GMAIL_SENT[0].url) && GMAIL_SENT[0].type === 'message/rfc822' && /\r\nSubject: NBE POS Reconciliation - 09 Dec 2026\r\n/.test(GMAIL_SENT[0].raw) && /filename="REC NBE POS MS 09 Dec 2026\.xlsx"/.test(GMAIL_SENT[0].raw) && /\r\nTo: finance@kashier\.test\r\n/.test(GMAIL_SENT[0].raw), GMAIL_SENT.map((x) => x.url));
+    check('one email is sent: Finance, with the REC file', await until(() => GMAIL_SENT.length === 1) && /www\.googleapis\.com\/gmail\/v1\/users\/me\/messages\/send$/.test(GMAIL_SENT[0].url) && GMAIL_SENT[0].type === 'json' && /\r\nSubject: NBE POS Reconciliation - 09 Dec 2026\r\n/.test(GMAIL_SENT[0].raw) && /filename="REC NBE POS MS 09 Dec 2026\.xlsx"/.test(GMAIL_SENT[0].raw) && /\r\nTo: finance@kashier\.test\r\n/.test(GMAIL_SENT[0].raw), GMAIL_SENT.map((x) => x.url));
     check('Finance shows Sent; Risk is left to send', await until(async () => (await nb.$$('#nbRep .k-badge-ok')).length === 1 && /Tick an email to send it/.test(await nb.textContent('#nbRep'))), await nb.textContent('#nbRep'));
     await shot(nb, 'nbe-finance-sent');
     GMAIL_SENT.length = 0;
@@ -654,6 +665,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await nb.evaluate(() => { localStorage.removeItem('nbe.cases'); NBE.setTab('build'); });
     /* NBE Online refunds: "300.00 CR" goes to Kashier's tool as -300.00 */
     console.log('NBE refunds (CR)');
+    await nb.evaluate(() => { const o = JSON.parse(localStorage.getItem('nbe.nostmt') || '{}'); o['online|2026-12-09'] = { ch: 'online', sd: '2026-12-09', at: Date.now(), by: 'owner@example.com', state: 'missing' }; localStorage.setItem('nbe.nostmt', JSON.stringify(o)); });
     await nb.evaluate(() => { NBE.setTab('build'); NBE.setCh('online'); NBE.state.f.online.ms = []; NBE.render(); });
     const crCsv = 'Merchant Name,Merchant Address1,Merchant Address2,Statement Date,Merchant Number,Currency,Card Holder No.,Tran. Date,Trans. Batch No.,Trans. Amount,Trans. Commission,Trans. Net Value\n' +
       'SHOP X,,,9 12 2026,MER001116105928,EGP,409091******3873,08 12 2026,4255,300.00 CR,,300.00 CR\n' +
@@ -663,6 +675,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await until(() => nb.evaluate(() => NBE.state.f.online.ms.length === 1 && !!NBE.state.f.online.ms[0].data));
     const crRows = await nb.evaluate(() => NBE.build().rows.map((r) => [r[9], r[10], r[11]]));
     check('CR amounts become minus in the file for Kashier’s tool', JSON.stringify(crRows) === JSON.stringify([['-300.00', '', '-300.00'], ['-4,500.00', '', '-4,500.00'], ['5340', '123.97', '5,216.03']]), crRows);
+    check('a statement file added by hand closes its "didn’t arrive" day', await until(() => nb.evaluate(() => { const x = JSON.parse(localStorage.getItem('nbe.nostmt') || '{}')['online|2026-12-09'] || {}; return x.state === 'arrived' && x.how === 'loaded'; })));
     check('the build says how many refunds were turned to minus', await until(async () => /2 refund lines marked CR were written as minus \(-4,800\.00\)/.test(await nb.textContent('#bOut'))), await nb.textContent('#bOut'));
 
     /* NBE installments in the bank's own TKST layout become merchant statement rows */
@@ -716,6 +729,10 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('Send asks first with the NBE recipients', await until(async () => /Send this email now/.test(await nb.textContent('#noStmt')) && /Urgent: Missing VST3 Statements 11 Dec-26/.test(await nb.textContent('#noStmt')) && /To: print@bank\.test/.test(await nb.textContent('#noStmt'))) && GMAIL_SENT.length === 0, await nb.textContent('#noStmt'));
     await nb.click('#nsCYes');
     check('without Gmail permission it is recorded and the row says why', await until(async () => /11 Dec 2026\s*Not arrived/.test(await nb.textContent('#noStmt')) && /Not saved: .*(portal|insufficient)/i.test(await nb.textContent('#noStmt'))) && GMAIL_SENT.length === 0, await nb.textContent('#noStmt'));
+    /* Gmail API off in the Cloud project: the row says so in plain words (not "could not be reached") */
+    await nb.evaluate(() => sessionStorage.setItem('kfo.portal.tok', JSON.stringify({ token: 'gmail-off', exp: Date.now() + 3600e3, scope: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/gmail.compose' })));
+    await nb.click('[data-nsdraft="2026-12-11"]');
+    check('a Gmail refusal is shown as its reason, with what to do', await until(async () => /Gmail API is switched off .*Enable/.test(await nb.textContent('#noStmt'))) && GMAIL_SENT.length === 0, await nb.textContent('#noStmt'));
     await nb.evaluate(() => sessionStorage.setItem('kfo.portal.tok', JSON.stringify({ token: 'gmail-ok', exp: Date.now() + 3600e3, scope: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/gmail.compose' })));
     await nb.click('[data-nssend="2026-12-11"]'); await nb.click('#nsCYes');
     const s11 = await until(() => GMAIL_SENT.length === 1);

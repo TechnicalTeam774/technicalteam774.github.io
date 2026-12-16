@@ -245,24 +245,50 @@
   var BIG = 4 * 1024 * 1024;
   var me = function () { return ((window.KFO && KFO.session()) || {}).email || ''; };
   var gLink = function (path) { return 'https://mail.google.com/mail/u/' + encodeURIComponent(me() || '0') + '/' + path; };
+  /* A message under 4 MB goes to Gmail's JSON endpoint, which answers errors (expired sign-in,
+     missing permission, Gmail API off) in a way the browser can read. The upload endpoint does
+     not (no CORS headers on its errors, so the browser only says "Failed to fetch"); it is used
+     only for a bigger message, and if it fails Gmail is asked once more to say why. */
+  var API = 'https://www.googleapis.com/gmail/v1/users/me/';
+  var b64url = function (u8) { return b64(u8).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  async function why(tok) {
+    try {
+      var r = await fetch(API + 'profile', { headers: { Authorization: 'Bearer ' + tok } });
+      if (r.ok) return '';
+      var j = await r.json().catch(function () { return {}; });
+      return gErr(r.status, j);
+    } catch (e) { return ''; }
+  }
+  function gErr(status, j) {
+    var m = (j && j.error && j.error.message) || ('Gmail answered ' + status);
+    if (status === 401) return 'Your Google sign-in for Gmail expired. Press the button again and allow Gmail in Google’s window. (' + m + ')';
+    if (status === 403 && /has not been used|is disabled|SERVICE_DISABLED|accessNotConfigured/i.test(m)) return 'The Gmail API is switched off in the portal’s Google Cloud project. The Owner turns it on in Google Cloud → APIs & Services → Gmail API → Enable. (' + m + ')';
+    if (status === 403 && /scope/i.test(m)) return 'Google did not give the Gmail permission. Press the button again and tick Gmail in Google’s window. (' + m + ')';
+    return m;
+  }
   async function upload(tok, g, what) {
     var raw = new TextEncoder().encode(await mime(g)), mb = (raw.length / 1048576).toFixed(1), r, UP = UPB + what;
+    var small = raw.length <= (window.NBEMail && NBEMail.big || BIG);
     try {
-      if (raw.length <= (window.NBEMail && NBEMail.big || BIG)) {
-        r = await fetch(UP + '?uploadType=media', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'message/rfc822' }, body: raw });
+      if (small) {
+        var body = what === 'drafts' ? { message: { raw: b64url(raw) } } : { raw: b64url(raw) };
+        r = await fetch(API + what, { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify(body) });
       } else {
         if (raw.length > 35 * 1048576) throw new Error('The email is ' + mb + ' MB with its attachment; Gmail takes up to 35 MB.');
         var s0 = await fetch(UP + '?uploadType=resumable', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': 'message/rfc822', 'X-Upload-Content-Length': String(raw.length) }, body: '{}' });
         var loc = s0.headers.get('Location');
-        if (!s0.ok || !loc) { var e0 = await s0.json().catch(function () { return {}; }); throw new Error((e0.error && e0.error.message) || ('Gmail did not start the upload (' + s0.status + ')')); }
+        if (!s0.ok || !loc) { var e0 = await s0.json().catch(function () { return {}; }); throw new Error(gErr(s0.status, e0)); }
         r = await fetch(loc, { method: 'PUT', headers: { 'Content-Type': 'message/rfc822' }, body: raw });
       }
     } catch (e) {
-      if (/fetch|network/i.test(e.message)) throw new Error('Gmail could not be reached (' + mb + ' MB). Check the connection and try again.');
+      if (/fetch|network/i.test(e.message)) {
+        var w = await why(tok);
+        throw new Error(w || 'Gmail could not be reached (' + mb + ' MB). Check the connection and try again.');
+      }
       throw e;
     }
     var j = await r.json().catch(function () { return {}; });
-    if (!r.ok) throw new Error((j.error && j.error.message) || ('Gmail answered ' + r.status));
+    if (!r.ok) throw new Error(gErr(r.status, j));
     return j;
   }
   async function saveDraft(tok, g) {
@@ -277,7 +303,7 @@
       var r = await fetch('https://www.googleapis.com/gmail/v1/users/me/drafts/send', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: g.draftId }) })
         .catch(function () { throw new Error('Gmail could not be reached. Check the connection and try again.'); });
       j = await r.json().catch(function () { return {}; });
-      if (!r.ok) throw new Error(r.status === 404 ? 'The Gmail draft is gone (sent or deleted in Gmail already?). Check Sent in Gmail.' : (j.error && j.error.message) || ('Gmail answered ' + r.status));
+      if (!r.ok) throw new Error(r.status === 404 ? 'The Gmail draft is gone (sent or deleted in Gmail already?). Check Sent in Gmail.' : gErr(r.status, j));
     } else j = await upload(tok, g, 'messages/send');
     g.sentAt = Date.now(); g.sentId = j.id || ''; g.link = gLink('#sent/' + encodeURIComponent(j.threadId || j.id || ''));
     return g;
@@ -348,6 +374,7 @@
     var N = window.NBE, have = {};
     ((N.saved && N.saved(ch)) || []).forEach(function (r) { if (r.sdate) have[r.sdate] = 1; });
     ((N.state.f[ch] || {}).ms || []).forEach(function (fe) { if (fe.meta && fe.meta.sd) have[fe.meta.sd] = 1; });
+    var b = N.state.lastBuild; if (b && b.ch === ch) Object.keys(b.sdates || {}).forEach(function (d) { have[d] = 1; });   /* a statement file added by hand */
     return have;
   }
   function closeArrived(ch) {
