@@ -544,7 +544,14 @@ function kindOf(t) {
 function build() {
   var ch = S.ch, C = CH[ch], fz = F();
   var res = { ch: ch, rows: [], mids: [], by: {}, sdates: {}, drop: { cur: {}, other: 0, totals: 0, notInst: 0 }, checks: [], dup: 0, files: [] };
-  var ties = {}, seen = {};
+  var ties = {}, seen = {}, dups = [];
+  var take = function (it) {
+    ties[it.tieKey].got += it.net;
+    if (it.sd) res.sdates[it.sd] = (res.sdates[it.sd] || 0) + 1;
+    var b = res.by[it.bk];
+    if (!b) { b = res.by[it.bk] = { mid: it.mid, name: it.out[0], kind: it.kind, cur: it.out[5], n: 0, amt: 0, comm: 0, net: 0 }; res.mids.push(b); }
+    b.n++; b.amt += it.amt; b.comm += it.comm; b.net += it.net;
+  };
   fz.ms.concat(C.tk ? fz.tk : []).forEach(function (fe) {
     if (!fe.data) return;
     var t = msTable(fe.data.sheets);
@@ -576,15 +583,14 @@ function build() {
       var appr = sv(g('appr')) !== '' ? g('appr') : g('batch');
       if (/^\d(\.\d+)?E\+?\d+$/i.test(String(sv(appr)))) res.sciAppr = (res.sciAppr || 0) + 1;
       var out = [outText(g('name')), outText(g('addr1')), outText(g('addr2')), outText(sdRaw, 'sdate'), outText(midRaw), outText(g('cur')), outText(g('card')), outText(g('tdate')), outText(appr), amtText(g('amt')), outText(g('comm')), netText(g('net'))];
-      res.rows.push(out); n++;
-      var key = out.slice(3, 12).join('|'); if (seen[key]) res.dup++; seen[key] = 1;
-      if (isCR(g('amt')) || isCR(g('net'))) { res.crN = (res.crN || 0) + 1; res.crT = (res.crT || 0) + cents(g('net')); }
+      /* same statement date, MID, card, date, approval, amount, commission and net = the same transaction twice: held back (Jimy 2026-12-17) */
+      var key = out.slice(3, 12).join('|'), it = { out: out, amt: cents(g('amt')), comm: cents(g('comm')), net: cents(g('net')), sd: sd, bk: mid + '|' + fe.kind, mid: midRaw, kind: fe.kind, tieKey: tieKey };
       var tie = ties[tieKey] || (ties[tieKey] = { want: null, got: 0, kept: false, mid: midRaw, name: sv(g('name')) });
-      tie.got += cents(g('net')); tie.kept = true;
-      if (sd) res.sdates[sd] = (res.sdates[sd] || 0) + 1;
-      var b = res.by[mid + '|' + fe.kind];
-      if (!b) { b = res.by[mid + '|' + fe.kind] = { mid: midRaw, name: out[0], kind: fe.kind, cur: out[5], n: 0, amt: 0, comm: 0, net: 0 }; res.mids.push(b); }
-      b.n++; b.amt += cents(g('amt')); b.comm += cents(g('comm')); b.net += cents(g('net'));
+      tie.kept = true;
+      if (seen[key]) { it.dup = true; dups.push(it); res.rows.push(it); continue; }
+      seen[key] = 1; res.rows.push(it); n++;
+      if (isCR(g('amt')) || isCR(g('net'))) { res.crN = (res.crN || 0) + 1; res.crT = (res.crT || 0) + it.net; }
+      take(it);
     }
     res.files.push({ name: fe.name, kind: fe.kind, kept: n });
     if (fe.fromSheet && fe.meta) {
@@ -593,6 +599,16 @@ function build() {
       if (mt.sd && Object.keys(res.sdates).length && !res.sdates[mt.sd]) res.checks.push(['warn', 'The processor says ' + dd(mt.sd) + ' but the rows carry ' + Object.keys(res.sdates).map(dd).join(', ') + '.']);
     }
   });
+  /* a repeat is kept only when the bank's own total line for that MID counts it */
+  var dupBy = {}; dups.forEach(function (d) { (dupBy[d.tieKey] = dupBy[d.tieKey] || []).push(d); });
+  Object.keys(dupBy).forEach(function (k) {
+    var x = ties[k], extra = dupBy[k].reduce(function (a, d) { return a + d.net; }, 0);
+    if (x.want !== null && x.got !== x.want && x.got + extra === x.want) dupBy[k].forEach(function (d) { d.dup = false; d.real = true; take(d); });
+  });
+  var cut = dups.filter(function (d) { return d.dup; }), real = dups.filter(function (d) { return d.real; });
+  res.rows = res.rows.filter(function (it) { return !it.dup; }).map(function (it) { return it.out; });
+  res.dup = cut.length; res.dupRows = cut.map(function (d) { return d.out; });
+  var dupLine = function (d) { return esc(d.out[0]) + ' · ' + esc(d.out[4]) + ' · card ' + esc(d.out[6]) + ' · approval ' + esc(d.out[8]) + ' · ' + KFO.money(d.amt / 100); };
   var tied = 0, off = [];
   Object.keys(ties).forEach(function (k) { var x = ties[k]; if (!x.kept || x.want === null) return; if (x.want === x.got) tied++; else off.push(x); });
   off.forEach(function (x) { res.checks.push(['bad', 'MID ' + esc(x.mid) + ' (' + esc(x.name) + '): its rows add up to ' + fm(x.got) + ' but the bank’s total line says ' + fm(x.want) + '.']); });
@@ -602,7 +618,8 @@ function build() {
   if (res.crN) res.checks.push(['ok', res.crN + ' refund line' + (res.crN > 1 ? 's' : '') + ' marked CR ' + (res.crN > 1 ? 'were' : 'was') + ' written as minus (' + KFO.money(res.crT / 100) + '), so Kashier’s recon tool reads ' + (res.crN > 1 ? 'them' : 'it') + ' as refunds.']);
   if (res.sciAppr) res.checks.push(['bad', res.sciAppr + ' approval code' + (res.sciAppr > 1 ? 's are' : ' is') + ' written like 9.38E+04 in the file: Excel cut the digits when the file was saved, so the real code can’t be read back. Use the merchant statement as it came from the bank (not opened and saved in Excel).']);
   if (res.rawTk) res.checks.push(['ok', res.rawTk + ' installment file' + (res.rawTk > 1 ? 's' : '') + ' in the bank’s TKST layout ' + (res.rawTk > 1 ? 'were' : 'was') + ' turned into merchant statement rows (name and address from the MID’s total line, currency EGP).']);
-  if (res.dup) res.checks.push(['warn', res.dup + ' row' + (res.dup > 1 ? 's appear' : ' appears') + ' more than once (same MID, card, date, approval and amount). They are kept — check that no file was added twice.']);
+  if (cut.length) res.checks.push(['warn', cut.length + ' repeated row' + (cut.length > 1 ? 's were' : ' was') + ' left out of the file (same MID, card, date, approval, amount and commission as a row above it), ' + KFO.money(cut.reduce(function (a, d) { return a + d.amt; }, 0) / 100) + ':<br>' + cut.slice(0, 20).map(dupLine).join('<br>') + (cut.length > 20 ? '<br>+ ' + (cut.length - 20) + ' more' : '')]);
+  if (real.length) res.checks.push(['ok', real.length + ' repeated row' + (real.length > 1 ? 's were' : ' was') + ' kept, because the bank’s total line for ' + (real.length > 1 ? 'their MIDs counts them' : 'its MID counts it') + ' twice:<br>' + real.slice(0, 20).map(dupLine).join('<br>')]);
   if (res.drop.notInst) res.checks.push(['warn', res.drop.notInst + ' row(s) in the installment files are not installment MIDs and were left out.']);
   var cur = Object.keys(res.drop.cur).map(function (c) { return c + ' ' + res.drop.cur[c]; }).join(' · '), gone = [];
   if (cur) gone.push('other currencies (' + cur + ')');

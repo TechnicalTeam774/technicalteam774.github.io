@@ -678,6 +678,27 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('a statement file added by hand closes its "didn’t arrive" day', await until(() => nb.evaluate(() => { const x = JSON.parse(localStorage.getItem('nbe.nostmt') || '{}')['online|2026-12-09'] || {}; return x.state === 'arrived' && x.how === 'loaded'; })));
     check('the build says how many refunds were turned to minus', await until(async () => /2 refund lines marked CR were written as minus \(-4,800\.00\)/.test(await nb.textContent('#bOut'))), await nb.textContent('#bOut'));
 
+    /* the same transaction twice (Jimy 2026-12-17): left out of the file, unless the bank's own total line counts it twice */
+    console.log('NBE repeated rows');
+    await nb.evaluate(() => { NBE.state.f.online.ms = []; NBE.render(); });
+    const dupHead = 'Merchant Name,Merchant Address1,Merchant Address2,Statement Date,Merchant Number,Currency,Card Holder No.,Tran. Date,Trans. Batch No.,Trans. Amount,Trans. Commission,Trans. Net Value,Stat Total Net Balance\n';
+    const dupCsv = dupHead +
+      'SHOP M,,,16 12 2026,MER001116900001,EGP,400000******0011,15 12 2026,900111,30000,465,29535,\n' +
+      'SHOP S,,,16 12 2026,MER001116900002,EGP,400000******0012,15 12 2026,900222,18700,187,18513,\n' +
+      'SHOP M,,,16 12 2026,MER001116900001,EGP,400000******0011,15 12 2026,900111,30000,465,29535,\n';
+    await nb.setInputFiles('#fMs', { name: 'MS NBE 16 Dec.csv', mimeType: 'text/csv', buffer: Buffer.from(dupCsv) });
+    await until(() => nb.evaluate(() => NBE.state.f.online.ms.length === 1 && !!NBE.state.f.online.ms[0].data));
+    const dup1 = await nb.evaluate(() => { const b = NBE.build(); return { rows: b.rows.map((r) => r[4] + '|' + r[9]), net: b.mids.reduce((a, x) => a + x.net, 0), dup: b.dup, checks: b.checks.map((c) => c[0] + ':' + c[1]) }; });
+    check('a repeated row is left out of the file and the totals', JSON.stringify(dup1.rows) === JSON.stringify(['MER001116900001|30000', 'MER001116900002|18700']) && dup1.net === 4804800 && dup1.dup === 1, dup1);
+    check('the build lists the repeated row it left out', dup1.checks.some((c) => /^warn:1 repeated row was left out of the file.*30,000\.00:<br>SHOP M · MER001116900001 · card 400000\*\*\*\*\*\*0011 · approval 900111/.test(c)), dup1.checks);
+    await nb.evaluate(() => { NBE.state.f.online.ms = []; NBE.render(); });
+    const dupReal = dupHead + 'SHOP M,,,16 12 2026,MER001116900001,EGP,,,,,,,59070\n' + dupCsv.split('\n').slice(1).join('\n');
+    await nb.setInputFiles('#fMs', { name: 'MS NBE 16 Dec b.csv', mimeType: 'text/csv', buffer: Buffer.from(dupReal) });
+    await until(() => nb.evaluate(() => NBE.state.f.online.ms.length === 1 && !!NBE.state.f.online.ms[0].data));
+    const dup2 = await nb.evaluate(() => { const b = NBE.build(); return { n: b.rows.length, dup: b.dup, checks: b.checks.map((c) => c[0] + ':' + c[1]) }; });
+    check('a repeat the bank’s total line counts is kept, and the MID ties out', dup2.n === 3 && dup2.dup === 0 && dup2.checks.some((c) => /^ok:1 repeated row was kept/.test(c)) && dup2.checks.some((c) => /^ok:Every MID adds up/.test(c)) && !dup2.checks.some((c) => /^bad:/.test(c)), dup2);
+    await nb.evaluate(() => { NBE.state.f.online.ms = []; NBE.render(); });
+
     /* NBE installments in the bank's own TKST layout become merchant statement rows */
     console.log('NBE raw TKST');
     await nb.evaluate(() => { NBE.state.f.online.ms = []; NBE.state.f.online.tk = []; NBE.render(); });
