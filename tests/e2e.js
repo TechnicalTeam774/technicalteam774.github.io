@@ -467,6 +467,27 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('a different auth code stays open', nf2 && nf2.status === 'open', nf2);
     check('the Flags tab shows both', await until(async () => /POS flags · 2/.test(await nb.textContent('#flOut'))), await nb.textContent('#flOut'));
     /* NBE: search the saved merchant statements by card, auth, MID and amount */
+    /* NBE: clean bank statement — NBE's raw download → Dr/Cr layout, references kept as text, tie-out shown */
+    console.log('NBE clean bank statement');
+    await nb.click('#tRec');
+    const rawBs = '\uFEFFCustomer Id,1000\nAccount Number,9990001112223334013,\nCustomer Name :,Test Co\nOpening Balance,EGP 1000.00\nClosing Balance,EGP 1350.50\nFrom Date,13 Dec 2026\nTo Date,14 Dec 2026\n\n' +
+      'Transaction Date,Value Date,Transaction Reference No.,Description,Currency,Amount,Debit/Credit,Balance\n' +
+      '14 Dec 2026,14 Dec 2026,0007829390263510010,"Outgoing transfer, test",EGP,200.00,Dr,1350.50\n' +
+      '14 Dec 2026,13 Dec 2026,782927826351E0BW,Credit Batch EOD File-TEST SHOP  001555000001,EGP,550.50,Cr,1550.50\n';
+    await nb.setInputFiles('#bsFile', { name: '1797514417905.csv', mimeType: 'text/csv', buffer: Buffer.from(rawBs) });
+    check('the raw NBE statement is named by account and To Date', await until(async () => /BS 013 Online 14 Dec 2026\.xlsx/.test(await nb.textContent('#bsOut'))), await nb.textContent('#bsOut'));
+    check('…and ties out: Opening + Cr − Dr = Closing, and row balances follow', /= Closing ✓/.test(await nb.textContent('#bsOut')) && /every row balance follows ✓/.test(await nb.textContent('#bsOut')), await nb.textContent('#bsOut'));
+    await shot(nb, 'nbe-clean-bs');
+    const bsDl = []; const onBs = (d) => bsDl.push(d); nb.on('download', onBs);
+    await nb.click('[data-bs="0"]'); await until(() => bsDl.length === 1); nb.off('download', onBs);
+    const bsRows = await nb.evaluate(async (b64) => { const u = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); return (await SHEET.read(new File([u], 'x.xlsx'))).sheets[0].rows; }, bsDl[0] ? fs.readFileSync(await bsDl[0].path()).toString('base64') : '');
+    check('the download has the team layout, Dr and Cr split, the reference as text', bsDl[0] && bsDl[0].suggestedFilename() === 'BS 013 Online 14 Dec 2026.xlsx' && bsRows.length === 3 &&
+      bsRows[0].join('|') === 'Transaction Date|Value Date|Transaction Reference No.|Description|Currency|Dr|Cr|Amount|Debit/Credit|Balance' &&
+      bsRows[1][2] === '0007829390263510010' && bsRows[1][3] === 'Outgoing transfer, test' && bsRows[1][5] === 200 && bsRows[1][6] == null && bsRows[1][8] === 'Dr' &&
+      bsRows[2][5] == null && bsRows[2][6] === 550.5 && bsRows[2][7] === 550.5 && bsRows[2][9] === 1550.5, bsRows);
+    const bsXml = bsDl[0] ? fs.readFileSync(await bsDl[0].path()).toString('latin1') : '';
+    check('…plain: no column widths or header style', !/<cols>/.test(bsXml) && !/ s="1"/.test(bsXml));
+    await nb.click('#tFlags');
     check('the Flags tab has the statement search', await nb.isVisible('#mssGo'));
     await until(async () => (await nb.inputValue('#mssTo')) === '2026-12-09');
     check('the search dates default to the newest saved statement', (await nb.inputValue('#mssTo')) === '2026-12-09' && (await nb.inputValue('#mssFrom')) === '2026-11-26', [await nb.inputValue('#mssFrom'), await nb.inputValue('#mssTo')]);
