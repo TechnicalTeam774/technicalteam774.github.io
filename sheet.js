@@ -859,5 +859,5 @@
     };
   }
 
-  root.SHEET = { read: read, write: write, writeZ: writeZ, csv: csv, grid: grid, save: save, zipStore: zipStore };
+  root.SHEET = { read: read, write: write, writeZ: writeZ, csv: csv, grid: grid, save: save, zipStore: zipStore, zipDeflate: zipDeflate, unzip: unzip, inflateRaw: inflateRaw };
 })(window);

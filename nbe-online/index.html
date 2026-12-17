@@ -868,10 +868,11 @@ function renderRec() {
   var h = notesHtml(notes);
   res.forEach(function (R, ri) { h += dayCard(R, ri, vds); });
   if (res.length) h += '<div class="nb-actions"><button class="k-btn" type="button" id="rXl">Download results (Excel)</button><span class="k-sm k-faint">Summary, follow-up, all MIDs, not matched, other bank lines and the bank settlements.</span></div>';
-  if (res.length) h += '<div id="nbRep"></div>';
+  if (res.length) h += '<div id="nbRtn"></div><div id="nbRep"></div>';
   box.innerHTML = h;
   wireRec();
   if (window.NBR) NBR.paint(S.last);
+  if (window.NBRTN) NBRTN.paint(S.last);
   if (!memo || !memo.res) saveRuns(ch, res);
   S.memo = { sig: sig, ms: ms, bk: bk, res: res };
 }
@@ -1335,5 +1336,7 @@ setTab(['build', 'rec', 'follow', 'flags', 'hist'].indexOf(t0) >= 0 ? t0 : 'buil
 </script>
 <script src="js/drive-nbe.js"></script>
 <script src="js/search-nbe.js"></script>
+<script src="js/bs-nbe.js"></script>
+<script src="js/rtn-nbe.js"></script>
 </body>
 </html>
