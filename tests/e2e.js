@@ -591,6 +591,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
       '2026-12-08,2026-12-08,TESTREF0000RQ01,Misc Customer Debit-Refund request 1000000001,EGP,805.00,Dr\n' +
       '2026-12-08,2026-12-08,TESTRTN0001,Reversal of outgoing domestic transfer through the corporate payments app Corpay-TEST-0001,EGP,"106,971.59",Cr\n' +
       '2026-12-08,2026-12-08,TESTRTN0002,Returned transfer - test beneficiary,EGP,250.00,Dr\n' +
+      '2026-12-08,2026-12-08,TESTRTN0004,Refusal of outgoing domestic transfer through the corporate payments app Corpay-TEST-0004,EGP,109.95,Cr\n' +
       '2026-12-07,2026-12-07,TESTRTN0003,Reversal of outgoing domestic transfer - other day,EGP,9.00,Cr\n' +
       '2026-12-07,2026-12-07,REFOLD,Debit Batch EOD File-CB Master 01112026 - AUTH (1) - 0001,EGP,1.00,Dr\n';
     const recB64 = await nb.evaluate(async (rows) => { const u8 = new Uint8Array(await SHEET.write([{ name: 'Bank Transactions', head: [], rows, plain: true }]).arrayBuffer()); let s = ''; u8.forEach((b) => { s += String.fromCharCode(b); }); return btoa(s); }, recRows);
@@ -601,7 +602,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('it counts 2 Not Matched MIDs (3 transactions) and 3 chargebacks incl. a refund request (CBE fee and other value dates left out)', await until(async () => /Not Matched MIDs\s*2\s*3 transactions · EGP 79\.50/.test(await nb.textContent('#nbRep')) && /Chargebacks missing MIDs\s*3\s*EGP 19,520\.00/.test(await nb.textContent('#nbRep'))), await nb.textContent('#nbRep'));
     check('two drafts planned with the team recipients, the sender not copied', await until(async () => (await nb.$$('#nbRep .nb-gm')).length === 2) && (await nb.inputValue('#rpTo0')) === 'finance@kashier.test' && (await nb.inputValue('#rpCc0')) === 'team@kashier.test' && (await nb.inputValue('#rpTo1')) === 'risk@kashier.test' && (await nb.inputValue('#rpCc1')) === 'ops@kashier.test', await nb.textContent('#nbRep'));
     /* RTN: reversal / returned bank lines on the value date → an RTN tab added to the uploaded REC, its own tabs untouched */
-    check('the RTN card lists the 2 reversal/returned lines of the value date (the other day left out)', await until(async () => /RTN · 2 lines · Cr 106,971\.59 · Dr 250\.00/.test(await nb.textContent('#nbRtn'))), await nb.textContent('#nbRtn'));
+    check('the RTN card lists the 3 reversal/returned/refusal lines of the value date (the other day left out)', await until(async () => /RTN · 3 lines · Cr 107,081\.54 · Dr 250\.00/.test(await nb.textContent('#nbRtn'))), await nb.textContent('#nbRtn'));
     await nb.evaluate(() => document.getElementById('nbRtn').scrollIntoView()); await shot(nb, 'nbe-rtn');
     const rtnDl = []; const onRtn = (d) => rtnDl.push(d); nb.on('download', onRtn);
     await nb.click('#nbRtn [data-rtn="0"]'); await until(() => rtnDl.length === 1); nb.off('download', onRtn);
@@ -609,9 +610,9 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     const recOrig = await nb.evaluate(async () => (await SHEET.read(NBE.state.f.pos.rm[0].file)).sheets[0].rows);
     check('REC + RTN keeps the REC name and tab as uploaded and adds RTN after it', rtnDl[0] && rtnDl[0].suggestedFilename() === 'bank_transactions_1.xlsx' && rtnBook.length === 2 && rtnBook[0].name === 'Bank Transactions' && rtnBook[1].name === 'RTN' && JSON.stringify(rtnBook[0].rows) === JSON.stringify(recOrig), rtnBook.map((t) => t.name));
     const rt = rtnBook[1] ? rtnBook[1].rows : [];
-    check('RTN: bank columns, Dr/Cr split, empty MID at the end', rt.length === 3 && rt[0].join('|') === 'Transaction Date|Value Date|Transaction Reference No.|Description|Currency|Dr|Cr|MID' &&
+    check('RTN: bank columns, Dr/Cr split, empty MID at the end', rt.length === 4 && rt[0].join('|') === 'Transaction Date|Value Date|Transaction Reference No.|Description|Currency|Dr|Cr|MID' &&
       rt[1][0] instanceof Date && rt[1][0].getDate() === 8 && rt[1][2] === 'TESTRTN0001' && /^Reversal of outgoing/.test(rt[1][3]) && rt[1][5] == null && rt[1][6] === 106971.59 && (rt[1][7] == null || rt[1][7] === '') &&
-      rt[2][2] === 'TESTRTN0002' && rt[2][5] === 250 && rt[2][6] == null, rt);
+      rt[2][2] === 'TESTRTN0002' && rt[2][5] === 250 && rt[2][6] == null && rt[3][2] === 'TESTRTN0004' && rt[3][6] === 109.95, rt);
     check('date wording: 06 & 07 Dec 2026 · 30 Nov 2026 & 01 Dec 2026 · 09 Dec-26', await nb.evaluate(() => NBR.days(['2026-12-06', '2026-12-07'], false) === '06 & 07 Dec 2026' && NBR.days(['2026-11-30', '2026-12-01'], false) === '30 Nov 2026 & 01 Dec 2026' && NBR.days(['2026-12-09'], true) === '09 Dec-26'));
     await nb.evaluate(() => document.getElementById('nbRep').scrollIntoView()); await shot(nb, 'nbe-finance-risk');
     const g0 = GMAIL.length;

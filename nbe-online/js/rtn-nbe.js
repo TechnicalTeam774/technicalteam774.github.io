@@ -1,6 +1,6 @@
 /* NBE Reconciliation · RTN tab (Jimy, 2026-12-17)
    After step 2, every bank statement line on the reconciled value date(s)
-   whose description has "Reversal" or "Returned" (POS and Online), e.g.
+   whose description has "Reversal", "Returned" or "Refusal" (POS and Online), e.g.
      "Reversal of outgoing domestic transfer through the corporate payments app …"
    is listed here. "Download REC + RTN" gives back the uploaded REC file with one
    more tab, RTN, next to the merchant statement:
@@ -12,7 +12,7 @@
    REC as uploaded, RTN tab included. Uses window.NBE, ../sheet.js. */
 (function () {
   'use strict';
-  var RTN = /\b(revers\w*|return\w*)\b/i;
+  var RTN = /\b(revers\w*|return\w*|refus\w*)\b/i;   /* Refusal of outgoing transfer too (Jimy, 2026-12-17) */
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var $ = function (i) { return document.getElementById(i); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
