@@ -128,10 +128,16 @@ const HARNESS = (tool) => '<!doctype html><meta charset="utf-8"><title>portal st
     const hand = path.join(tmp, 'Tool POS 18 Nov.xlsx'); fs.writeFileSync(hand, xlsx('Sheet1', D18));
     await fr().setInputFiles('#iA', hand);
     await fr().waitForFunction(() => DB.pos.files['Tool POS 18 Nov.xlsx']);
+    /* the Drive archive already holds 19 Nov (POS): that day must not be sent to it again */
+    await fr().evaluate(() => { window.__sent = []; window.KDB = Object.assign({}, window.KDB || {}, { session: () => true, select: async () => [{ value: { pos: { '2030-11-19': { id: 'x', from: 2, to: 2 } } } }] });
+      RV.on = () => true; RV.statementsAdded = async (c, names) => { window.__sent.push(c + ':' + names.join(',')); }; });
     await fr().click('[data-drv="connect"]');
     await fr().waitForFunction(() => /Checked at/.test(document.getElementById('drv').textContent), null, { timeout: 15000 });
     let names = await fr().evaluate(() => Object.keys(DB.pos.files).sort());
     check('the new day comes in from Drive by itself', JSON.stringify(names) === JSON.stringify(['BM POS 120 · 2030-11-19.xlsx', 'Tool POS 18 Nov.xlsx']), names);
+    check('E-Commerce fills in the same run, without opening its tab', await fr().evaluate(() => !!DB.ecom.files['BM Online 73 · 2030-11-19.xlsx'] && ch === 'pos'));
+    check('a day the Drive archive holds is not sent again', await fr().evaluate(() => !window.__sent.some((x) => /^pos:.*2030-11-19/.test(x)) && !!DB.pos.files['BM POS 120 · 2030-11-19.xlsx'].vault), await fr().evaluate(() => window.__sent));
+    check('a day the archive lacks is sent', await fr().evaluate(() => window.__sent.some((x) => /^ecom:BM Online 73 · 2030-11-19/.test(x))), await fr().evaluate(() => window.__sent));
     check('a day already loaded by hand is not added twice', await fr().evaluate(() => DB.pos.drive.days['2030-11-18'] === 'had'));
     let box = await fr().innerText('#drv');
     check('a day with no file yet is shown', /Not in Drive yet: 20 Nov 2030/.test(box), box);
