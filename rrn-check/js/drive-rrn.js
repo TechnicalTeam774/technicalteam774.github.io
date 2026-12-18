@@ -2,8 +2,9 @@
    Banque Misr statements arrive there by themselves, one folder per day:
      POS → "Daily statement (Kasheir_10120)", E-Commerce → "Daily statement (KASHEIR_4773)".
    When the tool opens (and every 15 minutes while it stays open) every day
-   that is not here yet is read and added exactly like a dropped file, so the
-   flags are checked again on their own and the team archive gets the rows.
+   since 1 Jan 2026 that is not here yet is read and added, POS and
+   E-Commerce both, so the flags are checked again on their own. Days the
+   team's Drive archive already holds are not sent to it again.
    A day whose rows are already here (loaded by hand before) is not added
    twice: if 90% or more of its transactions are already in the loaded files
    it is marked "already here" and skipped.
@@ -12,7 +13,7 @@
   'use strict';
   var SRC = { pos: 'bm-pos', ecom: 'bm-online' };
   var LABEL = { pos: 'BM POS 120', ecom: 'BM Online 73' };
-  var FIRST = 14, MAX_RUN = 31, EVERY = 15 * 60 * 1000;
+  var BACKFILL = '2026-01-01', MAX_RUN = 31, EVERY = 15 * 60 * 1000;   /* Jimy 2026-12-18: everything from the start of the year */
   var busy = false, need = false, last = { pos: null, ecom: null }, err = { pos: '', ecom: '' };
   var D = function () { try { return window.parent !== window && parent.Portal && parent.Portal.drive ? parent.Portal.drive : null; } catch (e) { return null; } };
   var rec = function (c) { var r = DB[c].drive; if (!r || typeof r !== 'object') r = DB[c].drive = { from: '', days: {} }; if (!r.days) r.days = {}; return r; };
@@ -38,51 +39,91 @@
   }
   function start(c) {
     var r = rec(c);
-    if (r.from) return r.from;
-    var hi = '';
-    for (var n in DB[c].files) { var t = (DB[c].files[n] || {}).to || ''; if (t > hi) hi = t; }
-    r.from = hi || addDays(cairo(), -FIRST);    /* first time: from the newest loaded date (repeats are caught by seen()) */
+    if (!r.from || r.from > BACKFILL) r.from = BACKFILL;     /* an earlier date picked under "Older days" is kept */
     return r.from;
+  }
+  /* statement dates the Drive archive already holds (shared · rrn-check · archive-days) */
+  async function archived(c) {
+    try {
+      if (!(window.KDB && KDB.session())) return {};
+      var x = await KDB.select('shared', { select: 'value', tool: 'eq.rrn-check', key: 'eq.archive-days' });
+      return ((x[0] && x[0].value) || {})[c === 'ecom' ? 'online' : 'pos'] || {};
+    } catch (e) { console.warn('archive days', e); return {}; }
+  }
+  /* add files to one channel, the same way a dropped file is added, without touching the other tab's screen */
+  async function addTo(c, files) {
+    var names = [];
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i]; if (DB[c].files[f.file.name]) continue;
+      var ix = f.ix, noRaw = false;
+      try { await putRaw(c, f.file.name, f.rows); } catch (e) { console.warn('raw not kept', f.file.name, e); noRaw = true; }
+      await putIx(c, f.file.name, ix);
+      DB[c].files[f.file.name] = fmeta(ix, f.hdr, f.rows.length, noRaw);
+      names.push(f.file.name);
+    }
+    if (!names.length) return 0;
+    index(c);
+    if (c === ch) { paintA(); paintTabs(); if (FL[ch]) run(); } else paintTabs();
+    await save();
+    if (window.RV && RV.on()) {
+      var have = await archived(c), send = [];
+      for (var k = 0; k < names.length; k++) {
+        var raw = null; try { raw = await getRaw(c, names[k]); } catch (e) {}
+        var ds = raw ? Object.keys(RV.byDate(raw, names[k])) : [];
+        if (ds.length && ds.every(function (d) { return have[d]; })) DB[c].files[names[k]].vault = Date.now();   /* already in the Drive archive */
+        else send.push(names[k]);
+      }
+      await save();
+      if (send.length) {
+        await RV.statementsAdded(c, send);
+      }
+    }
+    return names.length;
   }
   async function sync(c, opts) {
     opts = opts || {};
     var d = D(); if (!d) { paint(); return; }
     if (busy) { need = true; return; }
     if (!(await d.ready())) { if (!opts.ask) { err[c] = 'connect'; paint(); return; } try { await d.connect(); } catch (e) { err[c] = e.message || String(e); paint(); return; } }
-    busy = true; err[c] = ''; paint('Checking Google Drive …');
+    busy = true; paint('Checking Google Drive …');
+    var cs = [c, c === 'pos' ? 'ecom' : 'pos'], again = false;
     try {
       if (opts.fresh) d.forget();
-      var r = rec(c), from = start(c), today = cairo(), all = (await d.days()).map(function (x) { return x.day; });
-      var todo = all.filter(function (x) {
-        if (x < from) return false;
-        var s = r.days[x];
-        return !s || (s === 'none' && x >= addDays(today, -7));      /* a late file can still land in the last week */
-      });
-      var more = todo.length > MAX_RUN; todo = todo.slice(0, MAX_RUN);
-      var files = [], had = 0, none = 0;
-      for (var i = 0; i < todo.length; i++) {
-        var day = todo[i];
-        paint('Reading ' + LABEL[c] + ' · ' + pretty(day) + ' from Google Drive · ' + (i + 1) + ' of ' + todo.length);
-        var items = await d.open(day, SRC[c]);
-        if (!items.length) { r.days[day] = 'none'; none++; continue; }
-        var dayFiles = [], dup = 0;
-        for (var k = 0; k < items.length; k++) {
-          var ext = (/\.[a-z]+$/i.exec(items[k].name) || ['.xlsx'])[0];
-          var name = LABEL[c] + ' · ' + day + (items.length > 1 ? ' · ' + (k + 1) : '') + ext;
-          if (DB[c].files[name]) { dup++; continue; }
-          var f = new File([items[k].data], name);
-          var got = await read(f), ix = compact(got.rows);
-          if (ix.length && (await seen(c, ix)) >= 0.9) { dup++; continue; }
-          dayFiles.push(f);
-        }
-        if (dayFiles.length) { files = files.concat(dayFiles); r.days[day] = 'added'; } else { r.days[day] = 'had'; had++; }
+      var all = (await d.days()).map(function (x) { return x.day; }), today = cairo();
+      for (var q = 0; q < cs.length; q++) {
+        var cc = cs[q], r = rec(cc), from = start(cc); err[cc] = '';
+        try {
+          var todo = all.filter(function (x) {
+            if (x < from) return false;
+            var st = r.days[x];
+            return !st || (st === 'none' && x >= addDays(today, -7));      /* a late file can still land in the last week */
+          }).sort().reverse();                                               /* newest first: today's work before history */
+          var more = todo.length > MAX_RUN; todo = todo.slice(0, MAX_RUN);
+          var added = 0, had = 0, none = 0;
+          for (var i = 0; i < todo.length; i++) {
+            var day = todo[i];
+            paint('Reading ' + LABEL[cc] + ' · ' + pretty(day) + ' from Google Drive · ' + (i + 1) + ' of ' + todo.length + (more ? ' (more after these)' : ''));
+            var items = await d.open(day, SRC[cc]);
+            if (!items.length) { r.days[day] = 'none'; none++; continue; }
+            var dayFiles = [];
+            for (var k = 0; k < items.length; k++) {
+              var ext = (/\.[a-z]+$/i.exec(items[k].name) || ['.xlsx'])[0];
+              var name = LABEL[cc] + ' · ' + day + (items.length > 1 ? ' · ' + (k + 1) : '') + ext;
+              if (DB[cc].files[name]) continue;
+              var f = new File([items[k].data], name), got = await read(f), ix = compact(got.rows);
+              if (ix.length && (await seen(cc, ix)) >= 0.9) continue;
+              dayFiles.push({ file: f, rows: got.rows, hdr: got.hdr, ix: ix });
+            }
+            if (dayFiles.length) { added += await addTo(cc, dayFiles); r.days[day] = 'added'; } else { r.days[day] = 'had'; had++; }
+            if (i % 5 === 4) await save();
+          }
+          last[cc] = { t: Date.now(), added: added, had: had, none: none, more: more };
+          if (more) again = true;
+        } catch (e) { console.error('drive', cc, e); err[cc] = e.message || String(e); }
+        await save();
       }
-      last[c] = { t: Date.now(), added: files.length, had: had, none: none, more: more };
-      if (files.length && c === ch) await addMS(files);
-      else if (files.length) { files.forEach(function (f) { r.days[f.name.split(' · ')[1]] = undefined; }); }   /* other tab: read again when it opens */
-      await save();
     } catch (e) { console.error('drive', e); err[c] = e.message || String(e); }
-    finally { busy = false; paint(); if (need) { need = false; setTimeout(function () { sync(ch); }, 50); } else if (last[c] && last[c].more) setTimeout(function () { sync(c); }, 500); }
+    finally { busy = false; paint(); if (need || again) { need = false; setTimeout(function () { sync(ch); }, again ? 500 : 50); } }
   }
   /* ---------------------------- the line under "Merchant statements" ---------------------------- */
   var box = document.createElement('div'); box.id = 'drv'; box.className = 'hint';
@@ -95,7 +136,7 @@
     else if (err[ch] === 'connect') h += 'The portal needs permission to read Google Drive (once). <button class="btn" type="button" data-drv="connect">Connect Google Drive</button>';
     else if (err[ch]) h += 'Could not read Drive: ' + esc(err[ch]) + ' <button class="btn" type="button" data-drv="now">Try again</button>';
     else {
-      h += l ? 'Checked at ' + new Date(l.t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' · ' + (l.added ? plain(l.added) + ' new statement' + (l.added === 1 ? '' : 's') + ' added' : 'nothing new') + (l.had ? ' · ' + plain(l.had) + ' day' + (l.had === 1 ? ' was' : 's were') + ' already here' : '') : 'Not checked yet.';
+      h += l ? 'Checked at ' + new Date(l.t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' · ' + (l.added ? plain(l.added) + ' new statement' + (l.added === 1 ? '' : 's') + ' added' : 'nothing new') + (l.had ? ' · ' + plain(l.had) + ' day' + (l.had === 1 ? ' was' : 's were') + ' already here' : '') + (l.more ? ' · still reading older days …' : '') : 'Not checked yet.';
       var miss = Object.keys(r.days).filter(function (x) { return r.days[x] === 'none'; }).sort().slice(-5);
       if (miss.length) h += '<br>Not in Drive yet: ' + miss.map(pretty).join(', ');
       h += '<br>Reading from ' + (r.from ? pretty(r.from) : '—') + '. ';
