@@ -1092,7 +1092,10 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await ctx.close();
     ({ ctx, page } = await newPage(browser, { viewport: { width: 390, height: 844 }, isMobile: true }));
     await signIn(page, OWNER); await until(() => page.isVisible('#app'));
-    for (const v of ['overview', 'activity', 'backups', 'access', 'settings']) {
+    await page.evaluate(() => { localStorage.setItem('nbe.cases', JSON.stringify({ k1: { ch: 'pos', sd: '2026-12-01', mid: '1', type: 'unpaid', diff: 5000, state: 'open', found: Date.now() - 50 * 3600000 } })); location.hash = 'follow'; });
+    check('Follow-up page: in the menu, with the late count', await until(async () => (await page.textContent('#nav a[href="#follow"]').catch(() => '')).trim().endsWith('1')));
+    check('Follow-up page: the late NBE POS item is shown', await until(async () => /NBE · POS/.test(await page.textContent('#fuBody')) && !!(await page.$('#fuBody .fu-row.fu-late'))));
+    for (const v of ['overview', 'activity', 'backups', 'access', 'settings', 'follow']) {
       await page.evaluate((h) => { location.hash = h; }, v); await wait(300);
       const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       check('no sideways overflow on ' + v + ' (Android width)', over <= 1, over);
