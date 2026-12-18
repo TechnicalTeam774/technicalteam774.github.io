@@ -1137,6 +1137,38 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await actx.setOffline(false);
     srv.close(); await actx.close();
     check('no script errors in the app', apErr.length === 0, apErr);
+
+    /* ---------- the Android app's bridge (app-android/…/assets/native.js) ---------- */
+    console.log('Android app');
+    const shim = fs.readFileSync(path.join(ROOT, 'app-android/app/src/main/assets/native.js'), 'utf8');
+    ({ ctx, page } = await newPage(browser, { viewport: { width: 412, height: 892 }, isMobile: true, hasTouch: true }));
+    await ctx.addInitScript(() => {
+      /* stands in for the app's KFONative (WebMessageListener): answers like MainActivity.java */
+      const b64 = (o) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+      window.__calls = [];
+      window.KFONative = { onmessage: null, postMessage(str) {
+        const m = JSON.parse(str); window.__calls.push(m);
+        const reply = (ok, data) => setTimeout(() => this.onmessage({ data: JSON.stringify({ id: m.id, ok, data, error: ok ? undefined : data }) }), 5);
+        if (m.op === 'signin') reply(true, { idToken: b64({ alg: 'RS256' }) + '.' + b64({ iss: 'https://accounts.google.com', aud: '70393119624-fcrkknbsubmp2td2o4memo81hp0hiu6r.apps.googleusercontent.com', email: window.__as || 'owner@example.com', email_verified: true, name: 'App user', nonce: m.nonce }) + '.sig', email: 'x' });
+        else if (m.op === 'token') reply(true, { token: 'app-token', scope: m.scopes.join(' '), expiresIn: 3300 });
+        else reply(true, {});
+      } };
+    });
+    await ctx.addInitScript({ content: shim });
+    await page.goto(SITE + '/tools/');
+    check('app: Google\'s web script cannot replace the app sign-in', await until(() => page.isVisible('.kfo-gbtn')) && !(await page.$('#fakeGoogle')));
+    await page.click('.kfo-gbtn');
+    check('app: signs in with the phone account (nonce passed through)', await until(() => page.isVisible('#app')) && await page.evaluate(() => window.__calls.some((c) => c.op === 'signin' && c.nonce)));
+    check('app: phone layout with the tab bar', await page.evaluate(() => document.documentElement.classList.contains('m-phone') && getComputedStyle(document.querySelector('.m-tabs')).display === 'flex'));
+    const tok = await page.evaluate(() => new Promise((r) => google.accounts.oauth2.initTokenClient({ scope: 'https://www.googleapis.com/auth/spreadsheets openid', callback: r }).requestAccessToken({})));
+    check('app: Google access token comes from the phone', tok.access_token === 'app-token' && /spreadsheets/.test(tok.scope));
+    await page.evaluate(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['a,b\n1,2'], { type: 'text/csv' })); a.download = 'x.csv'; document.body.appendChild(a); a.click(); a.remove(); });
+    const sv = await until(() => page.evaluate(() => window.__calls.some((c) => c.op === 'save'))) && await page.evaluate(() => window.__calls.find((c) => c.op === 'save'));
+    check('app: a saved file goes to the phone (name, type, bytes)', sv && sv.name === 'x.csv' && sv.mime === 'text/csv' && Buffer.from(sv.b64, 'base64').toString() === 'a,b\n1,2', sv);
+    await page.evaluate(() => window.open('https://docs.google.com/x'));
+    check('app: other sites open in the phone browser', await page.evaluate(() => window.__calls.some((c) => c.op === 'open' && /docs\.google/.test(c.url))));
+    check('no script errors in the app bridge', page.errors.length === 0, page.errors);
+    await ctx.close();
   } catch (e) {
     failed.push('crashed: ' + e.message); console.log(e);
   } finally { await browser.close(); }

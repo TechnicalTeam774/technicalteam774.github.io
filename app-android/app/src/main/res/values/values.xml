@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="brand">#0B3B2C</color>
-    <style name="Theme.KFO" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.KFO" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/brand</item>
         <item name="android:statusBarColor">@color/brand</item>
         <item name="android:navigationBarColor">@color/brand</item>
+        <item name="android:colorAccent">#3FC694</item>
     </style>
-    <string name="asset_statements" translatable="false">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://technicalteam774.github.io\"}}]</string>
 </resources>

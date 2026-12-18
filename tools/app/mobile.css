@@ -68,3 +68,10 @@
 /* toasts sit above the tab bar */
 .m-phone #kfoToast{bottom:calc(76px + env(safe-area-inset-bottom))!important;inset-inline:12px!important}
 .m-phone .p-app.m-intool ~ #kfoToast{bottom:calc(14px + env(safe-area-inset-bottom))!important}
+/* sign-in screen: the brand panel on top, the sign-in card below */
+.m-phone .p-gate{grid-template-rows:auto 1fr;overflow:auto}
+.m-phone .p-gate-art{display:flex;gap:22px;justify-content:flex-start;padding:calc(30px + env(safe-area-inset-top)) 22px 30px;border-radius:0 0 28px 28px}
+.m-phone .p-gate-art h2{font-size:23px}
+.m-phone .p-gate-art p{font-size:13.5px;margin-top:8px}
+.m-phone .p-gate-list{gap:9px;font-size:12.5px}
+.m-phone .p-gate-form{place-items:start center;padding:26px 22px calc(26px + env(safe-area-inset-bottom))}
