@@ -1,0 +1,37 @@
+/* Kashier FinOps — Android app = the live portal in a Trusted Web Activity.
+   The app holds no code of the portal and no data: it opens
+   https://technicalteam774.github.io/tools/ in Chrome, full screen.
+   Signing: the key is NOT in this repo. Pass it at build time:
+   KFO_KEYSTORE, KFO_KEYSTORE_PASS, KFO_KEY_ALIAS (environment). */
+plugins { id 'com.android.application' }
+android {
+    namespace 'io.github.technicalteam774.finops'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.github.technicalteam774.finops'
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+        manifestPlaceholders = [
+            hostName: 'technicalteam774.github.io',
+            startUrl: 'https://technicalteam774.github.io/tools/',
+            appName : 'Kashier FinOps'
+        ]
+    }
+    signingConfigs {
+        release {
+            if (System.getenv('KFO_KEYSTORE')) {
+                storeFile file(System.getenv('KFO_KEYSTORE'))
+                storePassword System.getenv('KFO_KEYSTORE_PASS')
+                keyAlias System.getenv('KFO_KEY_ALIAS') ?: 'kfo'
+                keyPassword System.getenv('KFO_KEYSTORE_PASS')
+            }
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig signingConfigs.release }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0' }

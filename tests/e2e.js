@@ -279,7 +279,7 @@ const FAKE_GSI = `
 })();`;
 
 /* ------------------------------ harness ------------------------------ */
-const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const MAIL = [];
 const mimeText = (raw) => {        // the text/plain part of a base64url MIME message
   const m = Buffer.from(raw.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
@@ -330,7 +330,8 @@ async function route(r) {
   return r.fulfill({ status: 599, body: 'blocked in tests: ' + u.href });
 }
 async function newPage(browser, opts) {
-  const ctx = await browser.newContext(Object.assign({ viewport: { width: 1280, height: 860 } }, opts || {}));
+  /* the app's service worker (tools/sw.js) has its own check below; here it would bypass the fakes */
+  const ctx = await browser.newContext(Object.assign({ viewport: { width: 1280, height: 860 }, serviceWorkers: 'block' }, opts || {}));
   await ctx.route('**/*', route);
   /* the archive's cross-portal lease waits 1.5 s to settle; no other portal here, so no wait */
   await ctx.addInitScript(() => { let ka; Object.defineProperty(window, 'KArchive', { configurable: true, get: () => ka, set: (v) => { ka = v; if (v) v.lockWait = 0; } }); });
@@ -1099,6 +1100,43 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     }
     check('no script errors on any page', page.errors.length === 0, page.errors);
     await ctx.close();
+
+    /* ---------- the app (PWA: manifest + service worker) ---------- */
+    console.log('App');
+    const man = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/app/manifest.webmanifest'), 'utf8'));
+    check('manifest: standalone, starts at /tools/', man.display === 'standalone' && man.start_url === '/tools/' && man.scope === '/');
+    check('manifest: 192 and 512 icons and a maskable one exist', ['192x192', '512x512'].every((z) => man.icons.some((i) => i.sizes === z)) && man.icons.some((i) => i.purpose === 'maskable') && man.icons.every((i) => fs.existsSync(path.join(ROOT, 'tools/app', i.src))));
+    check('portal page links the manifest and the iPhone icon', /rel="manifest" href="app\/manifest\.webmanifest"/.test(html) && /rel="apple-touch-icon"/.test(html));
+    const swSrc = fs.readFileSync(path.join(ROOT, 'tools/sw.js'), 'utf8');
+    check('service worker never handles other sites (Google, database)', /url\.origin !== self\.location\.origin\) return/.test(swSrc));
+    const http = require('http');
+    const srv = http.createServer((q, s) => {
+      let f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0])); if (f.endsWith(path.sep) || q.url.split('?')[0].endsWith('/')) f = path.join(f, 'index.html');
+      if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { s.writeHead(404); return s.end('nf'); }
+      s.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' }); s.end(fs.readFileSync(f));
+    });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const LOCAL = 'http://127.0.0.1:' + srv.address().port;
+    const actx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
+    await actx.route(/^https:\/\//, (r) => r.request().url().startsWith('https://accounts.google.com/gsi/client')
+      ? r.fulfill({ status: 200, headers: { 'content-type': 'application/javascript' }, body: FAKE_GSI }) : r.fulfill({ status: 599, body: 'blocked' }));
+    const ap = await actx.newPage(); const apErr = [];
+    ap.on('pageerror', (e) => apErr.push(e.message));
+    await ap.goto(LOCAL + '/tools/');
+    const scope = await ap.evaluate(() => navigator.serviceWorker.ready.then((r) => r.scope));
+    check('service worker installs for /tools/', scope === LOCAL + '/tools/', scope);
+    await ap.reload();
+    check('…and controls the portal after a reload', await until(() => ap.evaluate(() => !!navigator.serviceWorker.controller)));
+    const inFrame = await ap.evaluate(() => { const f = document.createElement('iframe'); f.src = '../axispay/'; document.body.appendChild(f); return new Promise((r) => f.onload = () => r(!f.contentWindow.navigator.serviceWorker.controller)); });
+    check('tools in frames are not handled by it', inFrame);
+    await actx.setOffline(true);
+    await ap.reload();
+    check('offline: the portal shell still opens from the saved copy', await until(() => ap.evaluate(() => !!document.querySelector('link[rel="manifest"]'))));
+    await ap.goto(LOCAL + '/tools/not-saved.html').catch(() => {});
+    check('offline: a page not saved shows the Arabic "no internet" note', /مفيش إنترنت/.test(await ap.textContent('body')));
+    await actx.setOffline(false);
+    srv.close(); await actx.close();
+    check('no script errors in the app', apErr.length === 0, apErr);
   } catch (e) {
     failed.push('crashed: ' + e.message); console.log(e);
   } finally { await browser.close(); }
