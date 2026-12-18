@@ -1,6 +1,8 @@
-/* Kashier FinOps — Android app = the live portal in a Trusted Web Activity.
-   The app holds no code of the portal and no data: it opens
-   https://technicalteam774.github.io/tools/ in Chrome, full screen.
+/* Kashier FinOps — the Android app.
+   Its own screen (an Android WebView), not Chrome. It shows the live portal
+   https://technicalteam774.github.io/tools/ and adds what a web page can't
+   do inside an app: Google sign-in with the phone's own accounts, Google
+   access for Sheets/Drive/Gmail, file picking and saving to Downloads.
    Signing: the key is NOT in this repo. Pass it at build time:
    KFO_KEYSTORE, KFO_KEYSTORE_PASS, KFO_KEY_ALIAS (environment). */
 plugins { id 'com.android.application' }
@@ -9,16 +11,16 @@ android {
     compileSdk 35
     defaultConfig {
         applicationId 'io.github.technicalteam774.finops'
-        minSdk 23
+        minSdk 29
         targetSdk 35
-        versionCode 1
-        versionName '1.0'
-        manifestPlaceholders = [
-            hostName: 'technicalteam774.github.io',
-            startUrl: 'https://technicalteam774.github.io/tools/',
-            appName : 'Kashier FinOps'
-        ]
+        versionCode 2
+        versionName '2.0'
+        buildConfigField 'String', 'START_URL', '"https://technicalteam774.github.io/tools/"'
+        buildConfigField 'String', 'HOST', '"technicalteam774.github.io"'
+        /* the portal's Google client (Web). The Android client in the same Google Cloud project lets the app use it. */
+        buildConfigField 'String', 'WEB_CLIENT_ID', '"70393119624-fcrkknbsubmp2td2o4memo81hp0hiu6r.apps.googleusercontent.com"'
     }
+    buildFeatures { buildConfig true }
     signingConfigs {
         release {
             if (System.getenv('KFO_KEYSTORE')) {
@@ -34,4 +36,12 @@ android {
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
-dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0' }
+dependencies {
+    implementation 'androidx.activity:activity:1.9.3'
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.credentials:credentials:1.3.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.3.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+    implementation 'com.google.android.gms:play-services-auth:21.2.0'
+}
