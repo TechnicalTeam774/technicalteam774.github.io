@@ -358,6 +358,22 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     for (const f of ['tools/index.html', 'tools/portal.js', 'db.js', 'kit.js', 'kit.css', 'sheet.js']) {
       const n = fs.statSync(path.join(ROOT, f)).size; check(f + ' under 135 KB (' + Math.round(n / 1024) + ' KB)', n < 135 * 1024);
     }
+    {
+      /* every page and script of ours (not the shared SheetJS copy in /vendor) stays under 135 KB */
+      const big = [];
+      (function walk(d) {
+        for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) {
+          const r = d ? d + '/' + e.name : e.name;
+          if (e.name.startsWith('.') || ['vendor', 'tests', 'database', 'fonts', 'node_modules'].includes(e.name)) continue;
+          if (e.isDirectory()) walk(r);
+          else if (/\.(html|js|css)$/.test(e.name) && fs.statSync(path.join(ROOT, r)).size >= 135 * 1024) big.push(r);
+        }
+      })('');
+      check('every page and script under 135 KB', big.length === 0, big);
+      const sx = fs.readFileSync(path.join(ROOT, 'vendor/xlsx.full.min.js'));
+      check('one shared SheetJS copy in /vendor, no copy left inside a tool', sx.length > 800000 && !['idh-settlement', 'ipn-splitter', 'midlink', 'rrn-check'].some((t) => fs.existsSync(path.join(ROOT, t, 'vendor/xlsx.full.min.js'))));
+      check('the tools that read Excel with SheetJS load the shared copy', ['idh-settlement', 'ipn-splitter', 'midlink', 'rrn-check'].every((t) => fs.readFileSync(path.join(ROOT, t, 'index.html'), 'utf8').includes('<script src="../vendor/xlsx.full.min.js"></script>')));
+    }
     const html = fs.readFileSync(path.join(ROOT, 'tools/index.html'), 'utf8');
     check('portal page has no inline script', !/<script(?![^>]*\bsrc=)[^>]*>/i.test(html));
     check('portal page has no inline on…= handler', !/\son[a-z]+\s*=\s*["']/i.test(html));
@@ -864,7 +880,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await nb.evaluate(() => { NBE.state.f.pos.ms = []; NBE.state.f.online.ms = []; NBE.render(); });
     const plainX = await nb.evaluate(async () => await SHEET.write([{ name: 'Not matched', head: ['Approval', 'Net (EGP)'], colStyle: [0, 3], rows: [['093800', 1.5]], plain: true, totalRow: true }]).text());
     check('plain export: no frozen row, no filter, no navy header — pastes as plain cells', !/<pane|<autoFilter|ht="30"| s="1"| s="5"| s="8"/.test(plainX) && /093800/.test(plainX), plainX.slice(0, 200));
-    check('the recon export asks for plain tabs', /tabs\.forEach\(function \(t\) \{ t\.plain = true/.test(fs.readFileSync(require('path').join(__dirname, '../nbe-online/index.html'), 'utf8')));
+    check('the recon export asks for plain tabs', /tabs\.forEach\(function \(t\) \{ t\.plain = true/.test(fs.readFileSync(require('path').join(__dirname, '../nbe-online/js/app-nbe.js'), 'utf8')));
     check('no script errors in NBE Reconciliation', nb.errors.length === 0, nb.errors);
     await nb.close();
 
@@ -880,6 +896,11 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await page.evaluate(() => Portal.pushRecords());
     check('a removed key is removed from records', !DB.records.some((r) => r.key === 'midlink.history'));
     check('no session or token key is ever copied', !DB.records.some((r) => /auth|session|tok/.test(r.key)));
+    await page.evaluate(() => { localStorage.setItem('ipn.tracker.v1', JSON.stringify({ sheetId: 'T1', tab: 'Instant SettlementTracker', auto: true })); localStorage.setItem('ipn.tracker.sent.v1', JSON.stringify({ 'k1': { at: 1, by: 'x' } })); });
+    await page.evaluate(() => Portal.pushRecords());
+    check('the Instant tracker settings and sent list are copied to records', ['ipn.tracker.v1', 'ipn.tracker.sent.v1'].every((k) => DB.records.some((r) => r.key === k && r.tool === 'ipn-splitter' && r.user_email === OWNER)), DB.records.map((r) => r.key));
+    await page.evaluate(() => { localStorage.removeItem('ipn.tracker.v1'); localStorage.removeItem('ipn.tracker.sent.v1'); });
+    await page.evaluate(() => Portal.pushRecords());
 
     /* ---------- one-time move from the sheet ---------- */
     console.log('Move from the sheet');
