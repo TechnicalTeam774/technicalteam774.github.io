@@ -1066,6 +1066,20 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
       await p2.evaluate(() => { localStorage.removeItem('ipn.tracker.v1'); location.hash = 'ipn-splitter'; });
       const f2 = () => p2.frame({ url: (u) => String(u).includes('/ipn-splitter/') });
       check('a new browser gets the Instant tracker link from the database', await until(async () => !!f2() && (await f2().evaluate(() => (JSON.parse(localStorage.getItem('ipn.tracker.v1') || '{}').sheetId))) === 'TRACKERxxxxxxxxxxxxxxxxxxxxx1'));
+      /* a tab opened while the database session was missing finds the link once it is back */
+      {
+        const auth = await p2.evaluate(() => localStorage.getItem('kfo.auth'));
+        await p2.evaluate(() => { localStorage.removeItem('ipn.tracker.v1'); localStorage.removeItem('kfo.auth'); });
+        const solo = await k2.ctx.newPage(); solo.errors = []; solo.on('pageerror', (e) => solo.errors.push(e.message));
+        await solo.goto(SITE + '/ipn-splitter/'); await solo.waitForSelector('#tr-send');
+        check('without the database session the tracker shows no sheet', /No sheet|مفيش شيت/.test(await solo.textContent('#tr-sheet')));
+        await solo.evaluate(() => Tracker.send());
+        check('…and Send says to sign in, not to paste the link', /portal|البوابة/.test(await solo.textContent('#tr-status')) && (await solo.isHidden('#tr-cfg')), await solo.textContent('#tr-status'));
+        await p2.evaluate((a) => localStorage.setItem('kfo.auth', a), auth);
+        check('once signed in again (another tab), the link comes from the database by itself', await until(async () => /Instant SettlementTracker/.test(await solo.textContent('#tr-sheet'))), await solo.textContent('#tr-sheet'));
+        check('no script errors in the lone Instant tab', solo.errors.length === 0, solo.errors);
+        await solo.close();
+      }
       /* opening more than the limit closes the one used longest ago */
       const many = ['axispay', 'midlink', 'recondesk', 'rrn-check', 'wallet-reconciliation', 'nbe-online', 'idh-settlement'];
       for (const id of many) { await pg.evaluate((h) => { location.hash = h; }, id); await wait(150); }

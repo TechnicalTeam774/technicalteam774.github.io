@@ -45,11 +45,29 @@ async function loadTeamLink(){
     if(v && v.sheetId){
       teamLink=v;
       if(cfg.sheetId!==v.sheetId || cfg.tab!==(v.tab||DEFAULT_TAB)){ cfg.sheetId=v.sheetId; cfg.tab=v.tab||DEFAULT_TAB; saveCfg(); }
-      if(lastMsg && lastMsg.kind==="info") lastMsg=null;
+      if(lastMsg && lastMsg.kind!=="ok") lastMsg=null;
+      const box=el("tr-cfg"); if(box && !box.hidden && !el("tr-url").value.trim()) box.hidden=true;
       render();
     } else if(cfg.sheetId && canShare()) await shareLink();     // first time: lift this browser's link into the database
   }catch(e){}
 }
+/* The link may arrive after this page opened: another tab saved it, or the
+   database session came back. Look again before ever asking to paste it. */
+function fromStore(){
+  const v=lsGet(CFG_KEY,{});
+  if(v && v.sheetId && v.sheetId!==cfg.sheetId){ cfg.sheetId=v.sheetId; cfg.tab=v.tab||DEFAULT_TAB; return true; }
+  return false;
+}
+async function findLink(){
+  if(fromStore()){ if(lastMsg && lastMsg.kind!=="ok") lastMsg=null; render(); }
+  if(!cfg.sheetId) await loadTeamLink();
+}
+window.addEventListener("storage",e=>{
+  if(e.key===CFG_KEY){ if(fromStore()){ lastMsg=null; render(); } }
+  else if(e.key==="kfo.auth" && e.newValue && !cfg.sheetId) loadTeamLink();
+});
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden && !cfg.sheetId) findLink(); });
+
 async function shareLink(){
   if(!dbOn() || !canShare() || !cfg.sheetId) return false;
   try{ await KDB.upsert("shared",[{tool:"ipn-splitter",key:DB_KEY,value:{sheetId:cfg.sheetId,tab:cfg.tab}}],"tool,key"); teamLink={sheetId:cfg.sheetId,tab:cfg.tab}; return true; }
@@ -166,7 +184,12 @@ function hasBlockers(){ return state.checks.some(c=>c[0]==="block"||c[0]==="pick
 async function send(opts){
   opts=opts||{};
   if(busy) return;
-  if(!cfg.sheetId){ say("bad",L("حط لينك شيت التراكر الأول.","Paste the tracker sheet link first.")); openCfg(); return; }
+  if(!cfg.sheetId) await findLink();
+  if(!cfg.sheetId){
+    if(!dbOn()) say("bad",L("مش داخل على الداتابيز، فمش لاقي لينك التراكر المحفوظ. افتح البوابة وادخل، وارجع هنا.","Not signed in to the database, so the saved tracker link can't be read. Open the portal, sign in, then come back."));
+    else { say("bad",L("مفيش لينك تراكر محفوظ للفريق. حطه مرة واحدة.","No tracker link is saved for the team. Paste it once.")); openCfg(); }
+    return;
+  }
   const rows=pending();
   if(!rows.length){ say("info",L("كل السطور اتبعتت للتراكر قبل كده.","Every row is already in the tracker.")); return; }
   const email=myEmail();
