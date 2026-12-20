@@ -86,6 +86,9 @@
         date: M.date ? isoC(r[M.date]) : '', a: M.amt ? amt(r[M.amt]) : null, card: M.card ? norm(r[M.card]) : '', rrn: M.rrn ? dig(r[M.rrn]) : '', auth: M.auth ? norm(r[M.auth]) : '' };
     }) };
   }
+  var PREV = { open: 'can\u2019t judge', missing: 'owed', found: 'settled', settled: 'settled', wrong_tx: 'wrong tx ID', closed: 'closed' };
+  /* a flag saved before: the day it first came in, and what it was then */
+  function seenOf(f) { return f ? { first: String(f.first_seen || '').slice(0, 10), prev: PREV[f.status] || f.status || '' } : null; }
   async function readSaved(c) {
     var list = await KVault.listFlags(TOOL, chan(c)), m = {};
     list.forEach(function (f) { m[f.fkey] = f; });
@@ -97,6 +100,7 @@
     list.sort(function (a, b) { return String(a.fdate || '').localeCompare(String(b.fdate || '')) || a.fkey.localeCompare(b.fkey); });
     var F = build('Saved flags · ' + plain(list.length), list.map(function (f) { return f.row; }));
     F.keys = list.map(function (f) { return f.fkey; });
+    F.parsed.forEach(function (p, i) { p.seen = seenOf(list[i]); });
     return F;
   }
   async function flagsAdded() {
@@ -107,19 +111,24 @@
         var F = FL[c]; if (!F || F.saved) continue;
         await readSaved(c);
         var list = F.parsed.map(function (p) { var row = small(F.rows[p.i]); return { fkey: keyOf(p, row), fdate: p.date || null, amount: p.a, merchant: p.store, row: row }; });
+        /* every row of the sheet stays on screen: new ones say New, the rest say when they first came in */
+        var before = SAVED[c] || {}, seenN = 0;
+        F.keys = list.map(function (f) { return f.fkey; });
+        F.parsed.forEach(function (p, i) { p.seen = seenOf(before[list[i].fkey]); if (p.seen) seenN++; });
+        if (RESC[c] && RESC[c].F === F) RESC[c].rows.forEach(function (r) { r.seen = F.parsed[r.i].seen; });
         var n = await KVault.addFlags(TOOL, chan(c), list);
         /* the newest flags file is the full list: a saved flag that is not in it was paid by the bank → closed and off the sheet */
-        var inFile = new Set(list.map(function (f) { return f.fkey; })), today = new Date().toISOString().slice(0, 10);
-        var paid = Object.keys(SAVED[c] || {}).filter(function (k) { return !inFile.has(k) && SAVED[c][k].status !== 'closed'; })
+        var inFile = new Set(F.keys), today = new Date().toISOString().slice(0, 10);
+        var paid = Object.keys(before).filter(function (k) { return !inFile.has(k) && before[k].status !== 'closed'; })
           .map(function (k) { return { fkey: k, status: 'closed', result: { gone: 'Not in the newest flags file (' + String(F.name || '').slice(0, 120) + ', ' + today + ')' } }; });
         var shut = paid.length ? await KVault.setFlags(TOOL, chan(c), paid) : 0;
         await readSaved(c);
-        FL[c] = fromSaved(c);
-        msg.push(CH[c].name + ': ' + plain(n) + ' new of ' + plain(list.length) + (shut ? ' · ' + plain(shut) + ' no longer in the file, closed' : '') + ' · ' + plain(FL[c].rows.length) + ' open in total');
+        msg.push(CH[c].name + ': ' + plain(list.length) + ' rows · ' + plain(n) + ' new · ' + plain(seenN) + ' seen before' + (shut ? ' · ' + plain(shut) + ' no longer in the file, closed' : ''));
+        await results(c);
       }
-      if (msg.length) say('splitmsg', 'Saved for the team. ' + msg.join(' · ') + '. Flags already saved keep their status; flags missing from this file count as paid.');
+      if (msg.length) say('splitmsg', 'Saved for the team. ' + msg.join(' · ') + '. Every row of the file is checked and shown; flags missing from this file count as paid.');
       try { if (window.parent !== window && parent.Portal && parent.Portal.kick) parent.Portal.kick(); } catch (e) {}   // the Flags sheet follows
-      paintTabs(); paintB(); if (FL[ch] && (IX[ch] || index(ch)).count) run();
+      paintTabs(); paintB(); chStrip(); if (RESC[ch] && RESC[ch].F === FL[ch]) draw();
     } catch (e) { console.error(e); say('splitmsg', 'The flags were not saved to the team database: ' + (e.message || e)); }
     finally { busy = false; }
   }
@@ -137,9 +146,9 @@
   var ST = { ok: 'found', bad: 'missing', unk: 'open' };
   /* after a check: write each flag's new status; a wrong transaction ID or a closed flag stays as it is */
   async function results(c) {
-    var F = FL[c]; if (!on() || !F || !F.keys || !SAVED[c] || c !== ch) return;
+    var F = FL[c], R = RESC[c]; if (!on() || !F || !F.keys || !SAVED[c] || !R || R.F !== F) return;
     var changes = [];
-    RES.forEach(function (r) {
+    R.rows.forEach(function (r) {
       var k = F.keys[r.i], old = SAVED[c][k]; if (!old || old.status === 'closed' || old.status === 'wrong_tx') return;
       var st = ST[r.st] || 'open', res = r.st === 'ok' ? { sdate: r.sdate, bdate: r.bdate, how: r.how.join(' + '), batch: r.batch, term: r.term, net: r.net, rrn: r.srrn, auth: r.sauth } : {};
       if (old.status !== st || JSON.stringify(old.result || {}) !== JSON.stringify(res)) { changes.push({ fkey: k, status: st, result: res }); old.status = st; old.result = res; }

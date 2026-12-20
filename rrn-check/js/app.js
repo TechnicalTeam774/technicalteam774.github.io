@@ -3,6 +3,8 @@ const $=i=>document.getElementById(i);
 const CH={pos:{name:'POS',accent:'var(--pos)'},ecom:{name:'E-Commerce',accent:'var(--ecom)'}};
 let FST={bad:true,ok:true,unk:true};
 let ch='pos', DB={pos:{files:{}},ecom:{files:{}}}, IX={pos:null,ecom:null}, FL={pos:null,ecom:null}, TX={pos:null,ecom:null}, RES=[], CORR=[];
+/* each channel's last result, so POS and Online are always shown apart and side by side */
+let RESC={pos:null,ecom:null};
 const norm=v=>String(v==null?'':v).trim();
 const dig=v=>norm(v).replace(/\D/g,'');
 const l4=v=>dig(v).slice(-4), f6=v=>dig(v).slice(0,6);
@@ -149,7 +151,7 @@ function index(c){
   const dd=F.dates||{};
   for(const d in dd)out.dates[d]=(out.dates[d]||0)+dd[d];
   out.meta[fn]={n:F.n||0,from:F.from||'',to:F.to||''};}
- IX[c]=out; return out;}
+ IX[c]=out; if(RESC[c])RESC[c].stale=true; return out;}
 function memNote(){
  try{
   var p=performance&&performance.memory;if(!p||!p.usedJSHeapSize)return '';
@@ -221,7 +223,7 @@ function paintB(){
  const cnt={};for(const r of F.parsed)if(r.date)cnt[r.date]=(cnt[r.date]||0)+1;
  $('mB').innerHTML=monthView(cnt);
  $('lB').innerHTML='<div class="flist"><div class="frow2"><span class="nm">'+F.name+'</span><span class="mt num">'+plain(F.rows.length)+'</span><button class="x" id="xf" title="Remove">&times;</button></div></div>';
- $('xf').onclick=()=>{FL[ch]=null;RES=[];paintB();$('res').hidden=true;$('gap').innerHTML='';};}
+ $('xf').onclick=()=>{FL[ch]=null;RES=[];RESC[ch]=null;paintB();chStrip();$('res').hidden=true;$('gap').innerHTML='';};}
 async function delFile(name){
  if(!DB[ch].files[name]||!confirm('Remove "'+name+'"?'))return;
  delete DB[ch].files[name]; try{await dropRaw(ch,name);}catch(e){console.error(e);}
@@ -296,10 +298,14 @@ async function addFlags(file){
   if(FL[other]){
    $('splitmsg').textContent='Every row in this file is '+CH[other].name+', so '+CH[other].name+' is now showing.'
     +(M.chan?'':' Add a Channel column if you want it split.');
-   const t=document.querySelector('.tab[data-ch="'+other+'"]');
-   if(t){t.click();return;}}}
- paintTabs();paintB();run();
- if(window.RV)RV.flagsAdded();}                                     /* keep every flag; a re-upload adds only new ones */
+   setTab(other);}}
+ paintTabs();paintB();
+ /* the whole sheet, both channels, checked now: each side only against its own statements */
+ const other=ch==='pos'?'ecom':'pos';
+ if(FL[other]&&(IX[other]||index(other)).count)await run(other);else{RESC[other]=null;}
+ await run(ch);
+ chStrip();
+ if(window.RV)RV.flagsAdded();}                                     /* keep every flag; a re-upload adds only new ones */                                     /* keep every flag; a re-upload adds only new ones */
 async function addTX(file){
  const lbl=$('ctC'); lbl.textContent='Reading \u2026';
  let d;try{d=await read(file);}catch(e){readFail(file,e,lbl,CH[ch].name);return;}
@@ -350,10 +356,11 @@ function drawFix(){
   '<td class="r num">'+(r.ca==null?'':money(r.ca))+'</td><td class="num">'+pretty(r.cdate)+'</td></tr>').join('')
   :'<tr><td colspan="11"><div class="empty">Nothing matches that filter.</div></td></tr>';
  $('ffoot').textContent=show.length>400?'Showing the first 400 of '+plain(show.length)+'. Download the file for the full list.':'';}
-async function run(){
- const F=FL[ch];if(!F)return;
- const X=IX[ch]||index(ch);
- if(!X.count){alert('Load the '+CH[ch].name+' merchant statements first.');return;}
+async function run(c){
+ c=c||ch;
+ const F=FL[c];if(!F)return;
+ const X=IX[c]||index(c);
+ if(!X.count){if(c===ch)alert('Load the '+CH[c].name+' merchant statements first.');return;}
  /* Only the keys this flags file could possibly match are worth holding on to.
     A flags file is a couple of thousand rows, so these stay small no matter
     how many statements are loaded. */
@@ -364,11 +371,11 @@ async function run(){
   wantM.add(f.mid+'|'+key);
   wantN.add(clean(f.store)+'|'+key);}
  const byRRN=new Map(),byMid=new Map(),byName=new Map();
- const names=Object.keys(DB[ch].files),lbl=$('ctB');
+ const names=Object.keys(DB[c].files),lbl=$('ctB');
  const bar=$('bar');if(bar){bar.style.display='block';bar.firstElementChild.style.width='0';}
  for(let i=0;i<names.length;i++){
-  if(names.length>8)lbl.textContent='Checking statement '+(i+1)+' of '+names.length+' \u2026';
-  let ix=[];try{ix=(await getIx(ch,names[i]))||[];}catch(e){console.error('index read',names[i],e);}
+  if(names.length>8)lbl.textContent=CH[c].name+' \u00b7 checking statement '+(i+1)+' of '+names.length+' \u2026';
+  let ix=[];try{ix=(await getIx(c,names[i]))||[];}catch(e){console.error('index read',names[i],e);}
   for(let j=0;j<ix.length;j++){const r=ix[j];
    if(r[11]&&wantR.has(r[11]))byRRN.set(r[11],r);
    const km=r[0]+'|'+r[1]+'|'+r[2]+'|'+r[3];
@@ -381,7 +388,7 @@ async function run(){
  lbl.textContent=CH[ch].name;
  if(bar){setTimeout(()=>{bar.style.display='none';bar.firstElementChild.style.width='0';},300);}
  const solid=new Set(Object.keys(X.dates).filter(d=>X.dates[d]>400));
- RES=F.parsed.map(f=>{
+ const out=F.parsed.map(f=>{
   const key=f6(f.card)+'|'+l4(f.card)+'|'+f.a;
   let hit=null,how=[];
   if(f.rrn&&byRRN.has(f.rrn)){hit=byRRN.get(f.rrn);how=['RRN'];
@@ -393,14 +400,55 @@ async function run(){
   return{...f,st:hit?'ok':(solid.has(f.date)?'bad':'unk'),how,authOk:!!authOk,byRRN:!!(hit&&how[0]==='RRN'),
    sdate:hit?hit[8]:'',bdate:hit?hit[10]:'',batch:hit?hit[5]:'',term:hit?hit[6]:'',
    net:hit?hit[9]:null,sauth:hit?hit[4]:'',srrn:hit?hit[11]:''};});
+ RESC[c]={F:F,rows:out,stale:false};
+ if(c!==ch){chStrip();return;}
+ RES=out;
  const ms=[...new Set(RES.map(r=>r.date&&r.date.slice(0,7)).filter(Boolean))].sort();
  $('mfilt').innerHTML='<option value="all">All months</option>'+ms.map(m=>'<option value="'+m+'">'+MF[+m.slice(5,7)-1]+' '+m.slice(0,4)+'</option>').join('');
  const mers=[...new Set(RES.map(r=>r.store).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
  $('merch').innerHTML='<option value="all">All merchants ('+plain(mers.length)+')</option>'+
   mers.map(m=>'<option value="'+m.replace(/"/g,'&quot;')+'">'+m+'</option>').join('');
- FST={bad:true,ok:true,unk:true};$('minAmt').value='';$('how').value='all';$('merch').value='all';
- gaps();draw();$('res').hidden=false;paintTabs();toggleSrc(false);
+ FST={bad:true,ok:true,unk:true};$('minAmt').value='';$('how').value='all';$('merch').value='all';$('seenf').value='all';
+ gaps();draw();$('res').hidden=false;paintTabs();toggleSrc(false);chStrip();
  if(window.RV)RV.results(ch);}
+/* POS and Online, side by side: what this flags file says for each, new rows apart */
+function tally(rows){
+ const t={n:0,a:0,nw:0,ok:[0,0],bad:[0,0],unk:[0,0],nwok:0,nwbad:0,nwunk:0};
+ for(const r of rows){t.n++;t.a+=r.a||0;t[r.st][0]++;t[r.st][1]+=r.a||0;
+  if(r.seen===null){t.nw++;t['nw'+r.st]++;}}
+ return t;}
+function chStrip(){
+ const el=$('chsum');if(!el)return;
+ const any=FL.pos||FL.ecom;if(!any){el.innerHTML='';return;}
+ el.innerHTML=['pos','ecom'].map(c=>{
+  const F=FL[c],R=RESC[c],on=c===ch?' on':'';
+  const head='<div class="chh"><b>'+(c==='pos'?'POS \u00b7 acc 120':'Online \u00b7 acc 73')+'</b>'+(on?'<span class="chon">showing</span>':'<span class="chgo">open</span>')+'</div>';
+  if(!F)return '<button type="button" class="chc'+on+'" data-ch="'+c+'">'+head+'<div class="chz">No '+CH[c].name+' rows in this flags file.</div></button>';
+  if(!R||R.F!==F)return '<button type="button" class="chc'+on+'" data-ch="'+c+'">'+head+'<div class="chz">'+plain(F.parsed.length)+' rows \u00b7 '+((IX[c]||{}).count?'open this tab to check them':'no '+CH[c].name+' statements loaded yet')+'</div></button>';
+  const t=tally(R.rows),known=R.rows.some(r=>r.seen!==undefined);
+  return '<button type="button" class="chc'+on+'" data-ch="'+c+'">'+head+
+   '<div class="chr"><span>Rows in file</span><b class="num">'+plain(t.n)+'</b></div>'+
+   (known?'<div class="chr"><span>New this upload</span><b class="num">'+plain(t.nw)+'</b></div>':'')+
+   '<div class="chr bad"><span>Still owed</span><b class="num">'+plain(t.bad[0])+' \u00b7 EGP '+money(t.bad[1])+'</b></div>'+
+   '<div class="chr ok"><span>Already settled</span><b class="num">'+plain(t.ok[0])+' \u00b7 EGP '+money(t.ok[1])+'</b></div>'+
+   '<div class="chr unk"><span>Can\u2019t judge yet</span><b class="num">'+plain(t.unk[0])+' \u00b7 EGP '+money(t.unk[1])+'</b></div>'+
+   (known&&t.nw?'<div class="chn">New: '+plain(t.nwok)+' settled \u00b7 '+plain(t.nwbad)+' owed \u00b7 '+plain(t.nwunk)+' can\u2019t judge</div>':'')+
+   (R.stale?'<div class="chn">Statements changed. Open this tab to refresh.</div>':'')+
+   '</button>';}).join('');
+ el.querySelectorAll('.chc').forEach(b=>b.addEventListener('click',()=>{
+  if(b.dataset.ch===ch)return;
+  const t=document.querySelector('.tab[data-ch="'+b.dataset.ch+'"]');if(t)t.click();}));}
+const seenTxt=r=>r.seen===undefined?'':(r.seen===null?'New':'Seen '+pretty(r.seen.first)+(r.seen.prev?' \u00b7 was '+r.seen.prev:''));
+/* the tab's last result, without reading every statement again */
+function showSaved(){
+ RES=RESC[ch].rows;
+ const ms=[...new Set(RES.map(r=>r.date&&r.date.slice(0,7)).filter(Boolean))].sort();
+ $('mfilt').innerHTML='<option value="all">All months</option>'+ms.map(m=>'<option value="'+m+'">'+MF[+m.slice(5,7)-1]+' '+m.slice(0,4)+'</option>').join('');
+ const mers=[...new Set(RES.map(r=>r.store).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+ $('merch').innerHTML='<option value="all">All merchants ('+plain(mers.length)+')</option>'+
+  mers.map(m=>'<option value="'+m.replace(/"/g,'&quot;')+'">'+m+'</option>').join('');
+ FST={bad:true,ok:true,unk:true};$('minAmt').value='';$('how').value='all';$('merch').value='all';$('seenf').value='all';
+ gaps();draw();$('res').hidden=false;chStrip();}
 function gaps(){
  const need={};
  for(const r of RES)if(r.st==='unk'&&r.date)need[r.date]=(need[r.date]||0)+(r.a||0);
@@ -421,7 +469,7 @@ function gaps(){
 function draw(){
  const mf=$('mfilt').value,q=$('q').value.trim().toLowerCase();
  const mv=$('merch').value,hw=$('how').value;
- const minA=parseFloat($('minAmt').value);
+ const minA=parseFloat($('minAmt').value),sf=$('seenf').value;
  const base=mf==='all'?RES:RES.filter(r=>r.date&&r.date.slice(0,7)===mf);
  const sum=c=>{const x=base.filter(r=>r.st===c);return[x.length,x.reduce((s,r)=>s+(r.a||0),0)];};
  const [on,oa]=sum('ok'),[bn,ba]=sum('bad'),[un,ua]=sum('unk');
@@ -446,18 +494,21 @@ function draw(){
    if(hw==='none'){if(r.how.length)return false;}
    else if(r.how[0]!==hw)return false;}
   if(!isNaN(minA)&&(r.a||0)<minA)return false;
+  if(sf==='new'&&r.seen!==null)return false;
+  if(sf==='seen'&&!r.seen)return false;
   if(q&&![r.mid,r.store,r.mi,r.tx,r.card,String(r.a),r.auth,r.rrn].join(' ').toLowerCase().includes(q))return false;
   return true;});
  const lab={ok:'Settled',bad:'Owed',unk:'Unknown'};
  $('tb').innerHTML=show.length?show.slice(0,400).map(r=>
   '<tr><td><span class="stat '+r.st+'"><i></i>'+lab[r.st]+'</span></td>'+
+  '<td class="sn">'+(r.seen===null?'<span class="ev new">New</span>':r.seen?'<span class="s0">'+seenTxt(r)+'</span>':'')+'</td>'+
   '<td class="how">'+(r.how.length?r.how.map(h=>'<span class="ev '+(h==='RRN'?'rrn':'')+'">'+h+'</span>').join(''):'<span class="ev">no match</span>')+'</td>'+
   '<td class="num">'+r.rrn+'</td><td class="nm2">'+r.store+'</td><td class="num">'+r.mid+'</td><td class="num">'+r.tx+'</td>'+
   '<td class="num">'+pretty(r.date)+'</td><td class="r num">'+(r.a==null?'':money(r.a))+'</td>'+
   '<td class="num">'+r.card+'</td><td class="num">'+r.auth+(r.st==='ok'&&!r.authOk&&r.sauth?'<div class="s">bank: '+r.sauth+'</div>':'')+'</td>'+
   '<td class="num">'+(r.sdate?pretty(r.sdate)+(r.bdate&&r.bdate!==r.sdate?'<div class="s">batch '+pretty(r.bdate)+'</div>':''):'')+'</td>'+
   '<td class="num">'+r.batch+'</td><td class="num">'+r.term+'</td><td class="r num">'+(r.net?money(r.net):'')+'</td></tr>').join('')
-  :'<tr><td colspan="14"><div class="empty">No flag matches these filters. Clear them to see everything again.</div></td></tr>';
+  :'<tr><td colspan="15"><div class="empty">No flag matches these filters. Clear them to see everything again.</div></td></tr>';
  $('foot').textContent=show.length>400
   ? 'Showing the first 400 of '+plain(show.length)+'. Download the result for the full list.'
   : (show.length?plain(show.length)+' of '+plain(RES.length)+' flag'+(RES.length===1?'':'s')+' shown.':'');}
@@ -488,12 +539,18 @@ $('dl').onclick=()=>{
  const F=FL[ch];if(!RES.length||!F){alert('Load a flags file first.');return;}
  try{
  const lab={bad:'Still owed to us',ok:'Already settled',unk:'No statement loaded'};
- const H=F.hdr.slice(),EX=['Status','Matched On','Bank RRN','Bank Auth Code','Settled On','Batch Date','Batch','Terminal','Settled Net','Sent to bank?'];
+ const H=F.hdr.slice(),EX=['Channel','New or seen','Status','Matched On','Bank RRN','Bank Auth Code','Settled On','Batch Date','Batch','Terminal','Settled Net','Sent to bank?'];
  const raw=r=>F.rows[r.i];
- const withS=r=>Object.assign({},raw(r),{'Status':lab[r.st],'Matched On':r.how.join(' + '),'Bank RRN':r.srrn,
+ const withS=r=>Object.assign({},raw(r),{'Channel':CH[ch].name,'New or seen':r.seen===null?'New':r.seen?'Seen before '+r.seen.first:'','Status':lab[r.st],'Matched On':r.how.join(' + '),'Bank RRN':r.srrn,
   'Bank Auth Code':r.sauth,'Settled On':r.sdate,'Batch Date':r.bdate,'Batch':r.batch,'Terminal':r.term,
   'Settled Net':r.net,'Sent to bank?':''});
  const wb=XLSX.utils.book_new();
+ /* first sheet: POS and Online apart, the same numbers as the cards on screen */
+ const sum=[];
+ for(const c of ['pos','ecom']){const R=RESC[c];if(!R||R.F!==FL[c])continue;const t=tally(R.rows);
+  sum.push({'Channel':CH[c].name,'Rows in file':t.n,'New this upload':t.nw,'Still owed (count)':t.bad[0],'Still owed (EGP)':Math.round(t.bad[1]*100)/100,
+   'Already settled (count)':t.ok[0],'Already settled (EGP)':Math.round(t.ok[1]*100)/100,"Can't judge (count)":t.unk[0],"Can't judge (EGP)":Math.round(t.unk[1]*100)/100});}
+ if(sum.length)XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(sum),'Summary');
  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(RES.map(withS),{header:H.concat(EX)}),'All flags');
  for(const k of ['bad','ok','unk']){
   const g=RES.filter(x=>x.st===k);if(!g.length)continue;
@@ -502,7 +559,7 @@ $('dl').onclick=()=>{
  for(const m of months){
   const g=RES.filter(r=>r.st==='bad'&&r.date&&r.date.slice(0,7)===m);
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(g.map(raw),{header:H}),('Owed '+MN[+m.slice(5,7)-1]+' '+m.slice(0,4)).slice(0,28));}
- XLSX.writeFile(wb,'RRN check '+CH[ch].name+' '+new Date().toISOString().slice(0,10)+'.xlsx');
+ XLSX.writeFile(wb,'Flags check '+CH[ch].name+' '+new Date().toISOString().slice(0,10)+'.xlsx');
  }catch(e){console.error(e);alert('Could not build the file. '+(e&&e.message?e.message:''));}};
 $('bFix').onclick=()=>{
  if(!CORR.length){alert('Load both a flags file and a Kashier transactions file first.');return;}
@@ -520,7 +577,7 @@ $('bFix').onclick=()=>{
  }catch(e){console.error(e);alert('Could not build the file. '+(e&&e.message?e.message:''));}};
 $('ffilt').onchange=drawFix;$('fq').oninput=drawFix;
 $('mfilt').onchange=draw;$('q').oninput=draw;$('merch').onchange=draw;
-$('how').onchange=draw;$('minAmt').oninput=draw;
+$('how').onchange=draw;$('minAmt').oninput=draw;$('seenf').onchange=draw;
 document.querySelectorAll('.pill').forEach(p=>p.onclick=()=>{
  FST[p.dataset.st]=!FST[p.dataset.st];
  if(!FST.bad&&!FST.ok&&!FST.unk)FST={bad:true,ok:true,unk:true};
@@ -528,18 +585,24 @@ document.querySelectorAll('.pill').forEach(p=>p.onclick=()=>{
 $('bClear').onclick=()=>{
  FST={bad:true,ok:true,unk:true};
  $('mfilt').value='all';$('merch').value='all';$('how').value='all';
- $('minAmt').value='';$('q').value='';draw();};
+ $('minAmt').value='';$('q').value='';$('seenf').value='all';draw();};
 const fbar=$('fbar');
 if(window.IntersectionObserver&&fbar){
  const sent=document.createElement('div');fbar.parentNode.insertBefore(sent,fbar);
  new IntersectionObserver(([e])=>fbar.classList.toggle('stuck',!e.isIntersecting),{threshold:1})
   .observe(sent);}
+/* switch the screen to a channel without checking again (the caller checks) */
+function setTab(c){
+ document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.ch===c));
+ ch=c;brand(ch);$('q').value='';if(!IX[ch])index(ch);paintTabs();paintA();paintB();paintC();}
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));t.classList.add('on');
  ch=t.dataset.ch;
  brand(ch);
  $('q').value='';if(!IX[ch])index(ch);paintTabs();paintA();paintB();paintC();
- if(FL[ch]&&IX[ch].count)run();else{$('res').hidden=true;$('gap').innerHTML='';}
+ if(FL[ch]&&IX[ch].count){const R=RESC[ch];
+  if(R&&R.F===FL[ch]&&!R.stale)showSaved();else run();}
+ else{$('res').hidden=true;$('gap').innerHTML='';chStrip();}
  fixFlags();
  if(window.RV)RV.restore(ch);});
 function readDir(dr){return new Promise(res=>{
