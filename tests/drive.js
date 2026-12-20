@@ -155,6 +155,15 @@ const HARNESS = (tool) => '<!doctype html><meta charset="utf-8"><title>portal st
     await fr().click('[data-drv="now"]');
     await fr().waitForFunction(() => DB.pos.files['BM POS 120 · 2030-11-20.xlsx'], null, { timeout: 15000 });
     check('a late file is picked up', true);
+    /* the hand-loaded file that made 18 Nov "already here" is removed: Drive must fill the day again */
+    await fr().evaluate(async () => { delete DB.pos.files['Tool POS 18 Nov.xlsx']; await dropIx('pos', 'Tool POS 18 Nov.xlsx'); index('pos'); });
+    await fr().click('[data-drv="now"]');
+    check('a day marked "already here" whose rows were removed is read again', await fr().waitForFunction(() => DB.pos.files['BM POS 120 · 2030-11-18.xlsx'] && DB.pos.drive.days['2030-11-18'] === 'added', null, { timeout: 15000 }).then(() => true, () => false), await fr().evaluate(() => DB.pos.drive));
+    /* a mark from before the rows were remembered (no record) is checked once more, and stays "had" while the rows are here */
+    await fr().evaluate(() => { DB.pos.drive.days['2030-11-19'] = 'had'; delete DB.pos.drive.had['2030-11-19']; });
+    await fr().click('[data-drv="now"]');
+    check('an old "already here" mark is checked again: its Drive file is here, so it is "added"', await fr().waitForFunction(() => DB.pos.drive.days['2030-11-19'] === 'added', null, { timeout: 15000 }).then(() => true, () => false), await fr().evaluate(() => DB.pos.drive));
+    check('…without adding it twice', await fr().evaluate(() => Object.keys(DB.pos.files).filter((n) => /2030-11-19/.test(n)).length === 1));
     await fr().click('.tab[data-ch="ecom"]');
     await fr().waitForFunction(() => DB.ecom.files['BM Online 73 · 2030-11-19.xlsx'], null, { timeout: 15000 });
     check('E-Commerce reads the account 73 folder', await fr().evaluate(() => Object.keys(DB.ecom.files).join('|')) === 'BM Online 73 · 2030-11-19.xlsx');

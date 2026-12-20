@@ -16,7 +16,16 @@
   var BACKFILL = '2026-01-01', MAX_RUN = 31, EVERY = 15 * 60 * 1000;   /* Jimy 2026-12-18: everything from the start of the year */
   var busy = false, need = false, last = { pos: null, ecom: null }, err = { pos: '', ecom: '' };
   var D = function () { try { return window.parent !== window && parent.Portal && parent.Portal.drive ? parent.Portal.drive : null; } catch (e) { return null; } };
-  var rec = function (c) { var r = DB[c].drive; if (!r || typeof r !== 'object') r = DB[c].drive = { from: '', days: {} }; if (!r.days) r.days = {}; return r; };
+  var rec = function (c) { var r = DB[c].drive; if (!r || typeof r !== 'object') r = DB[c].drive = { from: '', days: {} }; if (!r.days) r.days = {}; if (!r.had) r.had = {}; if (!r.errs) r.errs = {}; return r; };
+  /* the transaction date most rows of a file carry, and how many */
+  var mainDate = function (ix) { var n = {}, best = '', bn = 0; ix.forEach(function (r) { var d = r[8]; if (d) { n[d] = (n[d] || 0) + 1; if (n[d] > bn) { bn = n[d]; best = d; } } }); return { d: best, n: bn }; };
+  /* a day once found "already here" is read again when those rows are no longer loaded
+     (the files that held them were removed) — and once for marks made before this was kept */
+  function stillHere(c, day) {
+    var h = rec(c).had[day]; if (!h || !h.d) return false;
+    var X = IX[c] || index(c), have = (X.dates || {})[h.d] || 0;
+    return have >= h.n * 0.9;
+  }
   var cairo = function (ms) { return new Date((ms || Date.now()) + 2 * 3600e3).toISOString().slice(0, 10); };
   var addDays = function (d, n) { var t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
   var key = function (r) { return r[0] + '|' + r[2] + '|' + r[3] + '|' + r[4] + '|' + r[8]; };   /* MID | last 4 | amount | auth | date */
@@ -96,25 +105,38 @@
           var todo = all.filter(function (x) {
             if (x < from) return false;
             var st = r.days[x];
-            return !st || (st === 'none' && x >= addDays(today, -7));      /* a late file can still land in the last week */
+            if (st === 'had' && !stillHere(cc, x)) return true;            /* its rows are gone from here: read it again */
+            if (st === 'error') return true;
+            return !st || (st === 'none' && (opts.fresh || x >= addDays(today, -7)));   /* "Check Drive now" looks again at every empty day */
           }).sort().reverse();                                               /* newest first: today's work before history */
           var more = todo.length > MAX_RUN; todo = todo.slice(0, MAX_RUN);
           var added = 0, had = 0, none = 0;
           for (var i = 0; i < todo.length; i++) {
             var day = todo[i];
             paint('Reading ' + LABEL[cc] + ' · ' + pretty(day) + ' from Google Drive · ' + (i + 1) + ' of ' + todo.length + (more ? ' (more after these)' : ''));
-            var items = await d.open(day, SRC[cc]);
-            if (!items.length) { r.days[day] = 'none'; none++; continue; }
-            var dayFiles = [];
-            for (var k = 0; k < items.length; k++) {
-              var ext = (/\.[a-z]+$/i.exec(items[k].name) || ['.xlsx'])[0];
-              var name = LABEL[cc] + ' · ' + day + (items.length > 1 ? ' · ' + (k + 1) : '') + ext;
-              if (DB[cc].files[name]) continue;
-              var f = new File([items[k].data], name), got = await read(f), ix = compact(got.rows);
-              if (ix.length && (await seen(cc, ix)) >= 0.9) continue;
-              dayFiles.push({ file: f, rows: got.rows, hdr: got.hdr, ix: ix });
-            }
-            if (dayFiles.length) { added += await addTo(cc, dayFiles); r.days[day] = 'added'; } else { r.days[day] = 'had'; had++; }
+            /* one bad day never stops the older ones: it is noted and tried again next time */
+            try {
+              var items = await d.open(day, SRC[cc]);
+              if (!items.length) { r.days[day] = 'none'; delete r.errs[day]; none++; continue; }
+              var dayFiles = [], dayKeys = new Set(), main = { d: '', n: 0 }, loaded = false;
+              for (var k = 0; k < items.length; k++) {
+                var ext = (/\.[a-z]+$/i.exec(items[k].name) || ['.xlsx'])[0];
+                var name = LABEL[cc] + ' · ' + day + (items.length > 1 ? ' · ' + (k + 1) : '') + ext;
+                if (DB[cc].files[name]) { loaded = true; continue; }    /* came from Drive before and is still here */
+                var f = new File([items[k].data], name), got = await read(f), ix = compact(got.rows);
+                var m = mainDate(ix); if (m.n > main.n) main = m;
+                /* the same file twice in one day's folder (it happens): only once */
+                var dup = 0; ix.forEach(function (x) { if (dayKeys.has(key(x))) dup++; });
+                if (ix.length && dup / ix.length >= 0.9) continue;
+                if (ix.length && (await seen(cc, ix)) >= 0.9) continue;
+                ix.forEach(function (x) { dayKeys.add(key(x)); });
+                dayFiles.push({ file: f, rows: got.rows, hdr: got.hdr, ix: ix });
+              }
+              if (dayFiles.length) { added += await addTo(cc, dayFiles); r.days[day] = 'added'; delete r.had[day]; }
+              else if (loaded) { r.days[day] = 'added'; delete r.had[day]; }
+              else { r.days[day] = 'had'; r.had[day] = main; had++; }
+              delete r.errs[day];
+            } catch (e1) { console.error('drive day', cc, day, e1); r.days[day] = 'error'; r.errs[day] = String(e1 && e1.message || e1).slice(0, 160); }
             if (i % 5 === 4) await save();
           }
           last[cc] = { t: Date.now(), added: added, had: had, none: none, more: more };
@@ -139,6 +161,8 @@
       h += l ? 'Checked at ' + new Date(l.t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' · ' + (l.added ? plain(l.added) + ' new statement' + (l.added === 1 ? '' : 's') + ' added' : 'nothing new') + (l.had ? ' · ' + plain(l.had) + ' day' + (l.had === 1 ? ' was' : 's were') + ' already here' : '') + (l.more ? ' · still reading older days …' : '') : 'Not checked yet.';
       var miss = Object.keys(r.days).filter(function (x) { return r.days[x] === 'none'; }).sort().slice(-5);
       if (miss.length) h += '<br>Not in Drive yet: ' + miss.map(pretty).join(', ');
+      var bad = Object.keys(r.errs || {}).sort();
+      if (bad.length) h += '<br><b>Could not read</b> ' + bad.slice(-5).map(function (x) { return pretty(x) + ' (' + esc(r.errs[x]) + ')'; }).join(', ') + (bad.length > 5 ? ' and ' + (bad.length - 5) + ' more' : '') + '. Tried again on the next check.';
       h += '<br>Reading from ' + (r.from ? pretty(r.from) : '—') + '. ';
       h += '<button class="btn" type="button" data-drv="now">Check Drive now</button> ';
       h += '<label>Older days from <input type="date" id="drvFrom" value="' + esc(r.from || '') + '" style="font:inherit"></label> <button class="btn" type="button" data-drv="older">Read them</button>';
