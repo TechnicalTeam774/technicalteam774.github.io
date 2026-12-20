@@ -247,6 +247,24 @@ input[type=file]{display:none}
 .secth .sub{font-size:12.5px;color:var(--mute)}
 .ctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
 
+/* POS and Online side by side: each card is one channel, its own statements */
+.chsum{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:22px 0 0}
+.chsum:empty{display:none}
+.chc{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--rule);border-radius:var(--r);
+  padding:12px 15px;font:inherit;color:var(--ink);cursor:pointer;min-width:0}
+.chc.on{border-color:var(--ink2);box-shadow:inset 0 3px 0 var(--ink2)}
+.chh{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px}
+.chh b{font-size:13.5px;font-weight:600}
+.chon,.chgo{font-size:11px;color:var(--faint)}
+.chgo{text-decoration:underline;text-underline-offset:3px}
+.chr{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;padding:2px 0;color:var(--ink2)}
+.chr b{font-weight:600;color:var(--ink);text-align:right;overflow-wrap:anywhere}
+.chr.bad b{color:var(--owed)} .chr.ok b{color:var(--settled)} .chr.unk b{color:var(--open)}
+.chn,.chz{font-size:11.5px;color:var(--mute);margin-top:6px;line-height:1.45}
+@media(max-width:600px){.chsum{grid-template-columns:1fr}}
+.ev.new{border-color:var(--focus);color:var(--focus);font-weight:600}
+td.sn{white-space:nowrap}
+td.sn .s0{font-size:11px;color:var(--faint)}
 .split{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--mute);
   border:1px solid var(--rule);border-radius:20px;padding:2px 10px;margin-left:8px}
 .split b{color:var(--ink);font-weight:600}
@@ -280,6 +298,7 @@ input[type=file]{display:none}
 <main>
 
 <div id="res" hidden>
+  <div class="chsum" id="chsum"></div>
   <div class="verdict" id="bands"></div>
   <div id="gap"></div>
 
@@ -299,6 +318,11 @@ input[type=file]{display:none}
         <option value="merchant name">On merchant name</option>
         <option value="none">Not matched</option>
       </select>
+      <select id="seenf" aria-label="New or seen before">
+        <option value="all">New and seen before</option>
+        <option value="new">New this upload only</option>
+        <option value="seen">Seen before only</option>
+      </select>
       <input type="number" id="minAmt" min="0" step="1" placeholder="Min EGP" aria-label="Minimum amount">
       <button class="btn quiet" id="bClear" type="button">Clear filters</button>
     </div>
@@ -310,7 +334,7 @@ input[type=file]{display:none}
   </div>
 
   <div class="tw"><table><thead><tr>
-    <th>Status</th><th>Matched on</th><th>RRN</th><th>Merchant</th><th>Merchant no.</th>
+    <th>Status</th><th>Flag</th><th>Matched on</th><th>RRN</th><th>Merchant</th><th>Merchant no.</th>
     <th>Transaction ID</th><th>Flag date</th><th class="r">Amount</th><th>Card</th><th>Auth</th>
     <th>Settled on</th><th>Batch</th><th>Terminal</th><th class="r">Settled net</th>
   </tr></thead><tbody id="tb"></tbody></table></div>

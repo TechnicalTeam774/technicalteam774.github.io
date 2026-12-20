@@ -1028,6 +1028,35 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('E-Commerce only, with no E-Commerce statements, says so', await until(async () => /No merchant statements are loaded for E-Commerce/.test(await rc.textContent('#sqMsg'))), await rc.textContent('#sqMsg'));
     await rc.selectOption('#sqCh', 'both'); await rc.click('#sqGo');
     check('last 4 alone finds the POS row', await until(async () => /Found 1 row/.test(await rc.textContent('#sqMsg'))), await rc.textContent('#sqMsg'));
+    /* Flags Check: POS and Online apart; a re-upload shows every row of the sheet, new ones marked New */
+    const mso = 'MERCHANT NUMBER,MERCHANT NAME,CARD NUMBER,TRANSACTION_AMOUNT,NET_AMOUNT,TRANSACTION_DATE,BATCH_DATE,AUTHORIZATION_CODE,REFERENCE_NUMBER,BATCH NUMBER,TERMINAL_ID\n' +
+      '4773000001,KASHIER*Web A,433333******3333,500,495,11/12/2026,12/12/2026,000111,634500000009,5,KW01\n';
+    await rc.click('.tab[data-ch="ecom"]');
+    await rc.setInputFiles('#iA', { name: 'Tool BM Online 12-12-2026.csv', mimeType: 'text/csv', buffer: Buffer.from(mso) });
+    await until(async () => Object.keys(await rc.evaluate(() => DB.ecom.files)).length === 1);
+    await rc.click('.tab[data-ch="pos"]');
+    const both = 'Transaction ID,Date,Amount,Card Number,Store Name,Merchant Number,Channel\n' +
+      'K-78,2026-12-11,300,512345XXXXXX1111,Shop Y,1550000001,POS\n' +
+      'K-79,2026-12-11,999,512345XXXXXX9999,Shop Y,1550000001,POS\n' +
+      'W-1,2026-12-11,500,433333XXXXXX3333,Web A,4773000001,ECOMMERCE\n' +
+      'W-2,2026-12-11,700,433333XXXXXX4444,Web A,4773000001,ECOMMERCE\n';
+    await rc.setInputFiles('#iB', { name: 'flags-both.csv', mimeType: 'text/csv', buffer: Buffer.from(both) });
+    const strip = () => rc.textContent('#chsum');
+    check('both channels show apart after one upload', await until(async () => /POS · acc 120[\s\S]*Online · acc 73/.test(await strip()) && /New this upload/.test(await strip()), 10000), await strip());
+    check('POS card: 2 rows, 1 settled, 1 new', await until(async () => /POS · acc 120.*?Rows in file2.*?New this upload1.*?Already settled1/.test((await strip()))), await strip());
+    check('Online card: checked against Online statements only (1 settled)', /Online · acc 73.*?Rows in file2.*?New this upload2.*?Already settled1/.test((await strip())), await strip());
+    await rc.evaluate(() => window.scrollTo(0, 0)); await shot(rc, 'flags-pos-online');
+    check('the table shows every POS row, the seen one and the new one', await until(async () => (await rc.$$('#tb tr')).length === 2 && /New/.test(await rc.textContent('#tb')) && /Seen /.test(await rc.textContent('#tb'))), await rc.textContent('#tb'));
+    check('the new Online flags are saved under online', await until(() => ['tx:W-1', 'tx:W-2'].every((k) => DB.flags.some((f) => f.tool === 'rrn-check' && f.channel === 'online' && f.fkey === k))), DB.flags.map((f) => f.channel + ':' + f.fkey));
+    check('…with their result (W-1 settled, W-2 can’t judge yet)', await until(() => { const g = (k) => DB.flags.find((f) => f.channel === 'online' && f.fkey === k) || {}; return g('tx:W-1').status === 'found' && g('tx:W-2').status === 'open'; }), DB.flags.filter((f) => f.channel === 'online'));
+    /* the same file again: nothing new, but every row still shows with its result */
+    await rc.setInputFiles('#iB', { name: 'flags-both.csv', mimeType: 'text/csv', buffer: Buffer.from(both) });
+    check('re-upload: still every row, none new', await until(async () => /POS · acc 120.*?Rows in file2.*?New this upload0.*?Already settled1/.test((await strip())) && (await rc.$$('#tb tr')).length === 2), await strip());
+    await rc.selectOption('#seenf', 'new');
+    check('“New this upload only” then hides them all', await until(async () => /No flag matches/.test(await rc.textContent('#tb'))));
+    await rc.selectOption('#seenf', 'all');
+    await rc.click('#chsum .chc[data-ch="ecom"]');
+    check('the Online card opens the Online tab with its 2 rows', await until(async () => (await rc.getAttribute('.tab[data-ch="ecom"]', 'class')).includes('on') && (await rc.$$('#tb tr')).length === 2 && /Web A/.test(await rc.textContent('#tb'))), await rc.textContent('#tb'));
     check('no script errors in Flags Check', rc.errors.length === 0, rc.errors);
     await rc.close();
     await page.evaluate(() => { location.hash = 'backups'; });
