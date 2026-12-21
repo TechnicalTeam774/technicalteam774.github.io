@@ -10,9 +10,9 @@
   'use strict';
   var TOOL = 'nbe-online';
   var on = function () { return !!(window.KVault && KVault.on()); };
-  var MAP = { open: 'open', matched: 'found', finance: 'settled' };                       // this tool's words → the flags table's
+  var MAP = { open: 'open', matched: 'found', finance: 'settled', dropped: 'closed' };   // dropped = duplicate / PSP (js/drop-nbe.js)                       // this tool's words → the flags table's
   var BACK = { open: 'open', missing: 'open', found: 'matched', wrong_tx: 'matched', settled: 'finance' };
-  var RES = ['matchedAt', 'matchedBy', 'ktx', 'kmid', 'financeAt', 'financeBy'];
+  var RES = ['matchedAt', 'matchedBy', 'ktx', 'kmid', 'financeAt', 'financeBy', 'dropWhy', 'dupOf', 'droppedAt'];
   var fkey = function (k) { return k.slice(k.indexOf('|') + 1).slice(0, 200); };
   var busy = {}, again = {};
 
@@ -27,7 +27,10 @@
       Object.keys(reg).forEach(function (k) {
         var x = reg[k]; if (x.ch !== ch) return;
         var key = fkey(k), d = db[key], st = MAP[x.state] || 'open'; mine[key] = 1;
-        if (d && d.status === 'closed') { if (x.synced !== st) { x.synced = st; dirty = true; } return; }   // archived and closed: never sent again
+        if (d && d.status === 'closed') {                                                               // archived and closed: never sent again
+          if (x.state === 'open' && d.result && d.result.dropWhy) { x.state = 'dropped'; RES.forEach(function (f) { if (d.result[f] !== undefined) x[f] = d.result[f]; }); dirty = true; }   // someone left it out
+          if (x.synced !== st) { x.synced = st; dirty = true; } return;
+        }
         if (d && d.status !== st && x.synced === st) {                                                     // someone else changed it
           x.state = BACK[d.status] || 'open'; RES.forEach(function (f) { if (d.result && d.result[f] !== undefined) x[f] = d.result[f]; });
           x.synced = d.status; dirty = true; return;
@@ -46,7 +49,7 @@
       });
       if (add.length) await KVault.addFlags(TOOL, ch, add);
       if (chg.length) await KVault.setFlags(TOOL, ch, chg);
-      if (dirty) { NBE.lsSet(NBE.NM, reg); if (window.NBE && NBE.refresh) NBE.refresh(); }
+      if (dirty) { NBE.lsSet(NBE.NM, reg); if (window.NBDROP) NBDROP.clean(); if (window.NBE && NBE.refresh) NBE.refresh(); }
     } catch (e) { console.error('NBE flags', e); }
     finally { busy[ch] = false; if (again[ch]) { again[ch] = false; sync(ch); } }
   }

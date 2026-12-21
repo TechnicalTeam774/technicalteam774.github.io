@@ -496,7 +496,7 @@ function nbeCasesTable(cases) {
 /** NBE not matched: Kashier's NOT_MATCHED transactions, until they are matched and sent to Finance */
 function nbeNmTable(nm) {
   var c = function (v) { return typeof v === 'number' ? v / 100 : ''; }, t = function (v) { return v ? KFO.cairo(v) : ''; };
-  var ST = { open: 'Searching', matched: 'Matched', finance: 'Sent to Finance' };
+  var ST = { open: 'Searching', matched: 'Matched', finance: 'Sent to Finance', dropped: 'Left out (duplicate / PSP)' };
   return { head: ['Channel', 'Statement date', 'MID', 'Merchant', 'Card', 'Trans. date', 'Approval', 'Amount (EGP)', 'Net (EGP)', 'Status', 'Kashier transaction', 'Kashier row ID', 'Found (Cairo)', 'Matched (Cairo)', 'Sent to Finance (Cairo)', 'By'],
     money: ['Amount (EGP)', 'Net (EGP)'],
     rows: Object.keys(nm || {}).sort().map(function (k) {
