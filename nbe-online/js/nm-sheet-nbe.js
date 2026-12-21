@@ -74,6 +74,14 @@
     S.busy = false; window.NBE.refresh(); return added;
   }
 
+  /* duplicates / PSP rows left out of the list (js/drop-nbe.js) */
+  function dropLine(ch, fm) {
+    if (!window.NBDROP) return '';
+    var d = window.NBDROP.summary(ch), p = [];
+    if (d.dup.n) p.push(d.dup.n + ' duplicate' + (d.dup.n > 1 ? 's' : '') + ' (' + fm(d.dup.t) + ')');
+    if (d.psp.n) p.push(d.psp.n + ' PSP (' + fm(d.psp.t) + ')');
+    return p.length ? '<div class="k-sm k-faint" style="margin-top:12px">Left out, not chased: ' + p.join(' · ') + '.</div>' : '';
+  }
   /* the totals card in Follow-up */
   function card(ch) {
     var all = window.NBE.nmRows(ch), open = all.filter(function (x) { return x.state === 'open'; }), wait = pending(ch).length;
@@ -87,7 +95,7 @@
     h += '<div class="k-card-b"><div class="k-stats">' +
       '<div class="k-stat"><div class="k-k">All not matched</div><div class="k-v">' + all.length + '</div><div class="k-m">' + fm(tot) + '</div></div>' +
       '<div class="k-stat"><div class="k-k">Still searching</div><div class="k-v">' + open.length + '</div><div class="k-m">' + fm(ot) + '</div></div>' +
-      '<div class="k-stat"><div class="k-k">Not in the sheet yet</div><div class="k-v">' + wait + '</div><div class="k-m">' + (wait ? 'press Send to the sheet' : 'all in the sheet') + '</div></div></div></div>';
+      '<div class="k-stat"><div class="k-k">Not in the sheet yet</div><div class="k-v">' + wait + '</div><div class="k-m">' + (wait ? 'press Send to the sheet' : 'all in the sheet') + '</div></div></div>' + dropLine(ch, fm) + '</div>';
     h += '<div class="k-tablewrap"><table class="k-table"><thead><tr><th>Statement</th><th class="k-n">Not matched</th><th class="k-n">Total (EGP)</th><th class="k-n">Still searching</th><th class="k-n">Searching total (EGP)</th></tr></thead><tbody>' +
       Object.keys(byDay).sort().reverse().map(function (d) { var b = byDay[d]; return '<tr><td>' + esc(window.NBE.dd(d)) + '</td><td class="k-n">' + b.n + '</td><td class="k-n">' + fm(b.t) + '</td><td class="k-n">' + b.o + '</td><td class="k-n">' + fm(b.ot) + '</td></tr>'; }).join('') +
       '</tbody></table></div>';

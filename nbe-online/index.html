@@ -279,7 +279,7 @@ var exclList = function () { var v = lsGet(EXCL, null); return Array.isArray(v) 
 var exclSet = function () { var o = {}; exclList().forEach(function (m) { var k = nmid(m); if (k) o[k] = 1; }); return o; };
 async function exclLoad() {
   if (!(window.KDB && KDB.session())) return;
-  try { var r = await KDB.select('shared', { select: 'value', tool: 'eq.nbe-online', key: 'eq.excluded-mids' }); if (r && r[0] && Array.isArray(r[0].value)) { var was = JSON.stringify(exclList()); lsSet(EXCL, r[0].value); if (was !== JSON.stringify(r[0].value)) { S.memo = null; if (S.tab === 'rec') render(); } } } catch (e) {}
+  try { var r = await KDB.select('shared', { select: 'value', tool: 'eq.nbe-online', key: 'eq.excluded-mids' }); if (r && r[0] && Array.isArray(r[0].value)) { var was = JSON.stringify(exclList()); lsSet(EXCL, r[0].value); if (was !== JSON.stringify(r[0].value)) { S.memo = null; if (S.tab === 'rec') render(); if (window.NBDROP) NBDROP.clean(); } } } catch (e) {}
 }
 
 /* ---------------------------- reading ---------------------------- */
@@ -320,7 +320,7 @@ var ALIAS = {
   batch: ['transbatchno', 'transactionbatchno'], appr: ['transapprovalno', 'transactionapprovalno', 'approvalno', 'approvalcode'],
   amt: ['transamount', 'transactionamount'], comm: ['transcommission', 'transactioncommission'],
   net: ['transnetvalue', 'transactionnetvalue'], statNet: ['stattotalnetbalance'],
-  kid: ['id'], kmid: ['merchantid'], ktx: ['kashiertransactionid'], status: ['status']
+  kid: ['id'], kmid: ['merchantid'], ktx: ['kashiertransactionid'], status: ['status'], cmt: ['comments', 'comment']
 };
 /* the installment (TKST) file as NBE sends it: MerName, Add1, StatDate, MerNo_Mer4, Curency, CardHolderNo, TransDate, BatchNo, ApprovalNo, Amount, Commission, NetValue, TotalBal.
    One total line per MID (name, address, TotalBal) above its transactions. Read only when the merchant statement headers are not there. */
@@ -692,7 +692,7 @@ async function downloadBuild() {
 
 /* ======================= 2 · reconciliation ======================= */
 function msTx(ch) {
-  var C = CH[ch], out = { tx: [], notes: [], kashier: false, outside: 0, nodate: 0, dupTx: 0, excl: {} }, ex = exclSet();
+  var C = CH[ch], out = { tx: [], notes: [], kashier: false, outside: 0, nodate: 0, dupTx: 0, excl: {}, drop: [] }, ex = exclSet();
   var ids = {};
   S.f[ch].rm.forEach(function (fe) {
     if (!fe.data) return;
@@ -715,6 +715,9 @@ function msTx(ch) {
       var st = String(sv(g('status'))).toUpperCase().replace(/[\s-]+/g, '_');
       var kmid = String(sv(g('kmid'))), nm = isK && (st === 'NOT_MATCHED' || !kmid || !kt);
       var nmName = String(sv(g('name')));
+      /* duplicates and PSP rows Kashier marked (Comments) or the team already knows (js/drop-nbe.js) */
+      var cmt = String(sv(g('cmt'))), dw = nm && window.NBDROP ? NBDROP.why(kid, cmt) : '';
+      if (dw) { out.drop.push({ why: dw, kid: kid, mid: midRaw, sd: sd, net: cents(g('net')), cmt: !!NBDROP.fromComment(cmt) }); continue; }
       var dupAt = idk && ids[idk] !== undefined ? ids[idk] : -1;
       if (dupAt >= 0) { out.dupTx++; if (!(out.tx[dupAt].nm && !nm)) continue; }   /* the same Kashier row twice: keep the matched copy */
       var tx = { sd: sd, mid: mid, midRaw: midRaw, bname: isK ? (nm ? nmName : '') : nmName, kname: isK && !nm ? nmName : '', kmid: kmid, ktx: kt, kid: kid, status: st, nm: nm,
@@ -723,6 +726,13 @@ function msTx(ch) {
       if (dupAt >= 0) out.tx[dupAt] = tx; else { if (idk) ids[idk] = out.tx.length; out.tx.push(tx); }
     }
   });
+  if (window.NBDROP) {
+    var fd = NBDROP.fileDups(out.tx); out.tx = fd.keep;
+    fd.dropped.forEach(function (t) { out.drop.push({ why: 'dup', kid: t.kid, mid: t.midRaw, sd: t.sd, net: t.net }); });
+    NBDROP.learn(out.drop.filter(function (d) { return d.cmt; }));
+    var dn = { dup: [0, 0], psp: [0, 0] }; out.drop.forEach(function (d) { dn[d.why][0]++; dn[d.why][1] += d.net; });
+    if (out.drop.length) out.notes.push(['info', 'Left out of Kashier’s not matched: ' + [['dup', 'duplicate'], ['psp', 'PSP']].filter(function (w) { return dn[w[0]][0]; }).map(function (w) { var v = dn[w[0]]; return v[0] + ' ' + w[1] + ' row' + (v[0] > 1 ? 's' : '') + ' · ' + fm(v[1]); }).join(' — ') + '.']);
+  }
   var sci = out.tx.filter(function (t) { return /^\d(\.\d+)?E\+?\d+$/i.test(t.appr); }).length;
   if (sci) out.notes.push(['warn', sci + ' approval code' + (sci > 1 ? 's look' : ' looks') + ' like 9.38E+04: the file was opened and saved in Excel, which cut the digits. Ask for Kashier’s export as it came.']);
   if (out.dupTx) out.notes.push(['warn', out.dupTx + ' transaction(s) appeared twice (same Kashier row ID) and were counted once' + (out.tx.length ? ' — the matched copy is kept' : '') + '.']);
@@ -1029,6 +1039,7 @@ function saveNm(ch, ms) {
   });
   if (dirty) { lsSet(NM, reg); renderBadges(); if (window.NV) NV.sync(ch); }
   logs.forEach(function (x) { KFO.log(x[0], x[1]); });
+  if (window.NBDROP) NBDROP.clean();
   if (Object.keys(fresh).length && window.NMS) NMS.sync(ch, false);
 }
 /* what the bank email needs later: the bank lines, or the statement rows as they came (JSON text) */
@@ -1080,7 +1091,7 @@ function saveRuns(ch, res) {
   if (dirty.runs || dirty.cases) renderBadges();
 }
 var caseList = function (ch) { var cs = lsGet(CASES, {}) || {}; return Object.keys(cs).map(function (k) { var c = cs[k]; c.key = k; return c; }).filter(function (c) { return (!ch || c.ch === ch) && c.state !== 'void'; }); };
-var nmList = function (ch) { var r = lsGet(NM, {}) || {}; return Object.keys(r).map(function (k) { var x = r[k]; x.key = k; return x; }).filter(function (x) { return !ch || x.ch === ch; }); };
+var nmList = function (ch) { var r = lsGet(NM, {}) || {}; return Object.keys(r).map(function (k) { var x = r[k]; x.key = k; return x; }).filter(function (x) { return (!ch || x.ch === ch) && x.state !== 'dropped'; }); };   /* duplicates / PSP left out (js/drop-nbe.js) */
 function lateCount(ch) {
   var now = Date.now();
   return { cases: caseList(ch).filter(function (c) { return c.state === 'open' && now - c.found > LATE_OPEN; }).length, open: caseList(ch).filter(function (c) { return c.state === 'open'; }).length, chase: caseList(ch).filter(function (c) { return c.state === 'sent' && now - c.sentAt > CHASE_SENT; }).length, nm: nmList(ch).filter(function (x) { return x.state === 'open'; }).length };
@@ -1261,7 +1272,7 @@ $('setSave').onclick = function () {
   lsSet(SETTINGS, st);
   var xl = uniq($('sExcl').value.split(/[\s,;]+/).map(function (x) { return x.trim().toUpperCase(); }).filter(Boolean)), xChanged = JSON.stringify(xl) !== JSON.stringify(exclList());
   if (xChanged) {
-    lsSet(EXCL, xl); S.memo = null; KFO.log('MIDs left out of reconciliation', xl.join(', ') || '(none)');
+    lsSet(EXCL, xl); S.memo = null; KFO.log('MIDs left out of reconciliation', xl.join(', ') || '(none)'); if (window.NBDROP) NBDROP.clean();
     var ses = KFO.session(), team = ses && (ses.role === 'Owner' || ses.role === 'Admin') && window.KDB && KDB.session();
     if (team) KDB.upsert('shared', [{ tool: 'nbe-online', key: 'excluded-mids', value: xl }], 'tool,key').then(function () { KFO.toast('Saved for the team'); }, function (e) { KFO.toast('Saved in this browser only: ' + e.message, 'warn'); });
   }
@@ -1327,7 +1338,7 @@ Object.keys(ZONES).forEach(function (z) {
 (function whoAmI() { var s = KFO.session(); $('who').textContent = s ? s.email : ''; })();
 KFO.mountToggles('#toggles', { lang: false });
 migrate();
-window.NBE = { addFiles: addFiles, files: F, lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, openMail: openMail, markSent: markSent, saved: function (c) { return (ST.list[c] || []).concat(Object.keys((ST.arc || {})[c] || {}).map(function (d) { return { sdate: d }; })); }, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, nmRows: function (c) { return nmList(c); }, nmResolve: function (keys) { var reg = lsGet(NM, {}) || {}, t = Date.now(), n = 0; keys.forEach(function (k) { if (reg[k] && reg[k].state === 'open') { reg[k].state = 'resolved'; reg[k].resolvedAt = t; reg[k].resolvedBy = who(); n++; } }); if (n) { lsSet(NM, reg); KFO.log('Not matched → resolved', n + ' transaction' + (n > 1 ? 's' : '')); } renderBadges(); if (S.tab === 'follow') renderFollow(); return n; }, nmMark: function (keys, y) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) { reg[k].sheetAt = t; reg[k].sheetY = y; } }); lsSet(NM, reg); }, setCh: setCh, setTab: setTab, nmid: nmid, pdate: pdate, cents: cents };
+window.NBE = { addFiles: addFiles, files: F, lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, openMail: openMail, markSent: markSent, saved: function (c) { return (ST.list[c] || []).concat(Object.keys((ST.arc || {})[c] || {}).map(function (d) { return { sdate: d }; })); }, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, nmRows: function (c) { return nmList(c); }, nmResolve: function (keys) { var reg = lsGet(NM, {}) || {}, t = Date.now(), n = 0; keys.forEach(function (k) { if (reg[k] && reg[k].state === 'open') { reg[k].state = 'resolved'; reg[k].resolvedAt = t; reg[k].resolvedBy = who(); n++; } }); if (n) { lsSet(NM, reg); KFO.log('Not matched → resolved', n + ' transaction' + (n > 1 ? 's' : '')); } renderBadges(); if (S.tab === 'follow') renderFollow(); return n; }, nmMark: function (keys, y) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) { reg[k].sheetAt = t; reg[k].sheetY = y; } }); lsSet(NM, reg); }, setCh: setCh, setTab: setTab, nmid: nmid, exclSet: exclSet, pdate: pdate, cents: cents };
 var t0 = 'build', c0 = 'online';
 try { t0 = sessionStorage.getItem('nbe.tab') || 'build'; c0 = sessionStorage.getItem('nbe.ch') || (location.hash === '#pos' ? 'pos' : 'online'); } catch (e) {}
 S.ch = CH[c0] ? c0 : 'online';
@@ -1338,5 +1349,6 @@ setTab(['build', 'rec', 'follow', 'flags', 'hist'].indexOf(t0) >= 0 ? t0 : 'buil
 <script src="js/search-nbe.js"></script>
 <script src="js/bs-nbe.js"></script>
 <script src="js/rtn-nbe.js"></script>
+<script src="js/drop-nbe.js"></script>
 </body>
 </html>
