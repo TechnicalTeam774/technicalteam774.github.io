@@ -65,6 +65,7 @@ const BANK = 'Transaction Date,Value Date,Transaction Reference No.,Description,
     await page.setInputFiles('#fRm', { name: 'rec.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(b64, 'base64') });
     await page.setInputFiles('#fBk', { name: 'bank.csv', mimeType: 'text/csv', buffer: Buffer.from(BANK) });
     check('the weekend card shows above the day cards', await until(async () => !!(await page.$('#nbWkCard'))), (await page.textContent('#rOut')).slice(0, 600));
+    check('days never reconciled before: no "already reconciled" note', !(await page.$('#nbDone')));
     const W = await page.evaluate(() => { const w = NBWK.last(); const o = {}; w.lines.forEach((l) => { o[l.mid.slice(-3)] = { st: l.st, ms: l.ms, bank: l.bank, name: !!l.nameOff, hint: l.hint }; }); return { days: w.days, ms: w.msNet, bank: w.bankNet, tied: w.tied, vds: w.vds, o }; });
     check('three statement dates with value dates 10, 11, 12 Dec', W.days === 3 && W.vds.join() === '2030-12-10,2030-12-11,2030-12-12', W);
     check('totals: statements 487.00, bank 417.00, and they tie to the day cards', W.ms === 48700 && W.bank === 41700 && W.tied, W);
@@ -78,6 +79,15 @@ const BANK = 'Transaction Date,Value Date,Transaction Reference No.,Description,
     check('the day cards stay below (one per statement date)', /Day by day/.test(txt) && (txt.match(/POS statement/g) || []).length >= 3, txt.slice(0, 300));
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#wkXl')]);
     check('the weekend results download as Excel', /^NBE POS weekend recon 2030-12-11 to 2030-12-13\.xlsx$/.test(dl.suggestedFilename()), dl.suggestedFilename());
+
+    console.log('A day reconciled before');
+    check('the reconciliation of the 3 days was saved', await page.evaluate(() => { const r = NBE.lsGet('nbe.runs', {}); return !!(r['pos|2030-12-11'] && r['pos|2030-12-12'] && r['pos|2030-12-13']); }));
+    await page.evaluate(() => { const r = NBE.lsGet('nbe.runs', {}); r['pos|2030-12-14'] = { ch: 'pos', sd: '2030-12-14', ok: 5, mids: 5, unpaid: 0, diff: 0, bankOnly: 0, by: 'sara@example.com', at: Date.now() }; NBE.lsSet('nbe.runs', r); NBE.state.f.pos.rm = []; NBE.render(); });
+    await page.setInputFiles('#fRm', { name: 'rec-again.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(b64, 'base64') });
+    check('loading the same days again says they were reconciled, and the next day not done (15 Dec, 14 Dec was done by Sara)', await until(async () => { const t = await page.textContent('#rOut'); return /Already reconciled: 11 Dec 2030 \(1\/2 MIDs matched, 1 to follow up/.test(t) && /Work on the next day: 15 Dec 2030/.test(t); }), (await page.textContent('#rOut')).slice(0, 500));
+    check('the Merchant statement tab says the same for a day loaded there', await page.evaluate(() => /Work on the next day/.test(NBDONE.html('pos', ['2030-12-14'])) && /15 Dec 2030/.test(NBDONE.html('pos', ['2030-12-14']))));
+    check('a day not done yet gets no note', await page.evaluate(() => NBDONE.html('pos', ['2030-12-15']) === ''));
+    check('the note stays after the page saves the new reconciliation', await page.evaluate(() => { NBE.render(); return !!document.getElementById('nbDone'); }));
 
     console.log('One day only');
     await page.evaluate(() => { NBE.state.f.pos.rm = NBE.state.f.pos.rm.slice(0, 0); NBE.render(); });
