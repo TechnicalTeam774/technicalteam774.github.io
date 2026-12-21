@@ -95,6 +95,9 @@
   /* merchant-statement lines the bank did not pay, in the statement's own columns */
   var KCOL = { kid: 1, kmid: 1, ktx: 1, status: 1 };
   function msRows(sd, lines) {
+    /* the bank's own statement file was used: its lines for these MIDs, as they came (all columns, total lines too) */
+    var W = lines.map(function (L) { return L.whole || (window.NBE.asCame ? window.NBE.asCame(L) : null); });
+    if (W.length && W.every(function (w) { return w; })) return [W[0].head].concat.apply([W[0].head], W.map(function (w) { return w.rows; }));
     var first = null; lines.some(function (L) { return (L.tx || []).some(function (t) { if (t.row && t.head && t.m) { first = t; return true; } }); });
     if (first) {
       var ms = Object.keys(first.m).filter(function (k) { return !KCOL[k]; }).map(function (k) { return first.m[k]; });
@@ -134,7 +137,7 @@
   /* a follow-up from an earlier day: its saved bank lines or statement rows */
   function fromCase(c) {
     var d = {}; try { d = JSON.parse(c.det || '{}') || {}; } catch (e) {}
-    return { mid: c.mid, raw: c.raw, bname: c.name, ms: c.ms, bank: c.bank, credits: d.credits || [],
+    return { mid: c.mid, raw: c.raw, bname: c.name, ms: c.ms, bank: c.bank, credits: d.credits || [], whole: d.whole || null,
       tx: (d.rows || []).map(function (r) { return { row: r, head: d.head, m: d.m }; }) };
   }
   function planFor(cases) {

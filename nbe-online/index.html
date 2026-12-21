@@ -717,7 +717,7 @@ function msTx(ch) {
       if (dupAt >= 0) { out.dupTx++; if (!(out.tx[dupAt].nm && !nm)) continue; }   /* the same Kashier row twice: keep the matched copy */
       var tx = { sd: sd, mid: mid, midRaw: midRaw, bname: isK ? (nm ? nmName : '') : nmName, kname: isK && !nm ? nmName : '', kmid: kmid, ktx: kt, kid: kid, status: st, nm: nm,
         card: String(sv(g('card'))), td: pdate(g('tdate'), tdMdy), appr: String(sv(g('appr')) !== '' ? sv(g('appr')) : sv(g('batch'))), amt: cents(g('amt')), net: cents(g('net')), cur: String(sv(g('cur'))),
-        row: row, head: t.rows[t.hi], m: m };   /* the statement row as it came, for the bank email */
+        row: row, head: t.rows[t.hi], m: m, src: raw && !isK ? t.rows : null };   /* the statement row as it came, for the bank email (src: the bank's own file, whole) */
       if (dupAt >= 0) out.tx[dupAt] = tx; else { if (idk) ids[idk] = out.tx.length; out.tx.push(tx); }
     }
   });
@@ -1037,12 +1037,22 @@ function saveNm(ch, ms) {
   if (window.NBDROP) NBDROP.clean();
   if (Object.keys(fresh).length && window.NMS) NMS.sync(ch, false);
 }
+/* a MID's lines in the bank's own merchant statement file, exactly as they came: every column, the MID's
+   total line included, in the file's order (only when step 2 was given the bank's file, not Kashier's export) */
+function asCame(l) {
+  var t0 = (l.tx || []).filter(function (t) { return t.src; })[0]; if (!t0) return null;
+  var srcs = []; l.tx.forEach(function (t) { if (t.src && srcs.indexOf(t.src) < 0) srcs.push(t.src); });
+  var rows = [];
+  srcs.forEach(function (src) { var hi = src.indexOf(t0.head); for (var r = (hi < 0 ? 0 : hi + 1); r < src.length; r++) { var v = cellAt(src[r], t0.m.mid); if (v != null && sv(v) !== '' && nmid(sv(v)) === l.mid) rows.push(src[r].map(function (x) { return x instanceof Date ? KFO.dmy(x) : x; })); } });
+  return rows.length ? { head: t0.head.slice(), rows: rows } : null;
+}
 /* what the bank email needs later: the bank lines, or the statement rows as they came (JSON text) */
 function caseDetail(l) {
   var d = {};
   if (l.st === 'bank' || l.st === 'diff') d.credits = l.credits.map(function (c) { return { td: c.td, vd: c.vd, ref: c.ref, desc: c.desc, amt: c.amt, dc: c.dc, cur: c.cur }; });
-  var t0 = l.tx.filter(function (t) { return t.row && t.head; })[0];
-  if (l.st === 'unpaid' && t0) { d.head = t0.head; d.m = t0.m; d.rows = l.tx.filter(function (t) { return t.row; }).map(function (t) { return t.row.map(function (v) { return v instanceof Date ? KFO.dmy(v) : v; }); }); }
+  var t0 = l.tx.filter(function (t) { return t.row && t.head; })[0], W = l.st === 'unpaid' ? asCame(l) : null;
+  if (W) { d.whole = W; }
+  else if (l.st === 'unpaid' && t0) { d.head = t0.head; d.m = t0.m; d.rows = l.tx.filter(function (t) { return t.row; }).map(function (t) { return t.row.map(function (v) { return v instanceof Date ? KFO.dmy(v) : v; }); }); }
   return JSON.stringify(d);
 }
 function saveRuns(ch, res) {
@@ -1306,7 +1316,7 @@ Object.keys(ZONES).forEach(function (z) {
 (function whoAmI() { var s = KFO.session(); $('who').textContent = s ? s.email : ''; })();
 KFO.mountToggles('#toggles', { lang: false });
 migrate();
-window.NBE = { addFiles: addFiles, files: F, lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, openMail: openMail, markSent: markSent, saved: function (c) { return (ST.list[c] || []).concat(Object.keys((ST.arc || {})[c] || {}).map(function (d) { return { sdate: d }; })); }, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, nmRows: function (c) { return nmList(c); }, nmResolve: function (keys) { var reg = lsGet(NM, {}) || {}, t = Date.now(), n = 0; keys.forEach(function (k) { if (reg[k] && reg[k].state === 'open') { reg[k].state = 'resolved'; reg[k].resolvedAt = t; reg[k].resolvedBy = who(); n++; } }); if (n) { lsSet(NM, reg); KFO.log('Not matched → resolved', n + ' transaction' + (n > 1 ? 's' : '')); } renderBadges(); if (S.tab === 'follow') renderFollow(); return n; }, nmMark: function (keys, y) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) { reg[k].sheetAt = t; reg[k].sheetY = y; } }); lsSet(NM, reg); }, setCh: setCh, setTab: setTab, nmid: nmid, exclSet: exclSet, pdate: pdate, cents: cents };
+window.NBE = { addFiles: addFiles, files: F, lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, openMail: openMail, markSent: markSent, asCame: asCame, saved: function (c) { return (ST.list[c] || []).concat(Object.keys((ST.arc || {})[c] || {}).map(function (d) { return { sdate: d }; })); }, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, nmRows: function (c) { return nmList(c); }, nmResolve: function (keys) { var reg = lsGet(NM, {}) || {}, t = Date.now(), n = 0; keys.forEach(function (k) { if (reg[k] && reg[k].state === 'open') { reg[k].state = 'resolved'; reg[k].resolvedAt = t; reg[k].resolvedBy = who(); n++; } }); if (n) { lsSet(NM, reg); KFO.log('Not matched → resolved', n + ' transaction' + (n > 1 ? 's' : '')); } renderBadges(); if (S.tab === 'follow') renderFollow(); return n; }, nmMark: function (keys, y) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) { reg[k].sheetAt = t; reg[k].sheetY = y; } }); lsSet(NM, reg); }, setCh: setCh, setTab: setTab, nmid: nmid, exclSet: exclSet, pdate: pdate, cents: cents };
 var t0 = 'build', c0 = 'online';
 try { t0 = sessionStorage.getItem('nbe.tab') || 'build'; c0 = sessionStorage.getItem('nbe.ch') || (location.hash === '#pos' ? 'pos' : 'online'); } catch (e) {}
 S.ch = CH[c0] ? c0 : 'online';

@@ -706,6 +706,20 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     const bk = byName['Missing NBE POS 09 Dec-26.xlsx'], un = byName['Unsettled NBE POS 09 Dec-26.xlsx'];
     check('missing-from-statement file: the bank line with its reference', bk && JSON.stringify(bk[0][1]) === JSON.stringify(['2026-12-09', '2026-12-08', '7829275263430153', 'Credit Batch EOD File-SHOP A 001555000088', 'EGP', 158050.58, 'Cr']), bk);
     check('not-paid file: the statement row as it came, no Kashier columns', un && JSON.stringify(un[0]) === JSON.stringify([['Merchant Name', 'Statement Date', 'Merchant Number', 'Trans. Net Value'], ['SHOP C', '9 12 2026', 'MER001555758031', '23,724.00']]), un);
+    /* the bank's own statement file in step 2: the MID's lines go exactly as they came (every column, the total line too) */
+    const whole = await nb.evaluate(() => {
+      const head = ['Merchant Name', 'Merchant Address1', 'Merchant Address2', 'Statement Date', 'Merchant Number', 'Currency', 'Card Holder No.', 'Trans. Date', 'Trans. Batch No.', 'Trans. Approval No.', 'Terminal ID', ' RRN', ' ARN', ' Trans. Amount', 'Trans. Commission', 'Trans. Net Value', 'Stat. Total Value', 'Stat. Total Commission', 'Stat. Total Net Balance'];
+      const tot = ['SHOP C', '10 TEST ST', 'CAIRO', '9 12 2026', 'MER001555758031', 'EGP', '', '', '', '', '', '', '', '', '', '', '100', '2', '98'];
+      const tr = ['SHOP C', '', '', '9 12 2026', 'MER001555758031', 'EGP', '540725******9496', '8 12 2026', '27504', '209115', '30314681', '632611000336', '55450756326818500000000', '100', '2', '98', '', '', ''];
+      const other = ['SHOP Z', '', '', '9 12 2026', 'MER001555000003', 'EGP', '400000******0004', '8 12 2026', '1', '2', '3', '4', '5', '20', '0', '20', '', '', ''];
+      const src = [['NBE merchant statement'], head, tot, tr, other];
+      const m = { name: 0, sdate: 3, mid: 4, cur: 5, card: 6, tdate: 7, net: 15, statNet: 18 };
+      const L = { mid: '1555758031', raw: 'MER001555758031', tx: [{ row: tr, head: head, m: m, src: src }] };
+      const W = NBE.asCame(L);
+      return { W: W, rows: NBEMail.kinds['pos|unpaid'].tabs('2026-12-09', '2026-12-08', [L])[0].rows, saved: NBEMail.kinds['pos|unpaid'].tabs('2026-12-09', '2026-12-08', [NBEMail.fromCase({ mid: '1555758031', raw: 'MER001555758031', det: JSON.stringify({ whole: W }) })])[0].rows };
+    });
+    check('not-paid sheet from the bank’s own file: header + the MID’s total line + its transaction, all 19 columns, nothing else', whole.rows.length === 3 && whole.rows[0].length === 19 && whole.rows[1][16] === '100' && whole.rows[2][6] === '540725******9496' && !JSON.stringify(whole.rows).includes('SHOP Z'), whole.rows);
+    check('…and the same from a saved follow-up', JSON.stringify(whole.saved) === JSON.stringify(whole.rows), whole.saved);
     await nb.evaluate(() => { localStorage.removeItem('nbe.cases'); NBE.setTab('build'); });
     /* NBE Online refunds: "300.00 CR" goes to Kashier's tool as -300.00 */
     console.log('NBE refunds (CR)');
