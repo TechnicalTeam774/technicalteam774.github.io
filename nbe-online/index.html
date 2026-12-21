@@ -654,7 +654,7 @@ function renderBuild() {
   if (window.NBEMail) NBEMail.paintMissing();   /* a statement file added by hand closes its "didn’t arrive" day */
   var tot = b.mids.reduce(function (a, x) { a.n += x.n; a.amt += x.amt; a.comm += x.comm; a.net += x.net; return a; }, { n: 0, amt: 0, comm: 0, net: 0 });
   var nMs = b.mids.filter(function (x) { return x.kind === 'ms'; }), nTk = b.mids.filter(function (x) { return x.kind === 'tkst'; });
-  var sds = Object.keys(b.sdates).sort(), h = '';
+  var sds = Object.keys(b.sdates).sort(), h = window.NBDONE ? NBDONE.html(b.ch, sds, 'b|' + b.ch + '|' + F().ms.map(function (x) { return x.id; }).join()) : '';   /* done before? next day (js/done-nbe.js) */
   h += '<div class="k-stats">' +
     stat('Rows for upload', KFO.num(b.rows.length), C.tk ? nMs.reduce(function (a, x) { return a + x.n; }, 0) + ' merchant statement · ' + nTk.reduce(function (a, x) { return a + x.n; }, 0) + ' installments' : 'NBE POS') +
     stat('Net value', fm(tot.net), 'Amount ' + fm(tot.amt) + ' · commission ' + fm(tot.comm)) +
@@ -671,6 +671,7 @@ function renderBuild() {
   if (show.length < b.mids.length) h += '<tr><td colspan="7" class="k-sm k-faint">+ ' + (b.mids.length - show.length) + ' more MIDs in the file</td></tr>';
   h += '</tbody><tfoot><tr><td>Total</td><td></td><td></td><td class="k-n">' + KFO.num(tot.n) + '</td><td class="k-n">' + fm(tot.amt) + '</td><td class="k-n">' + fm(tot.comm) + '</td><td class="k-n">' + fm(tot.net) + '</td></tr></tfoot></table></div>' + (fold ? '</details>' : '') + '</div>';
   box.innerHTML = h;
+  if (window.NBDONE) NBDONE.wire(box);
   if ($('bDl')) $('bDl').onclick = downloadBuild;
 }
 function stat(k, v, m) { return '<div class="k-stat"><div class="k-k">' + esc(k) + '</div><div class="k-v">' + esc(v) + '</div><div class="k-m">' + esc(m || '') + '</div></div>'; }
@@ -866,14 +867,16 @@ function renderRec() {
   var memo = S.memo && S.memo.sig === sig ? S.memo : null;
   var ms = memo ? memo.ms : fz.rm.length ? msTx(ch) : null;
   if (ms && !memo) saveNm(ch, ms);
+  var done = ms && window.NBDONE ? NBDONE.html(ch, uniq(ms.tx.map(function (t) { return t.sd; })).sort(), 'r|' + ch + '|' + fz.rm.map(function (x) { return x.id; }).join()) : '';
   if (!fz.rm.length || !fz.bk.length) {
     S.memo = { sig: sig, ms: ms }; S.last = null;
-    box.innerHTML = (ms ? notesHtml(ms.notes) + nmNotice(ms) : '') + '<div class="k-card"><div class="k-card-b"><ol class="nb-steps">' +
+    box.innerHTML = done + (ms ? notesHtml(ms.notes) + nmNotice(ms) : '') + '<div class="k-card"><div class="k-card-b"><ol class="nb-steps">' +
       '<li>Add the ' + C.name + ' merchant statement after Kashier’s recon (its export has the Kashier MID and transaction IDs).</li>' +
       '<li>Add the NBE ' + C.name + ' bank statement that covers the next day.</li>' +
       '<li>Statement date D is matched with bank value date D − 1, MID by MID.</li></ol></div>' +
       (fz.rm.length || fz.bk.length ? '<div class="k-card-b" style="padding-top:0"><div class="k-note">Waiting for the ' + (fz.rm.length ? 'bank statement' : 'merchant statement') + '.</div></div>' : '') + '</div>';
     box.querySelectorAll('[data-gofollow]').forEach(function (b) { b.addEventListener('click', function () { S.nf = 'open'; setTab('follow'); }); });
+    if (window.NBDONE) NBDONE.wire(box);
     return;
   }
   var bk = memo && memo.bk ? memo.bk : bankData(ch), res = memo && memo.res ? memo.res : reconcile(ch, ms, bk);
@@ -882,7 +885,7 @@ function renderRec() {
   bk.meta.forEach(function (x) { if (x.from || x.to) notes.unshift(['info', 'Bank statement' + (x.acct ? ' for the account ending ' + esc(x.acct.slice(-4)) : '') + ': transactions from ' + dd(x.from) + ' to ' + dd(x.to) + '.']); });
   if (!ms.tx.length) notes.push(['bad', 'No NBE ' + C.name + ' rows found in the merchant statement.']);
   var vds = uniq(bk.lines.filter(function (c) { return c.inScope; }).map(function (c) { return c.vd; })).sort();
-  var h = notesHtml(notes);
+  var h = done + notesHtml(notes);
   if (window.NBWK) h += NBWK.html(S.last);   /* weekend: the days together (js/weekend-nbe.js) */
   res.forEach(function (R, ri) { h += dayCard(R, ri, vds); });
   if (res.length) h += '<div class="nb-actions"><button class="k-btn" type="button" id="rXl">Download results (Excel)</button><span class="k-sm k-faint">Summary, follow-up, all MIDs, not matched, other bank lines and the bank settlements.</span></div>';
@@ -890,6 +893,7 @@ function renderRec() {
   box.innerHTML = h;
   wireRec();
   if (window.NBWK) NBWK.wire();
+  if (window.NBDONE) NBDONE.wire(box);
   if (window.NBR) NBR.paint(S.last);
   if (window.NBRTN) NBRTN.paint(S.last);
   if (!memo || !memo.res) saveRuns(ch, res);
@@ -1360,5 +1364,6 @@ setTab(['build', 'rec', 'follow', 'flags', 'hist'].indexOf(t0) >= 0 ? t0 : 'buil
 <script src="js/rtn-nbe.js"></script>
 <script src="js/drop-nbe.js"></script>
 <script src="js/weekend-nbe.js"></script>
+<script src="js/done-nbe.js"></script>
 </body>
 </html>

@@ -69,11 +69,18 @@
       if (got.ms.length) await addFiles('ms', got.ms);
       if (got.tk.length) await addFiles('tk', got.tk);
       loaded[c] = span; $('drvDay').value = day;
-      info('Loaded ' + span + ': ' + got.ms.length + ' statement file' + (got.ms.length === 1 ? '' : 's') + (PLAN[c].length > 1 ? ', ' + got.tk.length + ' installment file' + (got.tk.length === 1 ? '' : 's') : '') + ' (' + (auto ? 'by itself' : 'from Drive') + ').' + (none.length ? ' Nothing in Drive for ' + none.map(nice).join(', ') + '.' : ''));
+      info('Loaded ' + span + ': ' + got.ms.length + ' statement file' + (got.ms.length === 1 ? '' : 's') + (PLAN[c].length > 1 ? ', ' + got.tk.length + ' installment file' + (got.tk.length === 1 ? '' : 's') : '') + ' (' + (auto ? 'by itself' : 'from Drive') + ').' + (none.length ? ' Nothing in Drive for ' + none.map(nice).join(', ') + '.' : '') + doneTxt(c, days));
       if (window.KFO && KFO.log) KFO.log('Loaded from Drive', CH[c].name + ' · ' + (days.length > 1 ? days[0] + ' → ' + days[days.length - 1] : day) + ' · ' + (got.ms.length + got.tk.length) + ' files');
       return true;
     } catch (e) { console.error('drive', e); info('Could not read Drive: ' + (e.message || e)); return false; }
     finally { busy = false; $('drvGo').disabled = false; }
+  }
+  /* already reconciled? say so and name the next day (js/done-nbe.js) */
+  function doneTxt(c, days) {
+    if (!window.NBDONE) return '';
+    var s = NBDONE.status(c, days);
+    if (!s.done.length) return '';
+    return s.todo.length ? ' Already reconciled: ' + s.done.map(function (x) { return nice(x.sd); }).join(', ') + '.' : ' Already reconciled — work on ' + nice(s.next) + ' next.';
   }
   function paint() {
     $('drvCh').textContent = CH[S.ch].name;
@@ -88,5 +95,5 @@
   document.querySelectorAll('.nb-seg [data-ch]').forEach(function (b) { b.addEventListener('click', function () { setTimeout(auto, 30); }); });
   paint();
   D() && D().ready().then(function (ok) { if (ok) fillDays().then(auto, function (e) { info('Could not read Drive: ' + (e.message || e)); }); else auto(); });
-  window.NDrive = { load: load };
+  window.NDrive = { load: load, has: function (d) { return !!D() && DAYS.indexOf(d) >= 0; } };
 })();
