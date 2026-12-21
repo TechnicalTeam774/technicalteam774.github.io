@@ -31,7 +31,11 @@
   var parentMid = function (raw) { var d = String(raw || '').replace(/\D/g, ''); return d.length === 12 ? d.slice(0, 6) + d.slice(9) : String(raw || ''); };
 
   /* ---------- the emails, worded as the team writes them ---------- */
-  var SIGN = function () { var s = window.KFO && KFO.session(); return 'Regards,\n' + ((s && (s.name || s.email)) || ''); };
+  /* the sender's own signature, as it ends their emails (team data: bank-contacts.signatures[email]) */
+  var SIGN = function () {
+    var s = (window.KFO && KFO.session()) || {}, sig = ((M.contacts || {}).signatures || {})[String(s.email || '').toLowerCase()];
+    return sig || 'Regards,\n' + (s.name || s.email || '');
+  };
   var KINDS = {
     'online|bank': {
       title: 'Missing from merchant statement', subject: function (sd) { return 'Add Merchants to online daily statement - ' + long(sd); },
@@ -91,6 +95,9 @@
   /* merchant-statement lines the bank did not pay, in the statement's own columns */
   var KCOL = { kid: 1, kmid: 1, ktx: 1, status: 1 };
   function msRows(sd, lines) {
+    /* the bank's own statement file was used: its lines for these MIDs, as they came (all columns, total lines too) */
+    var W = lines.map(function (L) { return L.whole || (window.NBE.asCame ? window.NBE.asCame(L) : null); });
+    if (W.length && W.every(function (w) { return w; })) return [W[0].head].concat.apply([W[0].head], W.map(function (w) { return w.rows; }));
     var first = null; lines.some(function (L) { return (L.tx || []).some(function (t) { if (t.row && t.head && t.m) { first = t; return true; } }); });
     if (first) {
       var ms = Object.keys(first.m).filter(function (k) { return !KCOL[k]; }).map(function (k) { return first.m[k]; });
@@ -130,7 +137,7 @@
   /* a follow-up from an earlier day: its saved bank lines or statement rows */
   function fromCase(c) {
     var d = {}; try { d = JSON.parse(c.det || '{}') || {}; } catch (e) {}
-    return { mid: c.mid, raw: c.raw, bname: c.name, ms: c.ms, bank: c.bank, credits: d.credits || [],
+    return { mid: c.mid, raw: c.raw, bname: c.name, ms: c.ms, bank: c.bank, credits: d.credits || [], whole: d.whole || null,
       tx: (d.rows || []).map(function (r) { return { row: r, head: d.head, m: d.m }; }) };
   }
   function planFor(cases) {
@@ -155,7 +162,7 @@
 
   function paint() {
     var box = $('mailGm'); if (!box) return;
-    var diff = M.diffN ? '<div class="k-sm k-faint">' + M.diffN + ' MID' + (M.diffN > 1 ? 's' : '') + ' with an amount difference are not in these emails — use Copy message for them.</div>' : '';
+    var diff = M.diffN ? '<div class="k-sm k-faint">' + M.diffN + ' MID' + (M.diffN > 1 ? 's' : '') + ' with an amount difference ' + (M.diffN > 1 ? 'are' : 'is') + ' not in these emails (the team has no email for that case).</div>' : '';
     if (!M.plan.length) { box.innerHTML = diff || '<div class="k-sm k-faint">Nothing missing or unpaid on this day.</div>'; return; }
     var left = M.plan.filter(function (g) { return !g.sentAt; });
     var h = '<div class="k-row"><b style="font-size:13.5px">Emails to the bank, as the team sends them</b><span class="k-spacer"></span><span class="k-sm k-faint">Sent from your Gmail only after Confirm send.</span></div>';
@@ -164,6 +171,9 @@
         '<div class="k-sm k-faint">' + g.lines.length + ' MID' + (g.lines.length > 1 ? 's' : '') + ' · EGP ' + KFO.money(g.total / 100) + ' · attached: ' + esc(g.file) + '</div>' +
         '<div class="k-field"><label for="gmTo' + i + '">To</label><input id="gmTo' + i + '" data-gm="to" data-i="' + i + '" value="' + esc(g.to.join(', ')) + '" autocomplete="off"' + (g.sentAt ? ' disabled' : '') + '></div>' +
         '<div class="k-field"><label for="gmCc' + i + '">Cc</label><input id="gmCc' + i + '" data-gm="cc" data-i="' + i + '" value="' + esc(g.cc.join(', ')) + '" autocomplete="off"' + (g.sentAt ? ' disabled' : '') + '></div>' +
+        '<div class="k-field"><label for="gmBody' + i + '">Message</label><textarea id="gmBody' + i + '" data-gm="body" data-i="' + i + '" spellcheck="false" rows="9"' + (g.sentAt ? ' disabled' : '') + '>' + esc(g.body) + '</textarea></div>' +
+        '<div class="nb-actions"><button class="k-btn k-btn-sm" type="button" data-gmcopy="s" data-i="' + i + '">Copy subject</button><button class="k-btn k-btn-sm" type="button" data-gmcopy="b" data-i="' + i + '">Copy message</button>' +
+        '<button class="k-btn k-btn-sm" type="button" data-gmdl="' + i + '">Download ' + esc(g.file) + '</button></div>' +
         (g.sentAt ? '<div class="k-sm"><span class="k-badge k-badge-ok">Sent</span> ' + esc(KFO.cairo(g.sentAt)) + ' · <a href="' + esc(g.link) + '" target="_blank" rel="noopener">Open in Gmail</a></div>'
           : g.link ? '<div class="k-sm">Draft saved · <a href="' + esc(g.link) + '" target="_blank" rel="noopener">Open in Gmail</a></div>' : '') + '</div>';
     });
@@ -174,8 +184,15 @@
       '<button class="k-btn k-btn-primary" type="button" id="gmSend"' + (M.busy ? ' disabled' : '') + '>' + (M.busy === 'send' ? 'Sending…' : 'Send' + (left.length > 1 ? ' ' + left.length + ' emails' : '')) + '</button>' : '<span class="k-sm">All sent.</span>') + '</div>';
     box.innerHTML = h;
     box.querySelectorAll('[data-gm]').forEach(function (inp) {
-      inp.addEventListener('change', function () { var g = M.plan[+inp.getAttribute('data-i')]; g[inp.getAttribute('data-gm')] = list(inp.value); });
+      inp.addEventListener('change', function () { var g = M.plan[+inp.getAttribute('data-i')], k = inp.getAttribute('data-gm'); g[k] = k === 'body' ? inp.value : list(inp.value); });
     });
+    box.querySelectorAll('[data-gmcopy]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var g = M.plan[+b.getAttribute('data-i')], t = b.getAttribute('data-gmcopy') === 's' ? g.subject : g.body;
+        navigator.clipboard.writeText(t).then(function () { KFO.toast('Copied'); }, function () { KFO.toast('Could not copy — select the text and copy it', 'warn'); });
+      });
+    });
+    box.querySelectorAll('[data-gmdl]').forEach(function (b) { b.addEventListener('click', function () { sheetOf(M.plan[+b.getAttribute('data-gmdl')]); }); });
     if ($('gmGo')) $('gmGo').addEventListener('click', createAll);
     if ($('gmSave')) $('gmSave').addEventListener('click', saveContacts);
     if ($('gmSend')) $('gmSend').addEventListener('click', function () {
@@ -477,6 +494,11 @@
     M.nsBusy = false; paintMissing();
   }
 
+  /* one email's sheet, downloaded as it is attached: the bank statement lines (or statement rows) as they came */
+  function sheetOf(g) {
+    SHEET.write(g.kind.tabs(g.sd, g.vd, g.lines).map(function (t) { return { name: t.name, head: [], rows: t.rows, freeze: false, autofilter: false, plain: true }; }), g.file);
+    KFO.log('Bank sheet downloaded', window.NBE.CH[g.ch].name + ' ' + long(g.sd) + ' · ' + g.file + ' · ' + g.lines.length + ' MID' + (g.lines.length > 1 ? 's' : ''));
+  }
   /* the same sheets as the email attachments, downloaded: one file per kind */
   function download(cases) {
     var plan = planFor(cases), diffN = cases.filter(function (c) { return c.type === 'diff'; }).length;
@@ -489,5 +511,5 @@
     return plan.map(function (g) { return g.file; });
   }
 
-  window.NBEMail = { loadContacts: loadContacts, contacts: function () { return M.contacts; }, saveDraft: saveDraft, sendMail: sendMail, confirmHtml: confirmHtml, markArrived: markArrived, gmailToken: gmailToken, canSave: canSave, dbOn: dbOn, list: list, download: download, fromCase: fromCase,  paintMissing: paintMissing, noStatement: noStatement,  plan: plan, parentMid: parentMid, kinds: KINDS, planFor: planFor, mime: mime, _m: M, _setContacts: function (c) { M.contacts = c; M.loaded = true; } };
+  window.NBEMail = { loadContacts: loadContacts, contacts: function () { return M.contacts; }, sign: SIGN, saveDraft: saveDraft, sendMail: sendMail, confirmHtml: confirmHtml, markArrived: markArrived, gmailToken: gmailToken, canSave: canSave, dbOn: dbOn, list: list, download: download, fromCase: fromCase,  paintMissing: paintMissing, noStatement: noStatement,  plan: plan, parentMid: parentMid, kinds: KINDS, planFor: planFor, mime: mime, _m: M, _setContacts: function (c) { M.contacts = c; M.loaded = true; } };
 })();

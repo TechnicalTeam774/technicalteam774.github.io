@@ -199,13 +199,8 @@ body:not(.embedded){padding-bottom:60px}
 <dialog class="nb-dlg" id="mailDlg">
   <form method="dialog">
     <div class="k-row"><b style="font-size:15px">Email to the bank</b><span class="k-spacer"></span><span class="k-sm k-faint" id="mailCount"></span></div>
-    <div class="k-field"><label for="mailTo">To</label><input id="mailTo" type="email" multiple placeholder="bank contact email (saved for next time)" autocomplete="off"></div>
-    <div class="k-field"><label for="mailSub">Subject</label><input id="mailSub" autocomplete="off"></div>
-    <div class="k-field"><label for="mailBody">Message</label><textarea id="mailBody" spellcheck="false"></textarea></div>
     <div id="mailGm" class="nb-gmbox"></div>
     <div class="nb-actions">
-      <button class="k-btn" type="button" id="mailCopy">Copy message</button>
-      <button class="k-btn" type="button" id="mailOpen">Open in mail app</button>
       <span class="k-spacer"></span>
       <button class="k-btn" value="cancel">Close</button>
       <button class="k-btn k-btn-primary" type="button" id="mailSent">Mark as sent to the bank</button>
@@ -730,7 +725,7 @@ function msTx(ch) {
       if (dupAt >= 0) { out.dupTx++; if (!(out.tx[dupAt].nm && !nm)) continue; }   /* the same Kashier row twice: keep the matched copy */
       var tx = { sd: sd, mid: mid, midRaw: midRaw, bname: isK ? (nm ? nmName : '') : nmName, kname: isK && !nm ? nmName : '', kmid: kmid, ktx: kt, kid: kid, status: st, nm: nm,
         card: String(sv(g('card'))), td: pdate(g('tdate'), tdMdy), appr: String(sv(g('appr')) !== '' ? sv(g('appr')) : sv(g('batch'))), amt: cents(g('amt')), net: cents(g('net')), cur: String(sv(g('cur'))),
-        row: row, head: t.rows[t.hi], m: m };   /* the statement row as it came, for the bank email */
+        row: row, head: t.rows[t.hi], m: m, src: raw && !isK ? t.rows : null };   /* the statement row as it came, for the bank email (src: the bank's own file, whole) */
       if (dupAt >= 0) out.tx[dupAt] = tx; else { if (idk) ids[idk] = out.tx.length; out.tx.push(tx); }
     }
   });
@@ -1055,12 +1050,22 @@ function saveNm(ch, ms) {
   if (window.NBDROP) NBDROP.clean();
   if (Object.keys(fresh).length && window.NMS) NMS.sync(ch, false);
 }
+/* a MID's lines in the bank's own merchant statement file, exactly as they came: every column, the MID's
+   total line included, in the file's order (only when step 2 was given the bank's file, not Kashier's export) */
+function asCame(l) {
+  var t0 = (l.tx || []).filter(function (t) { return t.src; })[0]; if (!t0) return null;
+  var srcs = []; l.tx.forEach(function (t) { if (t.src && srcs.indexOf(t.src) < 0) srcs.push(t.src); });
+  var rows = [];
+  srcs.forEach(function (src) { var hi = src.indexOf(t0.head); for (var r = (hi < 0 ? 0 : hi + 1); r < src.length; r++) { var v = cellAt(src[r], t0.m.mid); if (v != null && sv(v) !== '' && nmid(sv(v)) === l.mid) rows.push(src[r].map(function (x) { return x instanceof Date ? KFO.dmy(x) : x; })); } });
+  return rows.length ? { head: t0.head.slice(), rows: rows } : null;
+}
 /* what the bank email needs later: the bank lines, or the statement rows as they came (JSON text) */
 function caseDetail(l) {
   var d = {};
   if (l.st === 'bank' || l.st === 'diff') d.credits = l.credits.map(function (c) { return { td: c.td, vd: c.vd, ref: c.ref, desc: c.desc, amt: c.amt, dc: c.dc, cur: c.cur }; });
-  var t0 = l.tx.filter(function (t) { return t.row && t.head; })[0];
-  if (l.st === 'unpaid' && t0) { d.head = t0.head; d.m = t0.m; d.rows = l.tx.filter(function (t) { return t.row; }).map(function (t) { return t.row.map(function (v) { return v instanceof Date ? KFO.dmy(v) : v; }); }); }
+  var t0 = l.tx.filter(function (t) { return t.row && t.head; })[0], W = l.st === 'unpaid' ? asCame(l) : null;
+  if (W) { d.whole = W; }
+  else if (l.st === 'unpaid' && t0) { d.head = t0.head; d.m = t0.m; d.rows = l.tx.filter(function (t) { return t.row; }).map(function (t) { return t.row.map(function (v) { return v instanceof Date ? KFO.dmy(v) : v; }); }); }
   return JSON.stringify(d);
 }
 function saveRuns(ch, res) {
@@ -1195,40 +1200,14 @@ function wireFollow(shown) {
 }
 
 /* ---------------------------- email ---------------------------- */
-function emailText(ch, list) {
-  var acct = settings().acct[ch], vds = uniq(list.map(function (c) { return c.vd; })).sort();
-  var subject = 'NBE ' + CH[ch].name + ' settlements — value date ' + vds.map(dmy).join(', ');
-  var L = ['Dear NBE team,', '', 'Please check the following ' + CH[ch].name + ' settlements' + (acct ? ' on our account ending ' + acct : '') + ':', ''];
-  vds.forEach(function (vd) {
-    if (vds.length > 1) L.push('Value date ' + dmy(vd) + ':', '');
-    var g = { unpaid: [], bank: [], diff: [] };
-    list.filter(function (c) { return c.vd === vd; }).forEach(function (c) { if (g[c.type]) g[c.type].push(c); });
-    var line = function (c, a) { return '- MID ' + bankMid(c.raw) + (c.name ? ' (' + c.name + ')' : '') + ': EGP ' + KFO.money(a / 100); };
-    if (g.unpaid.length) { L.push('Not settled to the account:'); g.unpaid.forEach(function (c) { L.push(line(c, c.ms)); }); if (g.unpaid.length > 1) L.push('  Total: EGP ' + KFO.money(g.unpaid.reduce(function (a, c) { return a + c.ms; }, 0) / 100)); L.push(''); }
-    if (g.bank.length) { L.push('Settled without a merchant statement line — please send the merchant statement for:'); g.bank.forEach(function (c) { L.push(line(c, c.bank)); }); L.push(''); }
-    if (g.diff.length) { L.push('Settled amount differs from the merchant statement:'); g.diff.forEach(function (c) { L.push('- MID ' + bankMid(c.raw) + (c.name ? ' (' + c.name + ')' : '') + ': statement EGP ' + KFO.money(c.ms / 100) + ', settled EGP ' + KFO.money(c.bank / 100) + ', difference EGP ' + KFO.money(Math.abs(c.diff) / 100)); }); L.push(''); }
-  });
-  L.push('Thank you.', '', 'Best regards,');
-  return { subject: subject, body: L.join('\n') };
-}
 function openMail(list) {
-  var ch = S.ch, e = emailText(ch, list), st = settings();
+  /* the emails themselves (subject, wording, sheet) are the team's own, from js/mail-nbe.js */
+  var ch = S.ch;
   S.mail = { ch: ch, keys: list.map(function (c) { return c.key || (c.ch + '|' + c.sd + '|' + c.mid); }) };
-  $('mailTo').value = st.mail[ch] || ''; $('mailSub').value = e.subject; $('mailBody').value = e.body;
   $('mailCount').textContent = list.length + ' MID' + (list.length > 1 ? 's' : '');
   $('mailDlg').showModal();
   if (window.NBEMail) NBEMail.plan(list);
 }
-function saveTo() { var st = settings(), v = $('mailTo').value.trim(); if (S.mail && st.mail[S.mail.ch] !== v) { st.mail[S.mail.ch] = v; lsSet(SETTINGS, st); } }
-$('mailCopy').onclick = function () {
-  saveTo();
-  var text = 'Subject: ' + $('mailSub').value + '\n\n' + $('mailBody').value;
-  navigator.clipboard.writeText(text).then(function () { KFO.toast('Copied'); }, function () { $('mailBody').select(); KFO.toast('Select the text and copy it', 'warn'); });
-};
-$('mailOpen').onclick = function () {
-  saveTo();
-  location.href = 'mailto:' + encodeURIComponent($('mailTo').value.trim()).replace(/%40/g, '@').replace(/%2C/g, ',') + '?subject=' + encodeURIComponent($('mailSub').value) + '&body=' + encodeURIComponent($('mailBody').value);
-};
 /* follow-up cases → "Sent to the bank" (the button below, or an email sent from the tool) */
 function markSent(keys) {
   var cs = lsGet(CASES, {}) || {}, now = Date.now(), n = 0;
@@ -1237,10 +1216,9 @@ function markSent(keys) {
   return n;
 }
 $('mailSent').onclick = function () {
-  saveTo();
   if (!S.mail) return;
-  var n = markSent(S.mail.keys);
-  KFO.log('Bank email sent', CH[S.mail.ch].name + ' · ' + n + ' MID' + (n > 1 ? 's' : '') + ' · ' + $('mailSub').value);
+  var n = markSent(S.mail.keys), subs = window.NBEMail ? NBEMail._m.plan.map(function (g) { return g.subject; }).join(' · ') : '';
+  KFO.log('Bank email sent', CH[S.mail.ch].name + ' · ' + n + ' MID' + (n > 1 ? 's' : '') + (subs ? ' · ' + subs : ''));
   $('mailDlg').close(); S.sel.cases = {};
   KFO.toast(n + ' marked as sent to the bank');
   renderBadges(); render();
@@ -1351,7 +1329,7 @@ Object.keys(ZONES).forEach(function (z) {
 (function whoAmI() { var s = KFO.session(); $('who').textContent = s ? s.email : ''; })();
 KFO.mountToggles('#toggles', { lang: false });
 migrate();
-window.NBE = { toolDays: toolDays, addFiles: addFiles, files: F, lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, openMail: openMail, markSent: markSent, saved: function (c) { return (ST.list[c] || []).concat(Object.keys((ST.arc || {})[c] || {}).map(function (d) { return { sdate: d }; })); }, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, nmRows: function (c) { return nmList(c); }, nmResolve: function (keys) { var reg = lsGet(NM, {}) || {}, t = Date.now(), n = 0; keys.forEach(function (k) { if (reg[k] && reg[k].state === 'open') { reg[k].state = 'resolved'; reg[k].resolvedAt = t; reg[k].resolvedBy = who(); n++; } }); if (n) { lsSet(NM, reg); KFO.log('Not matched → resolved', n + ' transaction' + (n > 1 ? 's' : '')); } renderBadges(); if (S.tab === 'follow') renderFollow(); return n; }, nmMark: function (keys, y) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) { reg[k].sheetAt = t; reg[k].sheetY = y; } }); lsSet(NM, reg); }, setCh: setCh, setTab: setTab, nmid: nmid, exclSet: exclSet, pdate: pdate, cents: cents };
+window.NBE = { toolDays: toolDays, addFiles: addFiles, files: F, lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, openMail: openMail, markSent: markSent, asCame: asCame, saved: function (c) { return (ST.list[c] || []).concat(Object.keys((ST.arc || {})[c] || {}).map(function (d) { return { sdate: d }; })); }, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, nmRows: function (c) { return nmList(c); }, nmResolve: function (keys) { var reg = lsGet(NM, {}) || {}, t = Date.now(), n = 0; keys.forEach(function (k) { if (reg[k] && reg[k].state === 'open') { reg[k].state = 'resolved'; reg[k].resolvedAt = t; reg[k].resolvedBy = who(); n++; } }); if (n) { lsSet(NM, reg); KFO.log('Not matched → resolved', n + ' transaction' + (n > 1 ? 's' : '')); } renderBadges(); if (S.tab === 'follow') renderFollow(); return n; }, nmMark: function (keys, y) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) { reg[k].sheetAt = t; reg[k].sheetY = y; } }); lsSet(NM, reg); }, setCh: setCh, setTab: setTab, nmid: nmid, exclSet: exclSet, pdate: pdate, cents: cents };
 var t0 = 'build', c0 = 'online';
 try { t0 = sessionStorage.getItem('nbe.tab') || 'build'; c0 = sessionStorage.getItem('nbe.ch') || (location.hash === '#pos' ? 'pos' : 'online'); } catch (e) {}
 S.ch = CH[c0] ? c0 : 'online';
