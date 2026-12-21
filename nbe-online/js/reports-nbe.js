@@ -2,7 +2,7 @@
    After step 2 the tool already knows, for each statement day:
      Not matched  Kashier's NOT_MATCHED rows (count of MIDs and transactions)
      Chargebacks  bank statement debits whose description has a part that
-                  starts with "CB" or "Refund request", less those already in the uploaded sheet (e.g. "Debit Batch EOD File-CB Master …",
+                  starts with "CB", "Refund request" or "Visa Credit USD", less those already in the uploaded sheet (e.g. "Debit Batch EOD File-CB Master …",
                   "Misc Customer Debit-CB Master …"). They carry no MID.
    From that it prepares these emails, saved as Gmail drafts or sent from the
    user's Gmail after Send → Confirm send:
@@ -27,7 +27,8 @@
   /* ---------- reading the reconciliation ---------- */
   /* a chargeback: a debit whose description, or a part of it after "-", starts with CB */
   /* also "Misc Customer Debit-Refund request 1282280879" (Jimy, 2026-12-15) */
-  var CB = /(^|-)\s*(CB(?![A-Za-z])|Refund\s+request\b)/i;
+  /* also "Visa Credit USD-161.98": a USD Visa chargeback debited in EGP (Jimy, 2026-12-21) */
+  var CB = /(^|-)\s*(CB(?![A-Za-z])|Refund\s+request\b|Visa\s+Credit\s+USD\b)/i;
   var isCb = function (l) { return CB.test(String(l.desc || '')); };
   function read(last) {
     var days = (last && last.res) || [], out = { ch: last ? last.ch : '', sds: [], gaps: [], nmTx: 0, nmMids: [], nmTot: 0, cb: [], cbCr: 0 };

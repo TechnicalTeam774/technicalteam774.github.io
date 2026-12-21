@@ -620,6 +620,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('RTN: bank columns, Dr/Cr split, empty MID at the end', rt.length === 4 && rt[0].join('|') === 'Transaction Date|Value Date|Transaction Reference No.|Description|Currency|Dr|Cr|MID' &&
       rt[1][0] instanceof Date && rt[1][0].getDate() === 8 && rt[1][2] === 'TESTRTN0001' && /^Reversal of outgoing/.test(rt[1][3]) && rt[1][5] == null && rt[1][6] === 106971.59 && (rt[1][7] == null || rt[1][7] === '') &&
       rt[2][2] === 'TESTRTN0002' && rt[2][5] === 250 && rt[2][6] == null && rt[3][2] === 'TESTRTN0004' && rt[3][6] === 109.95, rt);
+    check('a "Visa Credit USD-…" bank line is a chargeback; other Visa / batch lines are not', await nb.evaluate(() => NBR.isCb({ desc: 'Visa Credit USD-161.98' }) && NBR.isCb({ desc: 'visa credit usd-80.99' }) && !NBR.isCb({ desc: 'Visa Credit EGP-100' }) && !NBR.isCb({ desc: 'Credit Batch EOD File-KASHIER COSMETICS STORES  INKASHRCOS06' })));
     check('date wording: 06 & 07 Dec 2026 · 30 Nov 2026 & 01 Dec 2026 · 09 Dec-26', await nb.evaluate(() => NBR.days(['2026-12-06', '2026-12-07'], false) === '06 & 07 Dec 2026' && NBR.days(['2026-11-30', '2026-12-01'], false) === '30 Nov 2026 & 01 Dec 2026' && NBR.days(['2026-12-09'], true) === '09 Dec-26'));
     await nb.evaluate(() => document.getElementById('nbRep').scrollIntoView()); await shot(nb, 'nbe-finance-risk');
     const g0 = GMAIL.length;
