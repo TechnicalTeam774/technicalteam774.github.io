@@ -614,7 +614,8 @@ function build() {
   off.forEach(function (x) { res.checks.push(['bad', 'MID ' + esc(x.mid) + ' (' + esc(x.name) + '): its rows add up to ' + fm(x.got) + ' but the bank’s total line says ' + fm(x.want) + '.']); });
   if (tied && !off.length) res.checks.push(['ok', 'Every MID adds up to the bank’s own total line in the file (' + tied + ' MID' + (tied > 1 ? 's' : '') + ').']);
   var sds = Object.keys(res.sdates).sort();
-  if (sds.length > 1) res.checks.push(['warn', 'More than one statement date: ' + sds.map(function (d) { return dd(d) + ' (' + res.sdates[d] + ' rows)'; }).join(' · ') + '.']);
+  if (sds.length > 1) { var run = sds.every(function (d, i) { return !i || addDays(sds[i - 1], 1) === d; });
+    res.checks.push([run ? 'info' : 'warn', (run ? sds.length + ' days together (weekend), one file for Kashier: ' : 'More than one statement date, with a gap: ') + sds.map(function (d) { return dd(d) + ' (' + res.sdates[d] + ' rows)'; }).join(' · ') + '.']); }
   if (res.crN) res.checks.push(['ok', res.crN + ' refund line' + (res.crN > 1 ? 's' : '') + ' marked CR ' + (res.crN > 1 ? 'were' : 'was') + ' written as minus (' + KFO.money(res.crT / 100) + '), so Kashier’s recon tool reads ' + (res.crN > 1 ? 'them' : 'it') + ' as refunds.']);
   if (res.sciAppr) res.checks.push(['bad', res.sciAppr + ' approval code' + (res.sciAppr > 1 ? 's are' : ' is') + ' written like 9.38E+04 in the file: Excel cut the digits when the file was saved, so the real code can’t be read back. Use the merchant statement as it came from the bank (not opened and saved in Excel).']);
   if (res.rawTk) res.checks.push(['ok', res.rawTk + ' installment file' + (res.rawTk > 1 ? 's' : '') + ' in the bank’s TKST layout ' + (res.rawTk > 1 ? 'were' : 'was') + ' turned into merchant statement rows (name and address from the MID’s total line, currency EGP).']);
@@ -674,11 +675,17 @@ function renderBuild() {
 }
 function stat(k, v, m) { return '<div class="k-stat"><div class="k-k">' + esc(k) + '</div><div class="k-v">' + esc(v) + '</div><div class="k-m">' + esc(m || '') + '</div></div>'; }
 function notesHtml(list) { return list.length ? '<div class="nb-checks">' + list.map(function (c) { return '<div class="k-note ' + (c[0] === 'info' ? '' : c[0]) + '">' + c[1] + '</div>'; }).join('') + '</div>' : ''; }
+/** 17 Dec 2026 → 17_Dec_2026 · weekend 17, 18, 19 Dec → 17_18_19_Dec_2026 (month and year written once when they are the same) */
+function toolDays(sds) {
+  var p = sds.map(function (d) { return dmy(d).split('-'); }), out = [];
+  p.forEach(function (x, i) { var n = p[i + 1]; out.push(n && n[1] === x[1] && n[2] === x[2] ? x[0] : x.join('_')); });
+  return out.join('_');
+}
 async function downloadBuild() {
   var b = S.lastBuild; if (!b || !b.rows.length) return;
   var C = CH[b.ch], sds = Object.keys(b.sdates).sort(), net = b.mids.reduce(function (a, x) { return a + x.net; }, 0);
   if (C.out === 'xlsx') {
-    var d0 = sds[0] || '', name = 'Tool_' + (b.ch === 'pos' ? 'POS' : 'Online') + '_NBE_' + (d0 ? dmy(d0).replace(/-/g, '_') : 'statement') + '.xlsx';
+    var name = 'Tool_' + (b.ch === 'pos' ? 'POS' : 'Online') + '_NBE_' + (sds.length ? toolDays(sds) : 'statement') + '.xlsx';
     $('bDl').disabled = true;
     try { await SHEET.writeZ([{ name: 'Sheet1', head: OUT_HDR, rows: xlsxRows(b.rows), plain: true }], name); }
     finally { $('bDl').disabled = false; }
@@ -876,11 +883,13 @@ function renderRec() {
   if (!ms.tx.length) notes.push(['bad', 'No NBE ' + C.name + ' rows found in the merchant statement.']);
   var vds = uniq(bk.lines.filter(function (c) { return c.inScope; }).map(function (c) { return c.vd; })).sort();
   var h = notesHtml(notes);
+  if (window.NBWK) h += NBWK.html(S.last);   /* weekend: the days together (js/weekend-nbe.js) */
   res.forEach(function (R, ri) { h += dayCard(R, ri, vds); });
   if (res.length) h += '<div class="nb-actions"><button class="k-btn" type="button" id="rXl">Download results (Excel)</button><span class="k-sm k-faint">Summary, follow-up, all MIDs, not matched, other bank lines and the bank settlements.</span></div>';
   if (res.length) h += '<div id="nbRtn"></div><div id="nbRep"></div>';
   box.innerHTML = h;
   wireRec();
+  if (window.NBWK) NBWK.wire();
   if (window.NBR) NBR.paint(S.last);
   if (window.NBRTN) NBRTN.paint(S.last);
   if (!memo || !memo.res) saveRuns(ch, res);
@@ -1338,7 +1347,7 @@ Object.keys(ZONES).forEach(function (z) {
 (function whoAmI() { var s = KFO.session(); $('who').textContent = s ? s.email : ''; })();
 KFO.mountToggles('#toggles', { lang: false });
 migrate();
-window.NBE = { addFiles: addFiles, files: F, lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, openMail: openMail, markSent: markSent, saved: function (c) { return (ST.list[c] || []).concat(Object.keys((ST.arc || {})[c] || {}).map(function (d) { return { sdate: d }; })); }, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, nmRows: function (c) { return nmList(c); }, nmResolve: function (keys) { var reg = lsGet(NM, {}) || {}, t = Date.now(), n = 0; keys.forEach(function (k) { if (reg[k] && reg[k].state === 'open') { reg[k].state = 'resolved'; reg[k].resolvedAt = t; reg[k].resolvedBy = who(); n++; } }); if (n) { lsSet(NM, reg); KFO.log('Not matched → resolved', n + ' transaction' + (n > 1 ? 's' : '')); } renderBadges(); if (S.tab === 'follow') renderFollow(); return n; }, nmMark: function (keys, y) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) { reg[k].sheetAt = t; reg[k].sheetY = y; } }); lsSet(NM, reg); }, setCh: setCh, setTab: setTab, nmid: nmid, exclSet: exclSet, pdate: pdate, cents: cents };
+window.NBE = { toolDays: toolDays, addFiles: addFiles, files: F, lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, emailText: emailText, openMail: openMail, markSent: markSent, saved: function (c) { return (ST.list[c] || []).concat(Object.keys((ST.arc || {})[c] || {}).map(function (d) { return { sdate: d }; })); }, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, nmRows: function (c) { return nmList(c); }, nmResolve: function (keys) { var reg = lsGet(NM, {}) || {}, t = Date.now(), n = 0; keys.forEach(function (k) { if (reg[k] && reg[k].state === 'open') { reg[k].state = 'resolved'; reg[k].resolvedAt = t; reg[k].resolvedBy = who(); n++; } }); if (n) { lsSet(NM, reg); KFO.log('Not matched → resolved', n + ' transaction' + (n > 1 ? 's' : '')); } renderBadges(); if (S.tab === 'follow') renderFollow(); return n; }, nmMark: function (keys, y) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) { reg[k].sheetAt = t; reg[k].sheetY = y; } }); lsSet(NM, reg); }, setCh: setCh, setTab: setTab, nmid: nmid, exclSet: exclSet, pdate: pdate, cents: cents };
 var t0 = 'build', c0 = 'online';
 try { t0 = sessionStorage.getItem('nbe.tab') || 'build'; c0 = sessionStorage.getItem('nbe.ch') || (location.hash === '#pos' ? 'pos' : 'online'); } catch (e) {}
 S.ch = CH[c0] ? c0 : 'online';
@@ -1350,5 +1359,6 @@ setTab(['build', 'rec', 'follow', 'flags', 'hist'].indexOf(t0) >= 0 ? t0 : 'buil
 <script src="js/bs-nbe.js"></script>
 <script src="js/rtn-nbe.js"></script>
 <script src="js/drop-nbe.js"></script>
+<script src="js/weekend-nbe.js"></script>
 </body>
 </html>

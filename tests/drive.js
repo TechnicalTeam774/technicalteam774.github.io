@@ -77,6 +77,7 @@ add(tk, 'mdc_tkst_(2030-11-20)_Kashier_INKASHRCLT06_mer4.csv', Buffer.from(nbeCs
 add(tk, 'mdc_tkst_(20-11-2030)_Kashier_001555012_mer3.csv', Buffer.from(nbeCsv('001555000012', 'INK')));
 add(vst, 'mdc_vst3_(20-11-2030)_Kashier_001555053_mer3.csv', Buffer.from(nbeCsv('001555000053', 'EGP')));
 add(vst, 'mdc_vst3_(20-11-2030)_Kashier_001555071_mer3.csv', Buffer.from(nbeCsv('001555000071', 'EGP')));
+add(add(d19, 'VST3'), 'mdc_vst3_(19-11-2030)_Kashier_001555053_mer3.csv', Buffer.from(nbeCsv('001555000053', 'EGP').replace(/20 11 2030/g, '19 11 2030')));   // weekend: a day before
 const calls = [];
 function drive(u, auth) {
   if (auth !== 'Bearer tok-1') return { status: 401, body: '{}' };
@@ -201,6 +202,13 @@ const HARNESS = (tool) => '<!doctype html><meta charset="utf-8"><title>portal st
     await nf().waitForFunction(() => NBE.state.ch === 'pos' && NBE.files().ms.length === 2, null, { timeout: 15000 });
     z = await nf().evaluate(() => ({ ms: NBE.files().ms.map((x) => x.name), tk: NBE.files().tk.length }));
     check('POS: the VST3 files load by themselves', z.ms.length === 2 && z.ms.every((n) => /vst3/.test(n)) && z.tk === 0, z);
+    /* weekend: from 19 Nov up to 20 Nov puts both days' statements in the box together */
+    check('weekend: "up to" lists the days after the chosen one', await nf().evaluate(() => { document.getElementById('drvDay').value = '2030-11-19'; document.getElementById('drvDay').dispatchEvent(new Event('change')); return [].map.call(document.querySelectorAll('#drvTo option'), (o) => o.value).join(); }) === ',2030-11-20');
+    await nf().selectOption('#drvTo', '2030-11-20');
+    await nf().click('#drvGo');
+    await nf().waitForFunction(() => /Loaded 19 Nov 2030 → 20 Nov 2030/.test(document.getElementById('drvInfo').textContent), null, { timeout: 15000 });
+    z = await nf().evaluate(() => NBE.files().ms.map((x) => x.name).sort());
+    check('weekend: the statements of both days are loaded together', z.length === 3 && z.filter((n) => /19-11-2030/.test(n)).length === 1, z);
     check('NBE: no page errors or alerts', e2.length === 0, e2);
   } finally { await browser.close(); }
   console.log('\n' + passed + ' passed, ' + failed.length + ' failed');
