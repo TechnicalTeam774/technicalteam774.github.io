@@ -93,7 +93,7 @@
   }
   var money = function (c) { return KFO.money(c / 100); };
   var plural = function (n, one, many) { return n + ' ' + (n === 1 ? one : many || one + 's'); };
-  var SIGN = function () { var s = window.KFO && KFO.session(); return 'Regards,\n' + ((s && (s.name || s.email)) || ''); };
+  var SIGN = function () { return NBEMail.sign(); };   /* the sender's own signature */
   var chName = function (ch) { return ch === 'pos' ? 'POS' : 'Online'; };
 
   function financeBody(x) {

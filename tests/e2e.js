@@ -509,7 +509,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
 
     /* NBE → Gmail drafts as the team sends them (never sent) */
     console.log('NBE bank drafts');
-    DB.shared.push({ tool: 'nbe-online', key: 'bank-contacts', value: { pos: { bank: { to: ['pos.ms@bank.test'], cc: ['acq@bank.test'] }, unpaid: { to: ['pos.funds@bank.test'], cc: [] } }, online: { bank: { to: ['online.ms@bank.test'], cc: [] } }, kashierCc: ['team@kashier.test'] }, updated_by: OWNER, updated_at: new Date().toISOString() });
+    DB.shared.push({ tool: 'nbe-online', key: 'bank-contacts', value: { pos: { bank: { to: ['pos.ms@bank.test'], cc: ['acq@bank.test'] }, unpaid: { to: ['pos.funds@bank.test'], cc: [] } }, online: { bank: { to: ['online.ms@bank.test'], cc: [] } }, kashierCc: ['team@kashier.test'], signatures: { [OWNER]: 'Test Owner\nFinancial Operations Officer' } }, updated_by: OWNER, updated_at: new Date().toISOString() });
     await nb.evaluate(() => {
       const L = (o) => Object.assign({ knames: [], kmids: [], n: 0, cr: 0, diff: 0, hint: '', tx: [], credits: [] }, o);
       NBE.setCh('pos');
@@ -527,7 +527,13 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     const gmText = await nb.textContent('#mailGm');
     check('subjects are worded as the team sends them', /POS Missing Merchant statement - 09 Dec 2026/.test(gmText) && /Urgent: Unreceived Funds - Request for Settlement 09 Dec 2026/.test(gmText), gmText);
     check('recipients come from the team database, with the Kashier copy list', (await nb.inputValue('#gmTo0')) === 'pos.ms@bank.test' && (await nb.inputValue('#gmCc0')) === 'acq@bank.test, team@kashier.test', [await nb.inputValue('#gmTo0'), await nb.inputValue('#gmCc0')]);
-    check('amount differences are left to the copied message', /1 MID with an amount difference/.test(gmText), gmText);
+    check('amount differences are left out (the team has no email for them)', /1 MID with an amount difference is not in these emails/.test(gmText), gmText);
+    check('no made-up email: only the team’s own subject and wording, each with its message, copy buttons and the sheet download', !/Dear NBE team|Settled without a merchant statement line|Please check the following/.test(await nb.textContent('#mailDlg')) &&
+      /We have not yet received the merchant statements for the attached transactions/.test(await nb.inputValue('#gmBody0')) && !!(await nb.$('[data-gmcopy="b"][data-i="0"]')) && /Download Missing NBE POS 09 Dec-26\.xlsx/.test(gmText), await nb.textContent('#mailDlg'));
+    const [bdl] = await Promise.all([nb.waitForEvent('download'), nb.click('[data-gmdl="0"]')]);
+    const bdlRows = await nb.evaluate(async (b64) => { const u8 = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); const r = await SHEET.read(new File([u8], 'x.xlsx')); return r.sheets[0].rows.map((row) => row.map((v) => v instanceof Date ? v.toISOString().slice(0, 10) : v)); }, fs.readFileSync(await bdl.path()).toString('base64'));
+    check('Download gives the bank statement lines for the bank, named as the attachment', bdl.suggestedFilename() === 'Missing NBE POS 09 Dec-26.xlsx' && String(bdlRows[0]) === 'Transaction Date,Value Date,Transaction Reference No.,Description,Currency,Amount,Debit/Credit' && JSON.stringify(bdlRows[1]) === JSON.stringify(['2026-12-09', '2026-12-08', '7829275263430153', 'Credit Batch EOD File-SHOP A 001555080017', 'EGP', 6766, 'Cr']), bdlRows);
+    check('the message ends with the sender’s own signature from the team list', /Thank you for your support and cooperation\. We look forward to your prompt response\.\n\nTest Owner\nFinancial Operations Officer$/.test(await nb.inputValue('#gmBody0')), await nb.inputValue('#gmBody0'));
     await shot(nb, 'nbe-gmail-plan');
     await nb.evaluate(() => sessionStorage.setItem('kfo.portal.tok', JSON.stringify({ token: 'tok-no-gmail', exp: Date.now() + 3600e3, scope: 'https://www.googleapis.com/auth/spreadsheets' })));
     await nb.click('#gmGo');
