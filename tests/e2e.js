@@ -356,7 +356,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
   try {
     /* ---------- files ---------- */
     console.log('Files');
-    for (const f of ['tools/index.html', 'tools/portal.js', 'db.js', 'kit.js', 'kit.css', 'sheet.js']) {
+    for (const f of ['tools/index.html', 'tools/portal.js', 'tools/countup.js', 'db.js', 'kit.js', 'kit.css', 'sheet.js']) {
       const n = fs.statSync(path.join(ROOT, f)).size; check(f + ' under 135 KB (' + Math.round(n / 1024) + ' KB)', n < 135 * 1024);
     }
     const html = fs.readFileSync(path.join(ROOT, 'tools/index.html'), 'utf8');
@@ -387,6 +387,14 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('owner session: role Owner, every tool', sess && sess.role === 'Owner' && TOOL_IDS.every((t) => sess.tools.includes(t)), sess);
     check('"Signed in" reaches the activity table', await until(() => DB.activity.some((a) => a.user_email === OWNER && /Signed in|تسجيل دخول/.test(a.action))), DB.activity);
     check('sync chip says saved to the database', await until(async () => /الداتابيز|database/i.test(await page.textContent('#syncTxt'))));
+
+    /* ---------- numbers count up (tools/countup.js) ---------- */
+    console.log('Count-up');
+    await page.evaluate(() => { location.hash = 'backups'; }); await wait(300);
+    await page.evaluate(() => { location.hash = ''; });
+    check('home numbers count up when the page opens', await until(() => page.evaluate(() => !!document.querySelector('#kpis .cu-n.cu-run[data-cu]')), 3000));
+    check('…while counting, the page text is already the real value', await page.evaluate(() => { const v = document.querySelector('#kpis .p-kpi .v'); return /^\d+$/.test(v.textContent) && v.textContent === v.querySelector('.cu-n').textContent; }));
+    check('…and the count ends with nothing drawn on top', await until(() => page.evaluate(() => !document.querySelector('.cu-run, [data-cu]')), 3000));
 
     /* ---------- access (owner) ---------- */
     console.log('Access');
