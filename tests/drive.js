@@ -164,6 +164,17 @@ const HARNESS = (tool) => '<!doctype html><meta charset="utf-8"><title>portal st
     await fr().click('[data-drv="now"]');
     check('an old "already here" mark is checked again: its Drive file is here, so it is "added"', await fr().waitForFunction(() => DB.pos.drive.days['2030-11-19'] === 'added', null, { timeout: 15000 }).then(() => true, () => false), await fr().evaluate(() => DB.pos.drive));
     check('…without adding it twice', await fr().evaluate(() => Object.keys(DB.pos.files).filter((n) => /2030-11-19/.test(n)).length === 1));
+    /* a day marked "added" whose Drive file is no longer here is read again */
+    await fr().evaluate(async () => { delete DB.pos.files['BM POS 120 · 2030-11-20.xlsx']; await dropIx('pos', 'BM POS 120 · 2030-11-20.xlsx'); index('pos'); });
+    await fr().click('[data-drv="now"]');
+    check('a day marked "added" with nothing of it here is read again', await fr().waitForFunction(() => DB.pos.files['BM POS 120 · 2030-11-20.xlsx'] && DB.pos.files['BM POS 120 · 2030-11-20.xlsx'].cnt === 1, null, { timeout: 15000 }).then(() => true, () => false));
+    /* "Read every Drive day again": every mark goes, nothing is added twice */
+    await fr().evaluate(() => { DB.pos.drive.days['2030-11-18'] = 'none'; });
+    await fr().click('[data-drv="reset"]');
+    await fr().waitForFunction(() => /Checked at/.test(document.getElementById('drv').textContent) && !/Checking Google|Reading BM/.test(document.getElementById('drv').textContent), null, { timeout: 15000 });
+    await page.waitForTimeout(300);
+    check('reading every day again brings back the right marks', await fr().evaluate(() => DB.pos.drive.days['2030-11-18'] === 'added' && DB.pos.drive.days['2030-11-19'] === 'added'), await fr().evaluate(() => DB.pos.drive.days));
+    check('…and adds no file twice', await fr().evaluate(() => Object.keys(DB.pos.files).length) === 3, await fr().evaluate(() => Object.keys(DB.pos.files)));
     await fr().click('.tab[data-ch="ecom"]');
     await fr().waitForFunction(() => DB.ecom.files['BM Online 73 · 2030-11-19.xlsx'], null, { timeout: 15000 });
     check('E-Commerce reads the account 73 folder', await fr().evaluate(() => Object.keys(DB.ecom.files).join('|')) === 'BM Online 73 · 2030-11-19.xlsx');
