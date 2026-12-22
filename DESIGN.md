@@ -1,0 +1,25 @@
+# Design rules: Kashier Financial Ops
+
+The values live in `kit.css` as `--k-*` tokens. Pages use the token names, never raw colours.
+
+**Colour**
+- Deep green `--k-rail` is the frame: the side menu and the sign-in panel, in light and dark.
+- Green `--k-primary` / `--k-accent` means "act here" or "work done": main buttons, links, filled day cells. Nothing else is green.
+- Red, amber, blue and the ok green are states only (late, open, today, clear) and always come with a word.
+- Text is at least 4.5:1 on every surface, `--k-ink-faint` included.
+
+**Type**
+- IBM Plex Sans with IBM Plex Sans Arabic, real 400, 500 and 600 files for both scripts. Plex Mono for figures in tables.
+- Body 14px, nothing under 12px. Page title 26, section 16, card title 14.5. No all-caps labels.
+
+**Shape and space**
+- Radius: panels 12, controls 8, day cells 3. Panels have a border and no drop shadow; only menus and toasts float.
+- Gaps in steps of 4: 20 between panels on a computer, 16 on a phone.
+
+**Home page**
+- Order: what needs work now, every tool once with its last 14 days, then today's figures and the log.
+- A day cell is filled when work was recorded that day. Opening a tool does not count. Outlined cells are Friday and Saturday.
+
+**Always**
+- Arabic first (RTL). Lone figures and emails go in `<bdi dir="ltr">`, so they keep their order and still sit on the right.
+- Check 390, 820 and 1440 px wide, light and dark, with no sideways scroll.

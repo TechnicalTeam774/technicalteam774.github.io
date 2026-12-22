@@ -25,7 +25,7 @@
   padding:6px 4px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -8px 24px -18px rgba(0,0,0,.45)}
 .m-phone .p-app.m-intool .m-tabs{display:none}
 .m-tab{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;border:0;background:none;color:var(--k-ink-faint);
-  font:600 11px var(--k-font);padding:6px 2px;border-radius:12px;cursor:pointer;text-decoration:none;-webkit-tap-highlight-color:transparent}
+  font:600 12px var(--k-font);padding:6px 2px;border-radius:12px;cursor:pointer;text-decoration:none;-webkit-tap-highlight-color:transparent}
 .m-tab svg{width:23px;height:23px;stroke:currentColor;fill:none}
 .m-tab span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .m-tab.on{color:var(--k-accent-ink)}
@@ -73,5 +73,6 @@
 .m-phone .p-gate-art{display:flex;gap:22px;justify-content:flex-start;padding:calc(30px + env(safe-area-inset-top)) 22px 30px;border-radius:0 0 28px 28px}
 .m-phone .p-gate-art h2{font-size:23px}
 .m-phone .p-gate-art p{font-size:13.5px;margin-top:8px}
+.m-phone .p-tie{display:none}
 .m-phone .p-gate-list{gap:9px;font-size:12.5px}
 .m-phone .p-gate-form{place-items:start center;padding:26px 22px calc(26px + env(safe-area-inset-bottom))}
