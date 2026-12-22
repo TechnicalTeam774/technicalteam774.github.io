@@ -362,7 +362,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
   try {
     /* ---------- files ---------- */
     console.log('Files');
-    for (const f of ['tools/index.html', 'tools/portal.js', 'db.js', 'kit.js', 'kit.css', 'sheet.js']) {
+    for (const f of ['tools/index.html', 'tools/home.js', 'tools/portal.js', 'db.js', 'kit.js', 'kit.css', 'sheet.js']) {
       const n = fs.statSync(path.join(ROOT, f)).size; check(f + ' under 135 KB (' + Math.round(n / 1024) + ' KB)', n < 135 * 1024);
     }
     const html = fs.readFileSync(path.join(ROOT, 'tools/index.html'), 'utf8');
@@ -435,6 +435,21 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     const rs = await page.textContent('#reconSum');
     check('summary lists BM Reconciliation and NBE Reconciliation', /BM Reconciliation/.test(rs) && /NBE Reconciliation/.test(rs), rs);
     check('a late NBE follow-up shows as late', /متأخر|Late/.test(rs), rs);
+    const need = await page.textContent('#need');
+    check('the late NBE follow-up is first in "needs work now"', /NBE Reconciliation/.test(await page.textContent('#need .p-n:first-of-type')) && /متأخر|Late/.test(need), need);
+    const boards = await page.evaluate(() => [].map.call(document.querySelectorAll('.p-board .p-r'), (r) => [r.getAttribute('data-open'), r.querySelectorAll('.p-strip i').length]));
+    check('home lists every tool exactly once, with its last 14 days', boards.map((b) => b[0]).sort().join() === TOOL_IDS.slice().sort().join() && boards.every((b) => b[1] === 14), boards);
+    const days = await page.evaluate(() => {
+      const on = (id) => document.querySelectorAll('.p-r[data-open="' + id + '"] .p-strip i.on').length, was = on('midlink');
+      KFO.log('Tool opened', '', 'midlink'); return was;
+    });
+    await page.waitForTimeout(300);
+    check('opening a tool does not count as a day of work', days === 0 && (await page.$$('.p-r[data-open="midlink"] .p-strip i.on')).length === 0, days);
+    await page.evaluate(() => KFO.log('MIDs linked', '3 rows', 'midlink'));
+    check('work logged today fills today\'s cell only', await until(async () => await page.evaluate(() => { const c = [].map.call(document.querySelectorAll('.p-r[data-open="midlink"] .p-strip i'), (i) => i.classList.contains('on')); return c[13] && c.filter(Boolean).length === 1; })));
+    await page.click('[data-pin="nbe-online"]');
+    check('the star moves a tool to the top of its list', await until(async () => await page.getAttribute('#reconSum .p-r:first-of-type', 'data-open').catch(() => '') === 'nbe-online' || (await page.evaluate(() => document.querySelector('#reconSum .p-r').getAttribute('data-open'))) === 'nbe-online'));
+    await page.click('[data-pin="nbe-online"]');
     await shot(page, 'home');
     await page.evaluate(() => localStorage.removeItem('nbe.cases'));
 

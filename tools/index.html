@@ -12,7 +12,7 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <link rel="stylesheet" href="portal.css">
 <link rel="stylesheet" href="app/mobile.css">
-<meta name="theme-color" content="#0B3B2C">
+<meta name="theme-color" content="#0A2F24">
 <link rel="manifest" href="app/manifest.webmanifest">
 <link rel="apple-touch-icon" href="app/apple-touch-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -63,6 +63,7 @@
       <h2 data-t="g_h">كل أدوات العمليات المالية في لوحة واحدة</h2>
       <p data-t="g_p">مطابقات بنك مصر والمحافظ، التسويات والتحويلات، وسجل لكل اللي اتعمل — للناس اللي صاحب البوابة ضافهم.</p>
     </div>
+    <svg class="p-tie" viewBox="0 -4 460 152" aria-hidden="true"><rect x="50" y="0" width="150" height="10" rx="2" fill="#fff" opacity=".22"/><rect x="260" y="0" width="150" height="10" rx="2" fill="#fff" opacity=".22"/><path d="M223 5l5 5 9-10" fill="none" stroke="#8FE0C0" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><rect x="104" y="26" width="96" height="10" rx="2" fill="#fff" opacity=".22"/><rect x="260" y="26" width="96" height="10" rx="2" fill="#fff" opacity=".22"/><path d="M223 31l5 5 9-10" fill="none" stroke="#8FE0C0" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><rect x="22" y="52" width="178" height="10" rx="2" fill="#fff" opacity=".22"/><rect x="260" y="52" width="178" height="10" rx="2" fill="#fff" opacity=".22"/><path d="M223 57l5 5 9-10" fill="none" stroke="#8FE0C0" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><rect x="80" y="78" width="120" height="10" rx="2" fill="#fff" opacity=".22"/><rect x="260" y="78" width="86" height="10" rx="2" fill="#fff" opacity=".22"/><path d="M223 83h14" stroke="#E0AC4B" stroke-width="2.4" stroke-linecap="round"/><rect x="36" y="104" width="164" height="10" rx="2" fill="#fff" opacity=".22"/><rect x="260" y="104" width="164" height="10" rx="2" fill="#fff" opacity=".22"/><path d="M223 109l5 5 9-10" fill="none" stroke="#8FE0C0" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><rect x="116" y="130" width="84" height="10" rx="2" fill="#fff" opacity=".22"/><rect x="260" y="130" width="84" height="10" rx="2" fill="#fff" opacity=".22"/><path d="M223 135l5 5 9-10" fill="none" stroke="#8FE0C0" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <div class="p-gate-list">
       <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><use href="#i-check"/></svg><span data-t="g_1">دخول بحساب Google للي صاحب البوابة ضافهم بس</span></div>
       <div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><use href="#i-check"/></svg><span data-t="g_2">كل عملية بتتسجل باسم اللي عملها</span></div>
@@ -72,8 +73,7 @@
   <div class="p-gate-form">
     <div class="p-gate-card">
       <div>
-        <div class="k-eyebrow" data-t="g_eyebrow">تسجيل الدخول</div>
-        <h1 style="margin-top:6px" data-t="g_title">ادخل بحساب Google</h1>
+        <h1 data-t="g_title">ادخل بحساب Google</h1>
         <p class="k-dim" style="margin-top:6px;font-size:13px" data-t="g_only">للناس اللي صاحب البوابة ضافهم بس</p>
       </div>
       <div class="p-gid" id="gBtn" aria-label="Sign in with Google"></div>
@@ -122,23 +122,19 @@
           <div id="retired"></div>
         </div>
         <div class="k-note warn" id="secAlert" hidden></div>
-        <div class="p-kpis" id="kpis"></div>
         <div class="p-cols">
-          <div>
-            <div class="p-sec-h"><h3 data-t="quick">الأكثر استخدامًا</h3><span class="k-sm k-faint" data-t="quick_hint">— النجمة بتثبّت الأداة هنا</span></div>
-            <div class="p-quick" id="quick"></div>
-            <div class="p-sec-h"><h3 data-t="g_recon">المطابقات</h3></div>
-            <div class="p-tools" id="tRecon"></div>
-            <div class="p-sec-h"><h3 data-t="g_pay">التسويات والتحويلات</h3></div>
-            <div class="p-tools" id="tPay"></div>
+          <div class="p-stack">
+            <section class="p-need" id="need" aria-live="polite"></section>
+            <section class="p-board" id="reconSum"></section>
+            <section class="p-board" id="paySum"></section>
+            <p class="k-sm k-faint" id="boardNote"></p>
           </div>
-          <div style="display:grid;gap:18px">
-            <div class="k-card" id="reconSum"></div>
-            <div class="k-card" id="axToday"></div>
-            <div class="k-card">
+          <div class="p-stack">
+            <section class="k-card" id="kpis"></section>
+            <section class="k-card">
               <div class="k-card-h"><h3 data-t="recent">آخر النشاط</h3><span class="k-spacer"></span><a href="#activity" class="k-btn k-btn-ghost k-btn-sm" data-t="all">الكل</a></div>
               <div class="p-feed" id="feed"></div>
-            </div>
+            </section>
           </div>
         </div>
       </div></section>
@@ -266,6 +262,7 @@
 <script src="invite.js"></script>
 <script src="security.js"></script>
 <script src="frames.js"></script>
+<script src="home.js"></script>
 <script src="portal.js"></script>
 <script src="app/mobile.js"></script>
 <script src="drive.js"></script>

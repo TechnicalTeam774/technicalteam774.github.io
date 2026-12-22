@@ -22,9 +22,9 @@ var ico = function (id) { return '<svg><use href="#i-' + id + '"/></svg>'; };
 KFO.addDict('ar', {
   g_h: 'كل أدوات العمليات المالية في لوحة واحدة', g_p: 'مطابقات بنك مصر والمحافظ، التسويات والتحويلات، وسجل لكل اللي اتعمل — للناس اللي صاحب البوابة ضافهم.',
   g_1: 'دخول بحساب Google للي صاحب البوابة ضافهم بس', g_2: 'كل عملية بتتسجل باسم اللي عملها', g_3: 'نسخ احتياطية تلقائية للداتا',
-  g_eyebrow: 'تسجيل الدخول', g_title: 'ادخل بحساب Google', g_only: 'للناس اللي صاحب البوابة ضافهم بس', g_btn: 'الدخول بحساب Google',
+  g_title: 'ادخل بحساب Google', g_only: 'للناس اللي صاحب البوابة ضافهم بس', g_btn: 'الدخول بحساب Google',
   g_note: 'بيانات الأدوات بتتحفظ في متصفحك وفي داتابيز الفريق، وشيت الفريق نسخة احتياطية — مش على GitHub.', g_busy: 'بيدخل…',
-  save: 'حفظ', newtab: 'تبويب جديد', quick: 'الأكثر استخدامًا', quick_hint: '— النجمة بتثبّت الأداة هنا',
+  save: 'حفظ', newtab: 'تبويب جديد',
   g_recon: 'المطابقات', g_pay: 'التسويات والتحويلات', g_rec: 'السجلات', recent: 'آخر النشاط', all: 'الكل', loading: 'جارٍ التحميل…',
   tool: 'الأداة', user: 'المستخدم', from: 'من', to: 'إلى', find: 'بحث', more: 'عرض المزيد',
   b_help: 'النسخة الاحتياطية بتشيل داتا أدوات البوابة بس المحفوظة في المتصفح ده (localStorage)، ومبتلمسش داتا أي أبلكيشن تاني على نفس الموقع. بتتعمل تلقائي أول مرة تدخل كل يوم. مكتبة كشوف Flags Check محفوظة جوه الأداة نفسها.',
@@ -37,9 +37,9 @@ KFO.addDict('ar', {
 KFO.addDict('en', {
   g_h: 'Every Financial Ops tool on one dashboard', g_p: 'Banque Misr and wallet reconciliations, settlements and transfers, and a record of everything done — for the people the owner added.',
   g_1: 'Google sign-in, for the people the owner added', g_2: 'Every change is recorded under who made it', g_3: 'Automatic daily backups',
-  g_eyebrow: 'Sign in', g_title: 'Sign in with Google', g_only: 'For the people the portal owner added', g_btn: 'Sign in with Google',
+  g_title: 'Sign in with Google', g_only: 'For the people the portal owner added', g_btn: 'Sign in with Google',
   g_note: 'Tool data is kept in your browser and in the team database, with the team sheet as a backup copy — never on GitHub.', g_busy: 'Signing in…',
-  save: 'Save', newtab: 'New tab', quick: 'Most used', quick_hint: '— the star pins a tool here',
+  save: 'Save', newtab: 'New tab',
   g_recon: 'Reconciliation', g_pay: 'Settlements & transfers', g_rec: 'Records', recent: 'Latest activity', all: 'All', loading: 'Loading…',
   tool: 'Tool', user: 'User', from: 'From', to: 'To', find: 'Search', more: 'Show more',
   b_help: 'A backup holds the suite tools’ data saved in this browser (localStorage) and never touches other apps on this site. One is taken automatically on your first visit each day. Flags Check keeps its statement library inside the tool itself.',
@@ -1043,12 +1043,6 @@ function heroLine(p, t) {
   return L(arN(p, 'شخص واحد', 'شخصين', 'أشخاص', 'شخص') + ' · ' + arN(t, 'أداة واحدة', 'أداتين', 'أدوات', 'أداة'),
            p + (p === 1 ? ' person' : ' people') + ' · ' + t + (t === 1 ? ' tool' : ' tools'));
 }
-var lastUse = function (id) { var E = entries(); for (var i = 0; i < E.length; i++) if (E[i].tool === id) return E[i]; return null; };
-function usage(days) {
-  var since = Date.now() - days * 86400000, c = {};
-  entries().forEach(function (e) { if (e.t >= since && tool(e.tool)) c[e.tool] = (c[e.tool] || 0) + 1; });
-  return c;
-}
 /* A short line of real figures per tool, as HTML: figures sit in <bdi> so
    they keep their order inside an Arabic sentence. */
 var B = function (x) { return '<bdi dir="ltr">' + esc(x) + '</bdi>'; };
@@ -1109,115 +1103,12 @@ function renderNav() {
     item('#settings', 'gear', KFO.t('v_settings'), '', route.view === 'settings');
 }
 
-/* ------------------------------ render: overview ------------------------------ */
+/* ------------------------------ render: overview (tools/home.js) ------------------------------ */
 function renderOverview() {
   KSec.overview();
-  var s = me() || {}, h = +KFO.cairo().slice(11, 13);
-  var first = (s.name || s.email || '').split(/[ @]/)[0];
-  $('hello').textContent = (h < 12 ? L('صباح الخير', 'Good morning') : L('مساء الخير', 'Good evening')) + (first ? '، ' + first : '');
-  if (!AR()) $('hello').textContent = $('hello').textContent.replace('، ', ', ');
-  var dt = new Date(), wd = new Intl.DateTimeFormat(AR() ? 'ar-EG' : 'en-GB', { weekday: 'long', timeZone: 'Africa/Cairo' }).format(dt);
-  $('today').innerHTML = esc(wd) + ' · ' + B(KFO.dmy(KFO.cairo().slice(0, 10))) + ' · ' + esc(L('القاهرة ', 'Cairo ')) + B(KFO.cairo().slice(11, 16));
-
-  var E = entries(), dayStart = KFO.cairo().slice(0, 10), todays = E.filter(function (e) { return KFO.cairo(e.t).slice(0, 10) === dayStart; });
-  var people = {}; todays.forEach(function (e) { if (e.u) people[e.u] = 1; });
-  var last = E[0];
-  Promise.all([meta.get('lastBackup'), meta.get('lastSync')]).then(function (v) {
-    var lb = v[0], ls = v[1];
-    $('kpis').innerHTML =
-      kpi('hero', 'list', L('عمليات النهاردة', 'Actions today'), String(todays.length), heroLine(Object.keys(people).length, Object.keys(todays.reduce(function (a, e) { a[e.tool] = 1; return a; }, {})).length)) +
-      kpi('', 'clock', L('آخر نشاط', 'Last activity'), last ? KFO.cairo(last.t).slice(11, 16) : '—', last ? toolName(last.tool) + ' · ' + ago(last.t) : L('لسه مفيش', 'Nothing yet')) +
-      kpi('', 'safe', L('آخر نسخة احتياطية', 'Last backup'), lb ? KFO.cairo(lb).slice(11, 16) : '—', lb ? ago(lb) : L('لسه ما اتعملتش', 'Not taken yet')) +
-      kpi('', 'sync', L('شيت الفريق', 'Team sheet'), cfg.sheetId ? (sync.state === 'ok' ? L('متوصل', 'Live') : L('متوقف', 'Paused')) : L('مش متوصل', 'Off'), cfg.sheetId ? (ls ? L('آخر حفظ ', 'saved ') + ago(ls) : '') + (sync.pending ? ' · ' + sync.pending + L(' مستني', ' waiting') : '') : L('من الإعدادات', 'In Settings'));
-  });
-
-  /* most used: pins first, then the 30-day leaders */
-  var use = usage(30), ids = prefs.pins.filter(function (id) { return tool(id) && canSee(id); });
-  Object.keys(use).sort(function (a, b) { return use[b] - use[a]; }).forEach(function (id) { if (ids.indexOf(id) < 0 && canSee(id)) ids.push(id); });
-  ['recondesk', 'axispay', 'ipn-splitter', 'event-settlement'].concat(TOOLS.map(function (t) { return t.id; })).forEach(function (id) { if (ids.indexOf(id) < 0 && canSee(id)) ids.push(id); });
-  var openOf = function (id) { return canUse(id) ? id : 'activity:' + id; };
-  $('quick').innerHTML = ids.slice(0, 4).map(function (id) {
-    var t = tool(id), lu = lastUse(id), st = statFor(id), pinned = prefs.pins.indexOf(id) >= 0;
-    return '<div class="p-q" role="link" tabindex="0" data-open="' + openOf(id) + '">' +
-      '<button class="p-pin' + (pinned ? ' on' : '') + '" type="button" data-pin="' + id + '" title="' + L('تثبيت', 'Pin') + '" aria-pressed="' + pinned + '"><svg fill="' + (pinned ? 'currentColor' : 'none') + '" stroke="currentColor"><use href="#i-star"/></svg></button>' +
-      '<span class="ic">' + ico(t.icon) + '</span><div><b>' + esc(t.n) + (canUse(id) ? '' : '<span class="p-tag">' + L('عرض', 'view') + '</span>') + '</b><small>' + esc(sub(t)) + '</small></div>' +
-      '<div class="st">' + (st || esc(lu ? ago(lu.t) : L('افتح الأداة', 'Open'))) + '</div></div>';
-  }).join('');
-
-  var card = function (t) {
-    var lu = lastUse(t.id), st = statFor(t.id);
-    return '<button class="p-t" type="button" data-open="' + openOf(t.id) + '"><span class="ic">' + ico(t.icon) + '</span><span class="tx"><b>' + esc(t.n) + (canUse(t.id) ? '' : '<span class="p-tag">' + L('عرض', 'view') + '</span>') + '</b><small>' + (st || esc(sub(t))) + '</small></span>' +
-      '<span class="when">' + (lu ? ago(lu.t) : '') + '</span><svg class="go" width="16" height="16" fill="none" stroke="currentColor"><use href="#i-chev"/></svg></button>';
-  };
-  ['recon', 'pay'].forEach(function (g) {
-    var el = $(g === 'recon' ? 'tRecon' : 'tPay'), list = TOOLS.filter(function (t) { return t.g === g && canSee(t.id); });
-    el.innerHTML = list.map(card).join(''); el.hidden = !list.length; el.previousElementSibling.hidden = !list.length;
-  });
-  $('quick').hidden = $('quick').previousElementSibling.hidden = !ids.length;
-  $('axToday').hidden = !canSee('axispay');
-  renderReconSum();
-
-  /* AxisPay today — the one thing that goes out every working day */
-  var ad = (lsGet('axispay.days.v1', {}) || {})[KFO.cairo().slice(0, 10)], dls = ad && ad.downloads && ad.downloads.length ? ad.downloads[ad.downloads.length - 1] : null;
-  $('axToday').innerHTML = '<div class="p-today"><div class="k-row"><span class="k-eyebrow">AxisPay · ' + L('النهاردة', 'today') + '</span><span class="k-spacer"></span>' +
-    (dls ? '<span class="k-badge k-badge-ok">' + L('الشيت اتنزل ', 'Sheet downloaded ') + esc(dls.at) + '</span>' : ad && ad.cents ? '<span class="k-badge k-badge-warn">' + L('جاهز يتبعت', 'Ready to send') + '</span>' : '<span class="k-badge k-badge-mute">' + L('لسه مفيش مبلغ', 'No amount yet') + '</span>') +
-    '</div><div class="amt">' + (ad && ad.cents ? KFO.money(ad.cents / 100) + ' <span class="k-sm k-faint">EGP</span>' : '—') + '</div>' +
-    (canUse('axispay') ? '<button class="k-btn k-btn-sm" type="button" data-open="axispay" style="margin-top:8px">' + L('افتح AxisPay', 'Open AxisPay') + '</button>' : '') + '</div>';
-
-  $('feed').innerHTML = E.length ? E.slice(0, 10).map(feedRow).join('') : '<div class="k-empty">' + L('أول ما حد يشتغل على أي أداة هيظهر هنا.', 'Work done in any tool shows up here.') + '</div>';
-}
-/* ------------------------------ reconciliation summary (home) ------------------------------ */
-/* one line per reconciliation tool: where it stands and what is still open, from this browser's saved work */
-function reconState(id) {
-  var now = Date.now(), r = { open: 0, late: 0, last: '', note: '' };
-  if (id === 'recondesk') {
-    var o = lsGet('rd.overrides', {}) || {}, cs = lsGet('rd.cases', {}) || {};
-    Object.keys(o).forEach(function (a) { Object.keys(o[a] || {}).forEach(function (d) { if (d > r.last) r.last = d; }); });
-    Object.keys(cs).forEach(function (k) { var c = cs[k] || {}; if (c.status !== 'resolved') { r.open++; if (c.status === 'escalated') r.late++; } });
-    r.note = r.open ? L(B(r.open) + ' حالة مفتوحة', B(r.open) + ' open cases') : '';
-  } else if (id === 'nbe-online') {
-    var nr = lsGet('nbe.runs', {}) || {}, nc = lsGet('nbe.cases', {}) || {}, nm = lsGet('nbe.nm', {}) || {}, on = 0;
-    Object.keys(nr).forEach(function (k) { var sd = nr[k] && nr[k].sd; if (sd && sd > r.last) r.last = sd; });
-    Object.keys(nc).forEach(function (k) { var c = nc[k]; if (c.state === 'open') { r.open++; if (now - c.found > 86400000) r.late++; } else if (c.state === 'sent' && now - c.sentAt > 3 * 86400000) { r.open++; r.late++; } });
-    Object.keys(nm).forEach(function (k) { if (nm[k].state === 'open') on++; });
-    var parts = [];
-    if (r.open) parts.push(L(B(r.open) + ' متابعة مع البنك', B(r.open) + ' bank follow-ups'));
-    if (on) { parts.push(B(on) + ' NOT MATCHED'); r.open += on; }
-    r.note = parts.join(' · ');
-  } else if (id === 'wallet-reconciliation') {
-    var w = lsGet('wallet-recon-log-v1', null), n = w ? (Array.isArray(w) ? w.length : Object.keys(w).length) : 0;
-    r.note = n ? L(B(n) + ' حالة متسجلة', B(n) + ' cases logged') : '';
-  }
-  if (r.last && typeof r.last === 'number') r.last = KFO.cairo(r.last).slice(0, 10);
-  var lu = lastUse(id); r.used = lu ? lu.t : 0;
-  return r;
-}
-function renderReconSum() {
-  var list = TOOLS.filter(function (t) { return t.g === 'recon' && canSee(t.id); }), el = $('reconSum');
-  el.hidden = !list.length; if (!list.length) return;
-  var tot = { open: 0, late: 0 };
-  var rows = list.map(function (t) {
-    var r = reconState(t.id); tot.open += r.open; tot.late += r.late;
-    var badge = r.late ? '<span class="k-badge k-badge-bad">' + L('متأخر', 'Late') + '</span>'
-      : r.open ? '<span class="k-badge k-badge-warn">' + L('مفتوح', 'Open') + '</span>'
-      : r.last || r.used ? '<span class="k-badge k-badge-ok">' + L('تمام', 'Clear') + '</span>' : '<span class="k-badge k-badge-mute">' + L('لسه', 'Not yet') + '</span>';
-    var when = r.last ? L('آخر يوم ', 'Last day ') + B(KFO.dmy(String(r.last).slice(0, 10))) : r.used ? L('آخر شغل ', 'Last work ') + esc(ago(r.used)) : L('مفيش شغل متسجل', 'No work recorded');
-    return '<div class="p-rs" role="link" tabindex="0" data-open="' + (canUse(t.id) ? t.id : 'activity:' + t.id) + '"><span class="ic">' + ico(t.icon) + '</span>' +
-      '<div class="tx"><b>' + esc(t.n) + '</b><small>' + when + (r.note ? ' · ' + r.note : '') + '</small></div>' + badge + '</div>';
-  }).join('');
-  el.innerHTML = '<div class="k-card-h"><h3>' + L('ملخص المطابقات', 'Reconciliation summary') + '</h3><span class="k-spacer"></span>' +
-    (tot.open ? '<span class="k-sm k-dim">' + L(B(tot.open) + ' مفتوح' + (tot.late ? ' · ' + B(tot.late) + ' متأخر' : ''), B(tot.open) + ' open' + (tot.late ? ' · ' + B(tot.late) + ' late' : '')) + '</span>' : '') +
-    '</div><div class="p-rsl">' + rows + '</div><div class="k-card-b k-sm k-faint" style="padding-top:0">' + L('من الشغل المحفوظ على الجهاز ده.', 'From the work saved on this device.') + '</div>';
-}
-function kpi(cls, icon, k, v, m) {
-  var txt = /[^\d:.,\s—-]/.test(v) ? ' txt' : '';
-  return '<div class="p-kpi ' + cls + '"><div class="lbl"><i>' + ico(icon) + '</i>' + esc(k) + '</div><div class="v' + txt + '">' + esc(v) + '</div><div class="m">' + esc(m) + '</div></div>';
-}
-function feedRow(e) {
-  var cls = /حذف|removed|restore|استرجاع/i.test(e.action) ? 'warn' : /download|اتنزل|نسخة|Backup/i.test(e.action) ? 'ok' : 'info';
-  return '<div class="p-f"><span class="k-dot dot ' + cls + '"></span><b>' + esc(toolName(e.tool)) + ' · ' + esc(e.action) + '</b>' +
-    (e.detail ? '<span class="d">' + esc(e.detail) + '</span>' : '') +
-    '<span class="w">' + esc(KFO.cairo(e.t)) + (e.u ? ' · ' + esc(e.u.split('@')[0]) : '') + '</span></div>';
+  Promise.all([meta.get('lastBackup'), meta.get('lastSync')]).then(function (v) { KHome.facts(v[0], v[1], sync, !!cfg.sheetId); });
+  KHome.render({ me: me() || {}, tools: TOOLS.filter(function (t) { return canSee(t.id); }), canUse: canUse, entries: entries(), pins: prefs.pins,
+    sub: sub, stat: statFor, toolName: toolName, ago: ago, heroLine: heroLine });
 }
 
 /* ------------------------------ render: activity ------------------------------ */
@@ -1374,7 +1265,7 @@ function paintPeople() {
       var fixed = p.role === 'Owner' || p.email === s.email || (s.role !== 'Owner' && (LEVEL[p.role] || 0) > (LEVEL[s.role] || 0))
         || (s.role === 'Editor' && p.tools.some(function (t) { return (s.tools || []).indexOf(t) < 0; }));   // an editor only handles people within their own tools
       if (p.canAdd && (p.role === 'Admin' || p.role === 'Editor')) tl += '<span class="x-chip">' + L('يضيف أشخاص', 'Adds people') + '</span>';
-      return '<tr' + (p.role === 'Disabled' ? ' style="opacity:.6"' : '') + '><td><b>' + esc(p.name || p.email.split('@')[0]) + '</b><div class="k-sm k-faint" dir="ltr" style="text-align:start">' + esc(p.email) + '</div></td>' +
+      return '<tr' + (p.role === 'Disabled' ? ' style="opacity:.6"' : '') + '><td><b>' + esc(p.name || p.email.split('@')[0]) + '</b><div class="k-sm k-faint"><bdi dir="ltr">' + esc(p.email) + '</bdi></div></td>' +
         '<td><span class="x-role ' + p.role + '">' + esc(roleName(p.role)) + '</span></td><td><div class="x-chips">' + tl + '</div></td>' +
         '<td class="k-sm k-dim"><bdi dir="ltr">' + esc(p.at) + '</bdi>' + (p.by ? '<div class="k-faint">' + esc(p.by.split('@')[0]) + '</div>' : '') + '</td>' +
         '<td style="text-align:end;white-space:nowrap">' + (fixed ? '' : '<button class="k-btn k-btn-sm" type="button" data-xedit="' + esc(p.email) + '">' + KFO.t('x_edit') + '</button>' +
@@ -1561,7 +1452,7 @@ $('xNew').addEventListener('click', function () { fillForm(null); $('xEmail').fo
 $('xReload').addEventListener('click', function () { renderAccess(true); });
 $('xRole').addEventListener('change', paintRoleHelp);
 document.body.addEventListener('keydown', function (e) {
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.p-q[data-open], .p-rs[data-open]')) { e.preventDefault(); location.hash = e.target.getAttribute('data-open'); }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[role=link][data-open]')) { e.preventDefault(); location.hash = e.target.getAttribute('data-open'); }
 });
 ['aTool', 'aUser', 'aFrom', 'aTo'].forEach(function (id) { $(id).addEventListener('change', function () { aLimit = 200; renderActivity(); }); });
 $('aQ').addEventListener('input', function () { aLimit = 200; renderActivity(); });

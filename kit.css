@@ -11,26 +11,26 @@
 /* Arabic: one rule per Latin weight, so each weight finds both scripts (a single
    400-700 rule made Chrome pick it for every weight and skip the Latin files) */
 @font-face { font-family: 'Plex Sans'; font-weight: 400; font-display: swap; src: url(idh-settlement/fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFC; }
-@font-face { font-family: 'Plex Sans'; font-weight: 500; font-display: swap; src: url(idh-settlement/fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFC; }
-@font-face { font-family: 'Plex Sans'; font-weight: 600 700; font-display: swap; src: url(idh-settlement/fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFC; }
+@font-face { font-family: 'Plex Sans'; font-weight: 500; font-display: swap; src: url(idh-settlement/fonts/ibm-plex-sans-arabic-arabic-500-normal.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFC; }
+@font-face { font-family: 'Plex Sans'; font-weight: 600 700; font-display: swap; src: url(idh-settlement/fonts/ibm-plex-sans-arabic-arabic-600-normal.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFC; }
 @font-face { font-family: 'Plex Mono'; font-weight: 400; font-display: swap; src: url(idh-settlement/fonts/ibm-plex-mono-latin-400-normal.woff2) format('woff2'); }
 @font-face { font-family: 'Plex Mono'; font-weight: 500 700; font-display: swap; src: url(idh-settlement/fonts/ibm-plex-mono-latin-500-normal.woff2) format('woff2'); }
 
 /* ------------------------------- tokens ------------------------------- */
 :root{
   color-scheme: light;
-  --k-bg:#F1F4F2; --k-surface:#FFFFFF; --k-surface-2:#F7F9F8; --k-surface-3:#EDF1EF; --k-rail:#FFFFFF;
+  --k-bg:#F4F6F5; --k-surface:#FFFFFF; --k-surface-2:#F7F9F8; --k-surface-3:#EBEFED; --k-rail:#0A2F24;
   --k-line:#DBE2DE; --k-line-strong:#C3CDC8;
-  --k-ink:#13201B; --k-ink-dim:#54635C; --k-ink-faint:#86938C;
+  --k-ink:#13201B; --k-ink-dim:#4A5952; --k-ink-faint:#5F6E67;
   --k-accent:#0C7A58; --k-accent-ink:#075C42; --k-accent-soft:#E3F1EB; --k-glow:#3FC694;
-  --k-primary:#0B3B2C; --k-primary-hover:#075C42; --k-on-primary:#FFFFFF;
+  --k-primary:#0C7A58; --k-primary-hover:#075C42; --k-on-primary:#FFFFFF;
   --k-ok:#15724F;   --k-ok-bg:#E6F2EC;
   --k-warn:#8A6514; --k-warn-bg:#FBF2DE;
   --k-bad:#A82F28;  --k-bad-bg:#FAEAE8;
   --k-info:#20548C; --k-info-bg:#E8EFF8;
   --k-bm:#FFD84A;   --k-bm-ink:#5B4500;   --k-nbe:#1F6B4A;
-  --k-r-sm:7px; --k-r:10px; --k-r-lg:14px;
-  --k-shadow:0 1px 2px rgba(19,32,27,.05), 0 8px 22px -14px rgba(19,32,27,.35);
+  --k-r-sm:8px; --k-r:10px; --k-r-lg:12px;
+  --k-shadow:0 1px 2px rgba(19,32,27,.04);
   --k-shadow-lg:0 18px 40px -18px rgba(19,32,27,.35);
   --k-focus:#0C7A58;
   --k-font:"Plex Sans","IBM Plex Sans","IBM Plex Sans Arabic","Segoe UI",system-ui,-apple-system,sans-serif;
@@ -42,9 +42,9 @@
 @media (prefers-color-scheme: dark){
   :root:not([data-k-theme="light"]){
     color-scheme: dark;
-    --k-bg:#0D1512; --k-surface:#141E1A; --k-surface-2:#19251F; --k-surface-3:#1F2D26; --k-rail:#111B17;
+    --k-bg:#0D1512; --k-surface:#141E1A; --k-surface-2:#19251F; --k-surface-3:#1F2D26; --k-rail:#0A2019;
     --k-line:#26332D; --k-line-strong:#35463E;
-    --k-ink:#E3ECE7; --k-ink-dim:#97A8A0; --k-ink-faint:#6E7F77;
+    --k-ink:#E3ECE7; --k-ink-dim:#A6B5AE; --k-ink-faint:#8B9C94;
     --k-accent:#3FC694; --k-accent-ink:#8FE0C0; --k-accent-soft:#133028; --k-glow:#3FC694;
     --k-primary:#3FC694; --k-primary-hover:#5AD3A6; --k-on-primary:#04170F;
     --k-ok:#53C98F;   --k-ok-bg:#12291F;
@@ -52,16 +52,16 @@
     --k-bad:#F08A8A;  --k-bad-bg:#2F1619;
     --k-info:#7FB0E6; --k-info-bg:#14212F;
     --k-bm:#E6BD2C;   --k-bm-ink:#F4D76E;   --k-nbe:#53C98F;
-    --k-shadow:0 1px 2px rgba(0,0,0,.45), 0 8px 22px -12px rgba(0,0,0,.6);
+    --k-shadow:none;
     --k-shadow-lg:0 18px 40px -18px rgba(0,0,0,.75);
     --k-focus:#8FE0C0;
   }
 }
 :root[data-k-theme="dark"]{
   color-scheme: dark;
-  --k-bg:#0D1512; --k-surface:#141E1A; --k-surface-2:#19251F; --k-surface-3:#1F2D26; --k-rail:#111B17;
+  --k-bg:#0D1512; --k-surface:#141E1A; --k-surface-2:#19251F; --k-surface-3:#1F2D26; --k-rail:#0A2019;
   --k-line:#26332D; --k-line-strong:#35463E;
-  --k-ink:#E3ECE7; --k-ink-dim:#97A8A0; --k-ink-faint:#6E7F77;
+  --k-ink:#E3ECE7; --k-ink-dim:#A6B5AE; --k-ink-faint:#8B9C94;
   --k-accent:#3FC694; --k-accent-ink:#8FE0C0; --k-accent-soft:#133028; --k-glow:#3FC694;
   --k-primary:#3FC694; --k-primary-hover:#5AD3A6; --k-on-primary:#04170F;
   --k-ok:#53C98F;   --k-ok-bg:#12291F;
@@ -69,7 +69,7 @@
   --k-bad:#F08A8A;  --k-bad-bg:#2F1619;
   --k-info:#7FB0E6; --k-info-bg:#14212F;
   --k-bm:#E6BD2C;   --k-bm-ink:#F4D76E;   --k-nbe:#53C98F;
-  --k-shadow:0 1px 2px rgba(0,0,0,.45), 0 8px 22px -12px rgba(0,0,0,.6);
+  --k-shadow:none;
   --k-shadow-lg:0 18px 40px -18px rgba(0,0,0,.75);
   --k-focus:#8FE0C0;
 }
@@ -80,12 +80,12 @@
 [hidden]{display:none!important}
 .k, body.k{
   margin:0; background:var(--k-bg); color:var(--k-ink);
-  font-family:var(--k-font); font-size:13.5px; line-height:1.5;
+  font-family:var(--k-font); font-size:14px; line-height:1.55;
   -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
 }
 .k *{box-sizing:border-box}
 .k h1,.k h2,.k h3,.k h4{margin:0;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
-.k h1{font-size:20px} .k h2{font-size:15.5px} .k h3{font-size:13.5px}
+.k h1{font-size:20px} .k h2{font-size:16px} .k h3{font-size:14.5px}
 .k p{margin:0}
 .k a{color:var(--k-accent-ink)}
 .k :focus-visible{outline:2px solid var(--k-focus);outline-offset:2px;border-radius:4px}
@@ -93,9 +93,8 @@
 /* dates like 17-Oct-2026 must not be reordered by the RTL paragraph */
 .k-num,.k-n,.k-chip,.k-stat .k-v,.k-amt{unicode-bidi:plaintext}
 .k-dim{color:var(--k-ink-dim)} .k-faint{color:var(--k-ink-faint)}
-.k-sm{font-size:11.5px}
-.k-eyebrow{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--k-ink-faint);font-weight:600}
-:root[dir="rtl"] .k-eyebrow{letter-spacing:0}
+.k-sm{font-size:12.5px}
+.k-eyebrow{font-size:12px;color:var(--k-ink-faint);font-weight:600}
 .k-amt{font-family:var(--k-font-num);font-variant-numeric:tabular-nums;font-weight:600;letter-spacing:-.01em}
 
 /* ------------------------------- cards ------------------------------- */
@@ -106,7 +105,7 @@
 
 /* ------------------------------ fields ------------------------------- */
 .k-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px 18px}
-.k-field label,.k-field .k-lbl{display:block;font-size:11.5px;font-weight:600;color:var(--k-ink-dim);margin-bottom:6px}
+.k-field label,.k-field .k-lbl{display:block;font-size:12.5px;font-weight:500;color:var(--k-ink-dim);margin-bottom:6px}
 .k input[type=text],.k input[type=number],.k input[type=date],.k input[type=month],
 .k input[type=search],.k input[type=email],.k input:not([type]),.k select,.k textarea{
   width:100%;background:var(--k-surface);border:1px solid var(--k-line-strong);
@@ -139,11 +138,10 @@
 .k-tablewrap{overflow-x:auto;border-radius:var(--k-r-lg)}
 .k-table{border-collapse:collapse;width:100%;font-size:13px}
 .k-table th{
-  text-align:start;padding:10px 16px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;
-  color:var(--k-ink-faint);font-weight:600;background:var(--k-surface-2);
+  text-align:start;padding:10px 16px;font-size:12px;
+  color:var(--k-ink-faint);font-weight:500;background:var(--k-surface-2);
   border-bottom:1px solid var(--k-line);white-space:nowrap;position:sticky;top:0;z-index:2;
 }
-:root[dir="rtl"] .k-table th{letter-spacing:0}
 .k-table td{padding:12px 16px;border-bottom:1px solid var(--k-line);white-space:nowrap;vertical-align:middle}
 .k-table tbody tr:hover{background:var(--k-surface-2)}
 .k-table tbody tr:last-child td{border-bottom:0}
@@ -151,7 +149,7 @@
 .k-table tfoot td{font-weight:600;border-top:1px solid var(--k-line-strong);background:var(--k-surface-2)}
 
 /* ------------------------------ badges ------------------------------- */
-.k-badge{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 10px;font-size:11.5px;font-weight:600;white-space:nowrap;line-height:1.6}
+.k-badge{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;white-space:nowrap;line-height:1.6}
 .k-badge-ok{background:var(--k-ok-bg);color:var(--k-ok)}
 .k-badge-warn{background:var(--k-warn-bg);color:var(--k-warn)}
 .k-badge-bad{background:var(--k-bad-bg);color:var(--k-bad)}
@@ -164,9 +162,11 @@
 /* ------------------------------- stats ------------------------------- */
 .k-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
 .k-stat{background:var(--k-surface);border:1px solid var(--k-line);border-radius:var(--k-r-lg);padding:16px 18px;min-width:0;box-shadow:var(--k-shadow)}
-.k-stat .k-k{font-size:12px;color:var(--k-ink-dim);font-weight:500}
+.k-stat .k-k{font-size:12.5px;color:var(--k-ink-dim);font-weight:500}
 .k-stat .k-v{font-family:var(--k-font-num);font-variant-numeric:tabular-nums;font-size:24px;font-weight:600;margin-top:6px;line-height:1.15;letter-spacing:-.02em}
-.k-stat .k-m{font-size:11.5px;color:var(--k-ink-faint);margin-top:6px}
+/* plaintext makes a lone figure left-to-right, so 'start' would throw it to the far side in Arabic */
+:root[dir="rtl"] .k-stat .k-v{text-align:right}
+.k-stat .k-m{font-size:12px;color:var(--k-ink-faint);margin-top:6px}
 
 /* ------------------------------- misc -------------------------------- */
 .k-empty{text-align:center;padding:42px 20px;color:var(--k-ink-faint)}
