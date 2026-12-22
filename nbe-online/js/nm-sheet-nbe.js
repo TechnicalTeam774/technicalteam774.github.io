@@ -47,15 +47,49 @@
     return [window.NBE.dd(x.sd), String(x.raw || x.mid || ''), x.name || '', String(x.card || ''), window.NBE.dd(x.td), String(x.appr == null ? '' : x.appr),
       Math.round(x.amt || 0) / 100, Math.round(x.net || 0) / 100, String(x.id || ''), x.found ? KFO.cairo(x.found) : '', x.by || '', x.key];
   };
-  var pending = function (ch) { return window.NBE.nmRows(ch).filter(function (x) { return !x.sheetAt; }); };
+  var pending = function (ch) { return window.NBE.nmRows(ch).filter(function (x) { return x.state === 'open' && (!x.sheetAt || x.offSheet); }); };
+  /* matched, resolved, duplicate or PSP: they leave the POS / Online tab (Jimy, 2026-12-22) */
+  var leaving = function (ch) { var reg = window.NBE.nm() || {}; return Object.keys(reg).map(function (k) { var x = reg[k]; x.key = k; return x; }).filter(function (x) { return x.ch === ch && x.state !== 'open' && !x.offSheet; }); };
+  var WHY = { matched: 'Matched', resolved: 'Resolved by hand', finance: 'Sent to Finance', dropped: 'Left out' }, DONE = 'Done';
+  var DHEAD = HEAD.concat(['Channel', 'Result', 'Kashier transaction', 'Kashier MID', 'Moved (Cairo)', 'Notes that were on the row']);
+  var yearOf = function (x) { return String(x.sd || '').slice(0, 4) || String(new Date().getFullYear()); };
+
+  /* take the finished rows of one year off the POS / Online tab. The whole row, notes included, goes to the
+     "Done" tab first and only then is deleted; a row is found by its Kashier row ID or key, never by position. */
+  async function takeOff(tok, y, ch, list) {
+    var id = (await ids())[y]; if (!id) return list.some(function (x) { return x.sheetAt; }) ? null : 0;   /* null: they are in a sheet we cannot name now, try again later */
+    var tab = TAB[ch], by = {}; list.forEach(function (x) { if (x.id) by['id:' + x.id] = x; by['k:' + x.key] = x; });
+    var hit = function (i, k) { return (i !== '' && i != null && by['id:' + i]) || (k && by['k:' + k]) || null; };
+    var got = (await call(tok, 'GET', API + '/' + id + '/values/' + encodeURIComponent(tab + '!A2:ZZ') + '?valueRenderOption=UNFORMATTED_VALUE')).values || [];
+    var rows = got.map(function (r) { return { r: r, x: hit(r[8], r[11]) }; }).filter(function (o) { return o.x; });
+    if (!rows.length) return 0;
+    var meta = ((await call(tok, 'GET', API + '/' + id + '?fields=sheets.properties')).sheets || []).map(function (s) { return s.properties; });
+    var tid = (meta.filter(function (s) { return s.title === tab; })[0] || {}).sheetId;
+    if (tid === undefined) throw new Error('The sheet has no "' + tab + '" tab.');
+    if (!meta.some(function (s) { return s.title === DONE; })) {
+      await call(tok, 'POST', API + '/' + id + ':batchUpdate', { requests: [{ addSheet: { properties: { title: DONE } } }] });
+      await call(tok, 'POST', API + '/' + id + '/values:batchUpdate', { valueInputOption: 'RAW', data: [{ range: DONE + '!A1', values: [DHEAD] }] });
+    }
+    var have = {}; ((await call(tok, 'GET', API + '/' + id + '/values/' + encodeURIComponent(DONE + '!I2:L'))).values || []).forEach(function (r) { if (r[0]) have['id:' + r[0]] = 1; if (r[3]) have['k:' + r[3]] = 1; });
+    var now = KFO.cairo(Date.now()), add = rows.filter(function (o) { return !(o.r[8] && have['id:' + o.r[8]]) && !(o.r[11] && have['k:' + o.r[11]]); }).map(function (o) {
+      var x = o.x, base = o.r.slice(0, 12).map(function (v) { return v == null ? '' : v; }); while (base.length < 12) base.push('');
+      return base.concat([window.NBE.CH[ch].name, WHY[x.state] + (x.state === 'dropped' ? ': ' + (x.dropWhy === 'psp' ? 'PSP' : 'duplicate') : ''), String(x.ktx || ''), String(x.kmid || ''), now],
+        o.r.slice(12).filter(function (v) { return v !== '' && v != null; }).join(' · '));
+    });
+    if (add.length) await call(tok, 'POST', API + '/' + id + '/values/' + encodeURIComponent(DONE + '!A1') + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { values: add });
+    /* read the positions again right before deleting: someone may have sorted or edited meanwhile */
+    var pos = []; ((await call(tok, 'GET', API + '/' + id + '/values/' + encodeURIComponent(tab + '!I2:L'))).values || []).forEach(function (r, i) { if (hit(r[0], r[3])) pos.push(i + 1); });
+    if (pos.length) await call(tok, 'POST', API + '/' + id + ':batchUpdate', { requests: pos.reverse().map(function (i) { return { deleteDimension: { range: { sheetId: tid, dimension: 'ROWS', startIndex: i, endIndex: i + 1 } } }; }) });
+    return pos.length;
+  }
 
   /* add the rows the sheet does not have yet; interactive=false never opens a Google window */
   async function sync(ch, interactive) {
-    if (S.busy) return;
-    var list = pending(ch);
-    if (!list.length) return 0;
+    if (S.busy) { S.again = ch; return; }
+    var list = pending(ch), off = leaving(ch);
+    if (!list.length && !off.length) return 0;
     S.busy = true; S.msg = ''; paint();
-    var added = 0;
+    var added = 0, gone = 0;
     try {
       var tok = await window.NBE.googleToken(!!interactive);
       var byYear = {}; list.forEach(function (x) { var y = String(x.sd || '').slice(0, 4) || String(new Date().getFullYear()); (byYear[y] = byYear[y] || []).push(x); });
@@ -69,9 +103,20 @@
         window.NBE.nmMark(byYear[y].map(function (x) { return x.key; }), y);
         if (add.length) KFO.log('Not matched → sheet', window.NBE.CH[ch].name + ' · ' + add.length + ' row' + (add.length > 1 ? 's' : '') + ' added to NBE Not Matched ' + y);
       }
-      S.msg = added ? added + ' row' + (added > 1 ? 's' : '') + ' added to the sheet.' : 'The sheet already had them.';
+      var offY = {}; off.forEach(function (x) { var y = yearOf(x); (offY[y] = offY[y] || []).push(x); });
+      for (var oy in offY) {
+        var g = await takeOff(tok, oy, ch, offY[oy]); if (g === null) continue;
+        gone += g;
+        window.NBE.nmOff(offY[oy].map(function (x) { return x.key; }));
+        if (g) KFO.log('Not matched → off the sheet', window.NBE.CH[ch].name + ' · ' + g + ' finished row' + (g > 1 ? 's' : '') + ' moved to the Done tab of NBE Not Matched ' + oy);
+      }
+      var m = []; if (added) m.push(added + ' row' + (added > 1 ? 's' : '') + ' added to the sheet'); else if (list.length) m.push('The sheet already had them');
+      if (gone) m.push(gone + ' finished row' + (gone > 1 ? 's' : '') + ' moved to its Done tab');
+      S.msg = m.length ? m.join(' · ') + '.' : 'The sheet is up to date.';
     } catch (e) { S.msg = (interactive ? '' : 'Not sent yet — ') + e.message; }
-    S.busy = false; window.NBE.refresh(); return added;
+    S.busy = false; window.NBE.refresh();
+    if (S.again) { var c2 = S.again; S.again = ''; await sync(c2, false); }   /* asked for while this one was running */
+    return added;
   }
 
   /* duplicates / PSP rows left out of the list (js/drop-nbe.js) */
@@ -84,7 +129,7 @@
   }
   /* the totals card in Follow-up */
   function card(ch) {
-    var all = window.NBE.nmRows(ch), open = all.filter(function (x) { return x.state === 'open'; }), wait = pending(ch).length;
+    var all = window.NBE.nmRows(ch), open = all.filter(function (x) { return x.state === 'open'; }), wait = pending(ch).length, off = leaving(ch).length;
     var byDay = {}; all.forEach(function (x) { var d = byDay[x.sd] || (byDay[x.sd] = { n: 0, t: 0, o: 0, ot: 0 }); d.n++; d.t += x.net; if (x.state === 'open') { d.o++; d.ot += x.net; } });
     var fm = function (c) { return KFO.money(c / 100); }, esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
     var years = Object.keys(S.ids || {}).sort().reverse();
@@ -95,7 +140,7 @@
     h += '<div class="k-card-b"><div class="k-stats">' +
       '<div class="k-stat"><div class="k-k">All not matched</div><div class="k-v">' + all.length + '</div><div class="k-m">' + fm(tot) + '</div></div>' +
       '<div class="k-stat"><div class="k-k">Still searching</div><div class="k-v">' + open.length + '</div><div class="k-m">' + fm(ot) + '</div></div>' +
-      '<div class="k-stat"><div class="k-k">Not in the sheet yet</div><div class="k-v">' + wait + '</div><div class="k-m">' + (wait ? 'press Send to the sheet' : 'all in the sheet') + '</div></div></div>' + dropLine(ch, fm) + '</div>';
+      '<div class="k-stat"><div class="k-k">Not in the sheet yet</div><div class="k-v">' + wait + '</div><div class="k-m">' + (wait ? 'press Send to the sheet' : 'all in the sheet') + (off ? ' · ' + off + ' finished to take off' : '') + '</div></div></div>' + dropLine(ch, fm) + '</div>';
     h += '<div class="k-tablewrap"><table class="k-table"><thead><tr><th>Statement</th><th class="k-n">Not matched</th><th class="k-n">Total (EGP)</th><th class="k-n">Still searching</th><th class="k-n">Searching total (EGP)</th></tr></thead><tbody>' +
       Object.keys(byDay).sort().reverse().map(function (d) { var b = byDay[d]; return '<tr><td>' + esc(window.NBE.dd(d)) + '</td><td class="k-n">' + b.n + '</td><td class="k-n">' + fm(b.t) + '</td><td class="k-n">' + b.o + '</td><td class="k-n">' + fm(b.ot) + '</td></tr>'; }).join('') +
       '</tbody></table></div>';
@@ -109,7 +154,7 @@
     var nsel = open.filter(function (x) { return S.sel[x.key]; }).length;
     h += '<div class="nb-bulk"><span class="k-sm k-faint" id="nmMsg">' + esc(S.busy ? 'Sending to the sheet…' : S.msg) + '</span><span class="k-spacer"></span>' +
       '<button class="k-btn k-btn-sm" type="button" id="nmRes"' + (nsel ? '' : ' disabled') + '>Mark resolved' + (nsel ? ' (' + nsel + ')' : '') + '</button>' +
-      '<button class="k-btn k-btn-sm k-btn-primary" type="button" id="nmSync"' + (S.busy || !wait ? ' disabled' : '') + '>Send to the sheet' + (wait ? ' (' + wait + ')' : '') + '</button></div></div>';
+      '<button class="k-btn k-btn-sm k-btn-primary" type="button" id="nmSync"' + (S.busy || !(wait || off) ? ' disabled' : '') + '>' + (wait || !off ? 'Send to the sheet' + (wait ? ' (' + wait + ')' : '') : 'Take ' + off + ' finished off the sheet') + '</button></div></div>';
     return h;
   }
   function wire(ch) {

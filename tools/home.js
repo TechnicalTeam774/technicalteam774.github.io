@@ -36,6 +36,19 @@
     return { cents: ad && ad.cents || 0, sent: ad && ad.downloads && ad.downloads.length ? ad.downloads[ad.downloads.length - 1].at : '' };
   }
 
+  /* NBE Recon: is today's statement reconciled, and which days of this month are missing (nbe-online/js/days-nbe.js) */
+  function nbeDays(today) {
+    var R = lsGet('nbe.runs', {}) || {}, H = lsGet('nbe.dayticks', {}) || {}, now = [], miss = [];
+    [['pos', 'POS'], ['online', 'Online']].forEach(function (c) {
+      var has = function (d) { return !!(R[c[0] + '|' + d] || H[c[0] + '|' + d]); };
+      now.push('<span style="white-space:nowrap">' + B(c[1]) + ' ' + (has(today) ? '✓ ' + L('خلصت', 'done') : L('لسه', 'not yet')) + '</span>');
+      var first = Object.keys(R).filter(function (k) { return k.indexOf(c[0] + '|') === 0; }).map(function (k) { return k.split('|')[1]; }).sort()[0], n = 0;
+      for (var i = 1; first && i < +today.slice(8); i++) { var d = today.slice(0, 8) + String(i).padStart(2, '0'); if (d > first && !has(d)) n++; }
+      if (n) miss.push(B(c[1]) + ' ' + B(n));
+    });
+    return { now: now.join(' · '), miss: miss.length ? L('أيام ناقصة الشهر ده: ', 'days missing this month: ') + miss.join(L('، ', ', ')) : '' };
+  }
+
   /* ---------- 1. needs work now ---------- */
   var openOf = function (id) { return P.canUse(id) ? id : 'activity:' + id; };
   function needs() {
@@ -110,6 +123,7 @@
     var ax = axisToday(), h = '';
     if (P.tools.some(function (t) { return t.id === 'axispay'; }))
       h += row(L('تحويل AxisPay', 'AxisPay transfer'), ax.cents ? B(KFO.money(ax.cents / 100) + ' EGP') : '—', ax.sent ? L('الشيت اتنزل ', 'Sheet downloaded ') + B(ax.sent) : ax.cents ? L('لسه ما اتنزلش', 'Not downloaded yet') : L('لسه مفيش مبلغ', 'No amount yet'));
+    if (P.tools.some(function (t) { return t.id === 'nbe-online'; })) { var nb = nbeDays(today); h += row(L('مطابقة الأهلي', 'NBE reconciled'), nb.now, nb.miss); }
     h += row(L('العمليات', 'Actions'), B(todays.length), esc(P.heroLine(Object.keys(people).length, Object.keys(tools).length)));
     if (F) {
       h += row(L('نسخة احتياطية', 'Backup'), F.lb ? B(KFO.cairo(F.lb).slice(0, 10) === today ? KFO.cairo(F.lb).slice(11, 16) : KFO.dmy(KFO.cairo(F.lb).slice(0, 10))) : '—', esc(F.lb ? P.ago(F.lb) : L('لسه ما اتعملتش', 'Not taken yet')));
