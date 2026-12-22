@@ -39,8 +39,14 @@ function readConfig() {
   var cfg = lsGet('idh.cfg') || {}, es = lsGet('es.cfg') || {};
   if (!cfg.clientId && es.clientId) { cfg.clientId = es.clientId; if (!cfg.hd && es.hd) cfg.hd = es.hd; }
   var p = new URLSearchParams(location.hash.slice(1)), got = false;
-  [['c', 'clientId'], ['s', 'sheetId'], ['h', 'hd']].forEach(function (x) { var v = p.get(x[0]); if (v) { cfg[x[1]] = v.trim(); got = true; } });
-  if (got) { lsSet('idh.cfg', cfg); history.replaceState(null, '', location.pathname + location.search); }
+  var next = Object.assign({}, cfg), had = false, bad = false;
+  [['c', 'clientId', /^[\w.-]+\.apps\.googleusercontent\.com$/], ['s', 'sheetId', /^[\w-]{20,100}$/], ['h', 'hd', /^[\w.-]+$/]].forEach(function (x) {
+    var v = (p.get(x[0]) || '').trim(); if (!v) return;
+    had = true; if (!x[2].test(v)) bad = true; else if (v !== cfg[x[1]]) { next[x[1]] = v; got = true; }
+  });
+  if (had) history.replaceState(null, '', location.pathname + location.search);
+  /* a link never swaps a working setup by itself: the records would go to someone else's sheet */
+  if (got && !bad && (!(cfg.clientId || cfg.sheetId) || confirm('This link changes the team records sheet this page writes to.\nAgree only if the portal owner sent it.\n\nNew sheet: ' + (next.sheetId || '-')))) { cfg = next; lsSet('idh.cfg', cfg); }
   return cfg;
 }
 function teamLink() {

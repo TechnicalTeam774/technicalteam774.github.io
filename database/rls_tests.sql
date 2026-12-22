@@ -6,6 +6,7 @@
 --   "RLS TESTS PASSED: n checks"            → all good
 --   "RLS TESTS FAILED: x of n · <names>"    → the names say which rule broke
 -- Test people use the reserved domain rls.test; no real data is read.
+-- Needs 006: people are known by their Google identity in auth.identities.
 
 do $rls$
 declare
@@ -35,13 +36,24 @@ begin
     ('o@rls.test', 'rd.cases', 'recondesk', '[]'), ('e@rls.test', 'axispay.x', 'axispay', '1');
   insert into public.shared (tool, key, value) values ('axispay', 'rlsT', '{}'), ('recondesk', 'rlsT', '{}');
 
+  -- 006 · each person signs in with a Google identity (what private.my_email reads)
+  insert into auth.users (id, email) select gen_random_uuid(), m.email from public.members m where m.email like '%@rls.test';
+  insert into auth.users (id, email) values (gen_random_uuid(), 'out@rls.test');
+  insert into auth.identities (provider_id, user_id, identity_data, provider)
+    select 'rlsT-' || u.email, u.id, jsonb_build_object('email', u.email, 'email_verified', true), 'google' from auth.users u where u.email like '%@rls.test';
+  -- an email+password account, and a Google account whose session claims the owner's email
+  insert into auth.users (id, email) values ('00000000-0000-4000-8000-0000000000e1', 'pw@other.test'), ('00000000-0000-4000-8000-0000000000e2', 'thief@other.test');
+  insert into auth.identities (provider_id, user_id, identity_data, provider) values
+    ('rlsT-pw', '00000000-0000-4000-8000-0000000000e1', '{"email":"o@rls.test","email_verified":true}', 'email'),
+    ('rlsT-thief', '00000000-0000-4000-8000-0000000000e2', '{"email":"thief@other.test","email_verified":true}', 'google');
+
   -- ------------------------------------------------------------ helpers
   -- act(email, provider): become a signed-in person; act(null) = not signed in
   create temp table if not exists rls_ok (name text, ok boolean) on commit drop;
   grant all on rls_ok to authenticated, anon;
 
   -- ============================================================ EDITOR (axispay)
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'e@rls.test', 'app_metadata', json_build_object('provider', 'google', 'providers', json_build_array('google')))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'e@rls.test'), 'email', 'e@rls.test', 'app_metadata', json_build_object('provider', 'google', 'providers', json_build_array('google')))::text, true);
   execute 'set local role authenticated';
   select count(*) into n from public.members where email like '%@rls.test';
   insert into rls_ok values ('editor reads only their own member row', n = 1);
@@ -72,7 +84,7 @@ begin
   execute 'reset role';
 
   -- ============================================================ VIEWER (axispay)
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'v@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'v@rls.test'), 'email', 'v@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   begin insert into public.records (user_email, key, tool, value) values ('v@rls.test', 'axispay.v', 'axispay', '1'); insert into rls_ok values ('viewer cannot save tool data', false);
   exception when insufficient_privilege then insert into rls_ok values ('viewer cannot save tool data', true); end;
@@ -81,7 +93,7 @@ begin
   execute 'reset role';
 
   -- ============================================================ DISABLED
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'x@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'x@rls.test'), 'email', 'x@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   select count(*) into n from public.members where email = 'x@rls.test';
   insert into rls_ok values ('a stopped person still reads their own row (to be told why)', n = 1);
@@ -92,7 +104,7 @@ begin
   execute 'reset role';
 
   -- ============================================================ NOT GOOGLE (same email, email+password provider)
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'o@rls.test', 'app_metadata', json_build_object('provider', 'email'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', '00000000-0000-4000-8000-0000000000e1', 'email', 'o@rls.test', 'app_metadata', json_build_object('provider', 'email'))::text, true);
   execute 'set local role authenticated';
   select count(*) into n from public.members where email like '%@rls.test';
   insert into rls_ok values ('a non-Google session gets nothing, even with the owner''s email', n = 0);
@@ -108,7 +120,7 @@ begin
   execute 'reset role';
 
   -- ============================================================ ADMIN
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'a@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'a@rls.test'), 'email', 'a@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   select count(*) into n from public.activity where id like 'rlsT-%';
   insert into rls_ok values ('admin reads the whole log', n >= 5);
@@ -123,7 +135,7 @@ begin
   execute 'reset role';
 
   -- ============================================================ OWNER
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'o@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'o@rls.test'), 'email', 'o@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   select count(*) into n from public.members where email like '%@rls.test';
   insert into rls_ok values ('owner reads every member', n = 9);
@@ -141,7 +153,7 @@ begin
   execute 'reset role';
 
   -- ============================================================ EDITOR WHO CAN ADD PEOPLE (003)
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'ed@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'ed@rls.test'), 'email', 'ed@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   select count(*) into n from public.members where email like '%@rls.test';
   insert into rls_ok values ('can-add editor sees the whole list', n >= 9);
@@ -166,7 +178,7 @@ begin
   execute 'reset role';
 
   -- ============================================================ ADMIN WHO CAN ADD PEOPLE (003)
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'ad@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'ad@rls.test'), 'email', 'ad@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   insert into public.members (email, role, tools) values ('n5@rls.test', 'Admin', '{}');
   insert into rls_ok values ('can-add admin adds an Admin', true);
@@ -177,12 +189,12 @@ begin
   execute 'reset role';
 
   -- the Owner switches it off → the editor is back to normal
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'o@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'o@rls.test'), 'email', 'o@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   update public.members set can_add = false where email = 'ed@rls.test'; get diagnostics n = row_count;
   insert into rls_ok values ('the Owner removes "can add people"', n = 1);
   execute 'reset role';
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'ed@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'ed@rls.test'), 'email', 'ed@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   select count(*) into n from public.members where email like '%@rls.test';
   insert into rls_ok values ('after the Owner removes it, the editor sees only their own row', n = 1);
@@ -191,7 +203,7 @@ begin
   execute 'reset role';
 
   -- ============================================================ STATEMENTS (004)
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'nb@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'nb@rls.test'), 'email', 'nb@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   select count(*) into n from public.statements where sdate < '2000-01-01';
   insert into rls_ok values ('NBE editor reads saved statements', n = 1);
@@ -203,14 +215,14 @@ begin
   delete from public.statements where sdate = '1999-12-09'; get diagnostics n = row_count;
   insert into rls_ok values ('NBE editor cannot delete a statement', n = 0);
   execute 'reset role';
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'nv@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'nv@rls.test'), 'email', 'nv@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   select count(*) into n from public.statements where sdate < '2000-01-01';
   insert into rls_ok values ('NBE viewer reads saved statements', n = 2);
   begin insert into public.statements (channel, sdate, body) values ('pos', '1999-12-10', 'v'); insert into rls_ok values ('NBE viewer cannot save a statement', false);
   exception when insufficient_privilege then insert into rls_ok values ('NBE viewer cannot save a statement', true); end;
   execute 'reset role';
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'e@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'e@rls.test'), 'email', 'e@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   select count(*) into n from public.statements where sdate < '2000-01-01';
   insert into rls_ok values ('someone without NBE reads no statements', n = 0);
@@ -225,7 +237,7 @@ begin
 
   -- ============================================================ FLAGS + ARCHIVE (005)
   insert into public.flags (tool, channel, fkey, status) values ('rrn-check', 'pos', 'rlsT-f1', 'open'), ('nbe-online', 'pos', 'rlsT-f2', 'open');
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'nb@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'nb@rls.test'), 'email', 'nb@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   select count(*) into n from public.flags where fkey like 'rlsT-%';
   insert into rls_ok values ('NBE editor reads only NBE flags', n = 1);
@@ -239,12 +251,12 @@ begin
   delete from public.flags where fkey = 'rlsT-f2'; get diagnostics n = row_count;
   insert into rls_ok values ('NBE editor cannot delete a flag', n = 0);
   execute 'reset role';
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'nv@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'nv@rls.test'), 'email', 'nv@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   begin update public.flags set status = 'closed' where fkey = 'rlsT-f2'; get diagnostics n = row_count; insert into rls_ok values ('NBE viewer cannot change a flag', n = 0);
   exception when insufficient_privilege then insert into rls_ok values ('NBE viewer cannot change a flag', true); end;
   execute 'reset role';
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'a@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'a@rls.test'), 'email', 'a@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   select count(*) into n from public.flags where fkey like 'rlsT-%';
   insert into rls_ok values ('admin reads every flag', n = 3);
@@ -252,13 +264,13 @@ begin
   update public.statements set archived_at = now(), archive_id = 'sheet1' where sdate = '1999-12-12'; get diagnostics n = row_count;
   insert into rls_ok values ('admin saves a Banque Misr statement and marks it archived', n = 1);
   execute 'reset role';
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'ad@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'ad@rls.test'), 'email', 'ad@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   update public.statements set sig = 's2', rows_n = 4, body = 'b2' where sdate = '1999-12-12';
   execute 'reset role';
   select (archived_at is null) into r from public.statements where sdate = '1999-12-12';
   insert into rls_ok values ('a re-saved statement goes back to the archive queue', r = 'true');
-  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'email', 'a@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'a@rls.test'), 'email', 'a@rls.test', 'app_metadata', json_build_object('provider', 'google'))::text, true);
   execute 'set local role authenticated';
   delete from public.statements where sdate = '1999-12-12'; get diagnostics n = row_count;
   insert into rls_ok values ('admin cannot delete a statement not yet archived', n = 0);
@@ -274,6 +286,49 @@ begin
   update public.flags set archived_at = now() where fkey = 'rlsT-f1';
   delete from public.flags where fkey = 'rlsT-f1'; get diagnostics n = row_count;
   insert into rls_ok values ('admin deletes a flag once archived', n = 1);
+  execute 'reset role';
+
+  -- ============================================================ IDENTITY + LEAST PRIVILEGE + SECURITY LOG (006)
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', '00000000-0000-4000-8000-0000000000e2', 'email', 'o@rls.test', 'app_metadata', json_build_object('provider', 'google', 'providers', json_build_array('google')))::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.members where email like '%@rls.test';
+  insert into rls_ok values ('a session that claims the owner''s email over another Google identity gets nothing', n = 0);
+  perform public.report_denied();
+  begin truncate public.flags; insert into rls_ok values ('nobody can empty a table (TRUNCATE)', false);
+  exception when insufficient_privilege then insert into rls_ok values ('nobody can empty a table (TRUNCATE)', true); end;
+  execute 'reset role';
+  select count(*) into n from public.security_log where kind = 'denied_signin' and actor = 'thief@other.test';
+  insert into rls_ok values ('a refused sign-in is logged under the Google email, not the claimed one', n = 1);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'out@rls.test'), 'email', 'out@rls.test')::text, true);
+  execute 'set local role authenticated';
+  for n in 1..15 loop perform public.report_denied(); end loop;
+  execute 'reset role';
+  select count(*) into n from public.security_log where actor = 'out@rls.test';
+  insert into rls_ok values ('one account cannot fill the security log (10 a day)', n = 10);
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'a@rls.test'), 'email', 'a@rls.test')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from public.security_log;
+  insert into rls_ok values ('admin does not read the security log', n = 0);
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('role', 'authenticated', 'sub', (select id from auth.users where email = 'o@rls.test'), 'email', 'o@rls.test')::text, true);
+  execute 'set local role authenticated';
+  update public.members set role = 'Viewer' where email = 'e@rls.test';
+  update public.members set name = 'Same access' where email = 'e@rls.test';
+  select count(*) into n from public.security_log where kind = 'member_changed' and target = 'e@rls.test' and actor = 'o@rls.test' and detail = 'Editor → Viewer';
+  insert into rls_ok values ('the owner reads a role change, with who did it (a name change is not logged)', n = 1);
+  begin insert into public.security_log (kind) values ('member_added'); insert into rls_ok values ('the security log cannot be written from the site', false);
+  exception when insufficient_privilege then insert into rls_ok values ('the security log cannot be written from the site', true); end;
+  begin delete from public.security_log; insert into rls_ok values ('the security log cannot be deleted, even by the owner', false);
+  exception when insufficient_privilege then insert into rls_ok values ('the security log cannot be deleted, even by the owner', true); end;
+  begin insert into public.flags (tool, channel, fkey, note) values ('nbe-online', 'pos', 'rlsT-long', repeat('x', 5000)); insert into rls_ok values ('a note that is too long is refused', false);
+  exception when check_violation then insert into rls_ok values ('a note that is too long is refused', true); end;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', json_build_object('role', 'anon')::text, true);
+  execute 'set local role anon';
+  begin select count(*) into n from public.security_log; insert into rls_ok values ('not signed in: security log closed', false);
+  exception when insufficient_privilege then insert into rls_ok values ('not signed in: security log closed', true); end;
+  begin perform public.report_denied(); insert into rls_ok values ('not signed in: cannot report', false);
+  exception when insufficient_privilege then insert into rls_ok values ('not signed in: cannot report', true); end;
   execute 'reset role';
 
   -- ------------------------------------------------------------ report (and undo everything)

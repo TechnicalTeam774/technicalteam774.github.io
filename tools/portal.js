@@ -93,12 +93,14 @@ function loadCfg() {
 }
 var cfg = loadCfg();
 var saveCfg = function () { lsSet(CFG_KEY, cfg); };
-/* team link: /tools/#s=<sheet> (an old #c=<client> is ignored) */
+/* team link: /tools/#s=<sheet> (an old #c=<client> is ignored). A link never
+   changes the sheet by itself: askSheet() asks an Owner/Admin after sign-in. */
+var linkSheet = '';
 (function teamLink() {
   var m = /[#&]c=([^&]+)/.exec(location.hash), s = /[#&]s=([^&]+)/.exec(location.hash);
   if (!m && !s) return;
-  if (s) cfg.sheetId = decodeURIComponent(s[1]);
-  saveCfg(); history.replaceState(null, '', location.pathname + location.search);
+  if (s && /^[A-Za-z0-9_-]{20,100}$/.test(s[1]) && s[1] !== cfg.sheetId) linkSheet = s[1];
+  history.replaceState(null, '', location.pathname + location.search);
 })();
 var prefs = lsGet(PREF_KEY, { pins: [] }) || { pins: [] };
 var savePrefs = function () { lsSet(PREF_KEY, prefs); };
@@ -278,7 +280,8 @@ function dbErr(e) {
     : e.status === 403 || e.code === '42501' ? L('الداتابيز رفضت الطلب ده: مالكش صلاحية عليه.', 'The database refused this: you do not have access to it.')
     : e.status === 429 ? L('الداتابيز بتحد الطلبات دلوقتي. استنى دقيقة.', 'The database is limiting requests right now. Wait a minute.')
     : !e.status ? L('مفيش اتصال بالداتابيز. اتأكد من النت.', 'Cannot reach the database. Check the connection.')
-    : 'Database (' + e.status + '): ' + e.message;
+    : L('الداتابيز رفضت الطلب (' + e.status + '). جرّب تاني.', 'The database could not do this (' + e.status + '). Try again.');
+  if (e.status && [401, 403, 429].indexOf(e.status) < 0) console.warn('database', e.status, e.code);   // the code only, for support
   var x = new Error(m); x.status = e.status; x.code = e.code; return x;
 }
 var MEMBER_COLS = 'email,name,role,tools,updated_by,updated_at', HAS_CAN_ADD = true;
@@ -1108,6 +1111,7 @@ function renderNav() {
 
 /* ------------------------------ render: overview ------------------------------ */
 function renderOverview() {
+  KSec.overview();
   var s = me() || {}, h = +KFO.cairo().slice(11, 13);
   var first = (s.name || s.email || '').split(/[ @]/)[0];
   $('hello').textContent = (h < 12 ? L('صباح الخير', 'Good morning') : L('مساء الخير', 'Good evening')) + (first ? '، ' + first : '');
@@ -1357,7 +1361,7 @@ async function renderAccess(force) {
     $('xTable').innerHTML = '<div class="k-empty">' + KFO.t('loading') + '</div>';
     try { ACC.people = await readMembers(); } catch (e) { $('xTable').innerHTML = '<div class="k-note bad">' + esc(e.message) + '</div>'; return; }
   }
-  paintPeople();
+  paintPeople(); KSec.page();
 }
 function paintPeople() {
   var s = me(), P = ACC.people || [];
@@ -1450,6 +1454,13 @@ function showGate(msg) {
   KFO.translate($('gate'));
   gid.tries = 0; mountGoogle();
 }
+/* the backups go to this sheet, so a link someone sent must be agreed to first */
+async function askSheet() {
+  var id = linkSheet; linkSheet = ''; if (!id || !canBackup(me())) return;
+  if (!confirm(L('اللينك ده عايز يغيّر شيت الفريق اللي النسخ الاحتياطية بتتكتب فيه. وافق بس لو اللينك من صاحب البوابة.\n\nالشيت الجديد: ', 'This link wants to change the team sheet that backups are written to. Agree only if the portal owner sent it.\n\nNew sheet: ') + id)) return;
+  cfg.sheetId = id; saveCfg();
+  await note(L('شيت الفريق اتغيّر من لينك', 'Team sheet changed from a link'), id);
+}
 async function showApp() {
   $('gate').hidden = true; $('app').hidden = false;
   var s = me();
@@ -1469,6 +1480,7 @@ async function showApp() {
   refreshAccess();
   loadTeam(true).then(function (ch) { if (ch) refreshOnLog(); });
   newDevice().then(function () { scheduleRecords(); });
+  await askSheet();
   dailySync();
 }
 /* a browser with none of the person's tool data, while the database has some: say where to get it back */
@@ -1489,7 +1501,7 @@ async function onGoogle(r) {
     await store();
     await note(L('تسجيل دخول', 'Signed in'), email);
     await showApp();
-  } catch (e) { if (e.denied || KDB.session()) await KDB.signOut(); endSession(); showGate(e.message); }
+  } catch (e) { if (e.denied) await KSec.denied(); if (e.denied || KDB.session()) await KDB.signOut(); endSession(); showGate(e.message); }
 }
 async function signOut() {
   var s = me();
@@ -1606,7 +1618,7 @@ KFO.mountToggles('#toggles');
 KFO.onChange(function () { if (me() && db && !$('app').hidden) { renderNav(); go(); } paintSync(); });
 
 /* start */
-if (me() && KDB.session()) showApp(); else { endSession(); showGate(); }
+if (me() && KDB.session()) showApp(); else { if (KDB.session()) KDB.signOut(); endSession(); showGate(); }   // the 12 hours are over: the database session ends with them
 /* signed out in another tab */
 addEventListener('storage', function (e) { if (e.key === KDB.STORE && !e.newValue && me() && !$('app').hidden) { endSession(); PFrames.clear(); showGate(); } });
 paintSync();

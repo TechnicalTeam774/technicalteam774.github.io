@@ -14,8 +14,8 @@ const { chromium } = require('playwright');
 
 const NEW = path.resolve(__dirname, '..');
 const OLD = process.argv[2] ? path.resolve(process.argv[2]) : null;
-const TOOLS = ['recondesk', 'wallet-reconciliation', 'ipn-splitter', 'rrn-check', 'axispay', 'morning-settlement', 'midlink', 'nbe-online', 'idh-settlement', 'bm-payout-recon'];
-const STRICT = ['recondesk', 'wallet-reconciliation', 'ipn-splitter', 'rrn-check', 'axispay', 'morning-settlement', 'bm-payout-recon'];   // no 'unsafe-inline' for scripts
+const TOOLS = ['recondesk', 'wallet-reconciliation', 'ipn-splitter', 'rrn-check', 'axispay', 'midlink', 'nbe-online', 'idh-settlement', 'bm-payout-recon'];
+const STRICT = ['recondesk', 'wallet-reconciliation', 'ipn-splitter', 'rrn-check', 'axispay', 'midlink', 'nbe-online', 'bm-payout-recon'];   // no 'unsafe-inline' for scripts
 const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 
 let passed = 0; const failed = [];

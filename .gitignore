@@ -1,0 +1,16 @@
+# secrets: never in this public repo
+.env
+.env.*
+*.jks
+*.keystore
+*.pem
+*.p12
+*password*.txt
+client_secret*.json
+service-account*.json
+
+# bank and merchant files are read in the browser only, never committed
+*.xlsx
+*.xls
+*.xlsb
+*.csv
