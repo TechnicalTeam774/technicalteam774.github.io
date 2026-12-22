@@ -742,6 +742,32 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     });
     check('not-paid sheet from the bank’s own file: header + the MID’s total line + its transaction, all 19 columns, nothing else', whole.rows.length === 3 && whole.rows[0].length === 19 && whole.rows[1][16] === '100' && whole.rows[2][6] === '540725******9496' && !JSON.stringify(whole.rows).includes('SHOP Z'), whole.rows);
     check('…and the same from a saved follow-up', JSON.stringify(whole.saved) === JSON.stringify(whole.rows), whole.saved);
+    /* weekend: several days missing → one email per channel and kind, one sheet with every day's lines under each other; Online + POS in one sheet */
+    console.log('NBE weekend: one sheet');
+    await nb.evaluate(() => {
+      const cr = (td, vd, ref, desc, amt) => JSON.stringify({ credits: [{ td: td, vd: vd, ref: ref, desc: desc, amt: amt, dc: 'Cr', cur: 'EGP' }] });
+      const mk = (ch, sd, vd, mid, desc, amt) => ({ ch: ch, sd: sd, vd: vd, mid: mid, raw: mid, type: 'bank', name: 'X', bank: amt, ms: null, state: 'open', found: Date.now(), det: cr(sd, vd, 'R' + sd.slice(8) + mid.slice(-2), desc, amt) });
+      localStorage.setItem('nbe.cases', JSON.stringify({
+        'pos|2026-12-19|001555000077': mk('pos', '2026-12-19', '2026-12-18', '001555000077', 'Credit Batch EOD File-SHOP S 001555000077', 30000),
+        'pos|2026-12-17|001555000088': mk('pos', '2026-12-17', '2026-12-16', '001555000088', 'Credit Batch EOD File-SHOP A 001555000088', 10000),
+        'pos|2026-12-18|001555000088': mk('pos', '2026-12-18', '2026-12-17', '001555000088', 'Credit Batch EOD File-SHOP A 001555000088', 20000),
+        'online|2026-12-18|001116000667': mk('online', '2026-12-18', '2026-12-17', '001116000667', 'Credit Batch EOD File-SHOP O 001116000667', 40000) }));
+      NBE.setCh('pos'); NBE.setTab('follow');
+    });
+    const wk = await nb.evaluate(() => { const p = NBEMail.planFor(Object.values(JSON.parse(localStorage.getItem('nbe.cases'))).filter((c) => c.ch === 'pos')); return p.map((g) => ({ s: g.subject, f: g.file, n: g.lines.length, rows: g.kind.tabs(g.sd, g.vd, g.lines)[0].rows.map((r) => r[3]) })); });
+    check('weekend: one POS email for the three days, subject as the team writes several days', wk.length === 1 && wk[0].s === 'POS Missing Merchant statement - 17,18,19 Dec 2026' && wk[0].f === 'Missing NBE POS 17,18,19 Dec-26.xlsx', wk);
+    check('…its sheet: one header, every day’s bank lines under each other, oldest first', wk[0] && JSON.stringify(wk[0].rows) === JSON.stringify(['Description', 'Credit Batch EOD File-SHOP A 001555000088', 'Credit Batch EOD File-SHOP A 001555000088', 'Credit Batch EOD File-SHOP S 001555000077']), wk[0] && wk[0].rows);
+    dls.length = 0;
+    await until(async () => !!(await nb.$('#cXl')));
+    await nb.click('#cXl');
+    await until(() => dls.length >= 1, 8000); await new Promise((r) => setTimeout(r, 400));
+    check('Download all not sent gives one file for the weekend', dls.length === 1 && dls[0].suggestedFilename() === 'Missing NBE POS 17,18,19 Dec-26.xlsx', dls.map((d) => d.suggestedFilename()));
+    dls.length = 0;
+    await nb.click('#cXlBoth');
+    await until(() => dls.length >= 1, 8000); await new Promise((r) => setTimeout(r, 400));
+    const bothX = dls.length === 1 ? await readDl(dls[0]) : null;
+    check('Online + POS in one sheet: one file, one header, Online then POS lines', dls.length === 1 && dls[0].suggestedFilename() === 'Missing NBE Online & POS 17,18,19 Dec-26.xlsx' && bothX && bothX.length === 1 &&
+      JSON.stringify(bothX[0].map((r) => r[3])) === JSON.stringify(['Description', 'Credit Batch EOD File-SHOP O 001116000667', 'Credit Batch EOD File-SHOP A 001555000088', 'Credit Batch EOD File-SHOP A 001555000088', 'Credit Batch EOD File-SHOP S 001555000077']), [dls.map((d) => d.suggestedFilename()), bothX]);
     await nb.evaluate(() => { localStorage.removeItem('nbe.cases'); NBE.setTab('build'); });
     /* NBE Online refunds: "300.00 CR" goes to Kashier's tool as -300.00 */
     console.log('NBE refunds (CR)');
