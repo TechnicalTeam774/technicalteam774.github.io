@@ -161,6 +161,8 @@ function memNote(){
   if(pct>=80)t+=' Close to the limit — remove some files before adding more.';
   return t;
  }catch(_){return '';}}
+/* text from a file (names, IDs, notes) is shown as text, never as HTML */
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function kpis(id,arr){$(id).innerHTML='<div class="kpis">'+arr.map(a=>'<div class="kpi"><div class="k">'+a[0]+'</div><div class="v num">'+a[1]+'</div></div>').join('')+'</div>';}
 function monthView(dates){
  const byM={};
@@ -191,13 +193,13 @@ function drawFiles(){
  const q=(window._fq||'').trim().toLowerCase();
  const show=q?fs.filter(f=>f.toLowerCase().includes(q)):fs;
  const meta=(IX[ch]&&IX[ch].meta)||{};
- $('lA').innerHTML='<input class="fsearch" id="fsq" type="search" placeholder="Find a statement by name" value="'+(window._fq||'').replace(/"/g,'&quot;')+'">'+
+ $('lA').innerHTML='<input class="fsearch" id="fsq" type="search" placeholder="Find a statement by name" value="'+esc(window._fq)+'">'+
   '<div class="flist">'+(show.length?show.map(f=>{
    const m=meta[f]||{},rng=m.from?(m.from===m.to?pretty(m.from):pretty(m.from)+' \u2013 '+pretty(m.to)):'';
-   return '<div class="frow2"><span class="nm"><b>'+f+'</b>'+(rng?'<span>'+rng+'</span>':'')+'</span>'+
+   return '<div class="frow2"><span class="nm"><b>'+esc(f)+'</b>'+(rng?'<span>'+rng+'</span>':'')+'</span>'+
     '<span class="mt num">'+plain(m.n||DB[ch].files[f].rows.length)+'</span>'+
-    '<button class="dlb" data-f="'+encodeURIComponent(f)+'" title="Download this statement">&#8681;</button>'+
-    '<button class="x" data-f="'+encodeURIComponent(f)+'" title="Remove">&times;</button></div>';}).join('')
+    '<button class="dlb" data-f="'+esc(encodeURIComponent(f))+'" title="Download this statement">&#8681;</button>'+
+    '<button class="x" data-f="'+esc(encodeURIComponent(f))+'" title="Remove">&times;</button></div>';}).join('')
    :'<div class="frow2"><span class="nm" style="color:var(--mute)">Nothing matches that name.</span></div>')+'</div>'+
   '<div class="hint">'+plain(fs.length)+' statement file'+(fs.length>1?'s':'')+' loaded.'+memNote()+' Use \u2193 to download one on its own.</div>';
  const si=$('fsq');
@@ -222,7 +224,7 @@ function paintB(){
   ['With an RRN',plain(withR)],['Period',ds.length?pretty(ds[0])+' \u2013 '+pretty(ds[ds.length-1]):'\u2014']]);
  const cnt={};for(const r of F.parsed)if(r.date)cnt[r.date]=(cnt[r.date]||0)+1;
  $('mB').innerHTML=monthView(cnt);
- $('lB').innerHTML='<div class="flist"><div class="frow2"><span class="nm">'+F.name+'</span><span class="mt num">'+plain(F.rows.length)+'</span><button class="x" id="xf" title="Remove">&times;</button></div></div>';
+ $('lB').innerHTML='<div class="flist"><div class="frow2"><span class="nm">'+esc(F.name)+'</span><span class="mt num">'+plain(F.rows.length)+'</span><button class="x" id="xf" title="Remove">&times;</button></div></div>';
  $('xf').onclick=()=>{FL[ch]=null;RES=[];RESC[ch]=null;paintB();chStrip();$('res').hidden=true;$('gap').innerHTML='';};}
 async function delFile(name){
  if(!DB[ch].files[name]||!confirm('Remove "'+name+'"?'))return;
@@ -323,7 +325,7 @@ function paintC(){
  kpis('kC',[['Transactions',plain(X.parsed.length)],['With an RRN',plain(wr)],
   ['Distinct RRNs',plain(new Set(X.parsed.filter(r=>r.rrn).map(r=>r.rrn)).size)],
   ['Merchants',plain(new Set(X.parsed.map(r=>r.mid).filter(Boolean)).size)]]);
- $('lC').innerHTML='<div class="flist"><div class="frow"><span class="nm">'+X.name+'</span><span class="mt num">'+plain(X.rows.length)+'</span><button class="x" id="xc" title="Remove">&times;</button></div></div>';
+ $('lC').innerHTML='<div class="flist"><div class="frow"><span class="nm">'+esc(X.name)+'</span><span class="mt num">'+plain(X.rows.length)+'</span><button class="x" id="xc" title="Remove">&times;</button></div></div>';
  $('xc').onclick=()=>{TX[ch]=null;CORR=[];paintC();};}
 function fixFlags(){
  const F=FL[ch],X=TX[ch];
@@ -348,11 +350,11 @@ function drawFix(){
  const lab={diff:'Wrong',same:'Correct',none:'Not found'};
  const cls={diff:'bad',same:'ok',none:'unk'};
  $('ftb').innerHTML=show.length?show.slice(0,400).map(r=>
-  '<tr><td class="num">'+r.rrn+'</td>'+
+  '<tr><td class="num">'+esc(r.rrn)+'</td>'+
   '<td><span class="pill '+cls[r.st]+'"><i></i>'+lab[r.st]+'</span></td>'+
-  '<td class="num '+(r.st==='diff'?'was':'')+'">'+r.ftx+'</td><td class="num">'+r.fmid+'</td><td>'+r.fstore+'</td>'+
+  '<td class="num '+(r.st==='diff'?'was':'')+'">'+esc(r.ftx)+'</td><td class="num">'+esc(r.fmid)+'</td><td>'+esc(r.fstore)+'</td>'+
   '<td class="arrow">&rarr;</td>'+
-  '<td class="num '+(r.st==='diff'?'now':'')+'">'+r.ctx+'</td><td class="num">'+r.cmid+'</td><td>'+r.cstore+'</td>'+
+  '<td class="num '+(r.st==='diff'?'now':'')+'">'+esc(r.ctx)+'</td><td class="num">'+esc(r.cmid)+'</td><td>'+esc(r.cstore)+'</td>'+
   '<td class="r num">'+(r.ca==null?'':money(r.ca))+'</td><td class="num">'+pretty(r.cdate)+'</td></tr>').join('')
   :'<tr><td colspan="11"><div class="empty">Nothing matches that filter.</div></td></tr>';
  $('ffoot').textContent=show.length>400?'Showing the first 400 of '+plain(show.length)+'. Download the file for the full list.':'';}
@@ -404,10 +406,10 @@ async function run(c){
  if(c!==ch){chStrip();return;}
  RES=out;
  const ms=[...new Set(RES.map(r=>r.date&&r.date.slice(0,7)).filter(Boolean))].sort();
- $('mfilt').innerHTML='<option value="all">All months</option>'+ms.map(m=>'<option value="'+m+'">'+MF[+m.slice(5,7)-1]+' '+m.slice(0,4)+'</option>').join('');
+ $('mfilt').innerHTML='<option value="all">All months</option>'+ms.map(m=>'<option value="'+esc(m)+'">'+MF[+m.slice(5,7)-1]+' '+m.slice(0,4)+'</option>').join('');
  const mers=[...new Set(RES.map(r=>r.store).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
  $('merch').innerHTML='<option value="all">All merchants ('+plain(mers.length)+')</option>'+
-  mers.map(m=>'<option value="'+m.replace(/"/g,'&quot;')+'">'+m+'</option>').join('');
+  mers.map(m=>'<option value="'+esc(m)+'">'+esc(m)+'</option>').join('');
  FST={bad:true,ok:true,unk:true};$('minAmt').value='';$('how').value='all';$('merch').value='all';$('seenf').value='all';
  gaps();draw();$('res').hidden=false;paintTabs();toggleSrc(false);chStrip();
  if(window.RV)RV.results(ch);}
@@ -443,10 +445,10 @@ const seenTxt=r=>r.seen===undefined?'':(r.seen===null?'New':'Seen '+pretty(r.see
 function showSaved(){
  RES=RESC[ch].rows;
  const ms=[...new Set(RES.map(r=>r.date&&r.date.slice(0,7)).filter(Boolean))].sort();
- $('mfilt').innerHTML='<option value="all">All months</option>'+ms.map(m=>'<option value="'+m+'">'+MF[+m.slice(5,7)-1]+' '+m.slice(0,4)+'</option>').join('');
+ $('mfilt').innerHTML='<option value="all">All months</option>'+ms.map(m=>'<option value="'+esc(m)+'">'+MF[+m.slice(5,7)-1]+' '+m.slice(0,4)+'</option>').join('');
  const mers=[...new Set(RES.map(r=>r.store).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
  $('merch').innerHTML='<option value="all">All merchants ('+plain(mers.length)+')</option>'+
-  mers.map(m=>'<option value="'+m.replace(/"/g,'&quot;')+'">'+m+'</option>').join('');
+  mers.map(m=>'<option value="'+esc(m)+'">'+esc(m)+'</option>').join('');
  FST={bad:true,ok:true,unk:true};$('minAmt').value='';$('how').value='all';$('merch').value='all';$('seenf').value='all';
  gaps();draw();$('res').hidden=false;chStrip();}
 function gaps(){
@@ -501,13 +503,13 @@ function draw(){
  const lab={ok:'Settled',bad:'Owed',unk:'Unknown'};
  $('tb').innerHTML=show.length?show.slice(0,400).map(r=>
   '<tr><td><span class="stat '+r.st+'"><i></i>'+lab[r.st]+'</span></td>'+
-  '<td class="sn">'+(r.seen===null?'<span class="ev new">New</span>':r.seen?'<span class="s0">'+seenTxt(r)+'</span>':'')+'</td>'+
-  '<td class="how">'+(r.how.length?r.how.map(h=>'<span class="ev '+(h==='RRN'?'rrn':'')+'">'+h+'</span>').join(''):'<span class="ev">no match</span>')+'</td>'+
-  '<td class="num">'+r.rrn+'</td><td class="nm2">'+r.store+'</td><td class="num">'+r.mid+'</td><td class="num">'+r.tx+'</td>'+
+  '<td class="sn">'+(r.seen===null?'<span class="ev new">New</span>':r.seen?'<span class="s0">'+esc(seenTxt(r))+'</span>':'')+'</td>'+
+  '<td class="how">'+(r.how.length?r.how.map(h=>'<span class="ev '+(h==='RRN'?'rrn':'')+'">'+esc(h)+'</span>').join(''):'<span class="ev">no match</span>')+'</td>'+
+  '<td class="num">'+esc(r.rrn)+'</td><td class="nm2">'+esc(r.store)+'</td><td class="num">'+esc(r.mid)+'</td><td class="num">'+esc(r.tx)+'</td>'+
   '<td class="num">'+pretty(r.date)+'</td><td class="r num">'+(r.a==null?'':money(r.a))+'</td>'+
-  '<td class="num">'+r.card+'</td><td class="num">'+r.auth+(r.st==='ok'&&!r.authOk&&r.sauth?'<div class="s">bank: '+r.sauth+'</div>':'')+'</td>'+
+  '<td class="num">'+esc(r.card)+'</td><td class="num">'+esc(r.auth)+(r.st==='ok'&&!r.authOk&&r.sauth?'<div class="s">bank: '+esc(r.sauth)+'</div>':'')+'</td>'+
   '<td class="num">'+(r.sdate?pretty(r.sdate)+(r.bdate&&r.bdate!==r.sdate?'<div class="s">batch '+pretty(r.bdate)+'</div>':''):'')+'</td>'+
-  '<td class="num">'+r.batch+'</td><td class="num">'+r.term+'</td><td class="r num">'+(r.net?money(r.net):'')+'</td></tr>').join('')
+  '<td class="num">'+esc(r.batch)+'</td><td class="num">'+esc(r.term)+'</td><td class="r num">'+(r.net?money(r.net):'')+'</td></tr>').join('')
   :'<tr><td colspan="15"><div class="empty">No flag matches these filters. Clear them to see everything again.</div></td></tr>';
  $('foot').textContent=show.length>400
   ? 'Showing the first 400 of '+plain(show.length)+'. Download the result for the full list.'

@@ -172,3 +172,10 @@ body{overflow:hidden}
 .p-rs .tx b{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .p-rs .tx small{display:block;color:var(--k-dim);font-size:12px;overflow-wrap:anywhere}
 .p-rs .k-badge{flex:none}
+
+/* security log (tools/security.js) */
+#secAlert{margin-bottom:14px}
+.sec-list{margin:6px 0 10px;padding-inline-start:18px;overflow-wrap:anywhere}
+.sec-bad{color:var(--k-bad)}
+.sec-warn{color:var(--k-warn)}
+.k-table td.sec-d{white-space:normal;overflow-wrap:anywhere;min-width:180px;max-width:360px}

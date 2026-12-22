@@ -212,13 +212,18 @@ public class MainActivity extends ComponentActivity {
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         Uri u = i.getData();
-        if (u != null && BuildConfig.HOST.equals(u.getHost())) web.loadUrl(u.toString());
+        if (ours(u)) web.loadUrl(u.toString());
     }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
 
+    /** another app can start this one with any address: only an https page of the site is opened, never javascript: or http: */
+    private static boolean ours(Uri u) {
+        return u != null && "https".equals(u.getScheme()) && BuildConfig.HOST.equals(u.getHost());
+    }
+
     private String startUrl(Intent i) {
         Uri u = i != null ? i.getData() : null;
-        return u != null && BuildConfig.HOST.equals(u.getHost()) ? u.toString() : BuildConfig.START_URL;
+        return ours(u) ? u.toString() : BuildConfig.START_URL;
     }
 
     /* ------------------------------ bridge ------------------------------ */

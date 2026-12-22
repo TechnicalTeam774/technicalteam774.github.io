@@ -70,6 +70,7 @@ function canRead(table, me, r) {
   if (!role) return false;
   if (table === 'activity') return r.user_email === me || role === 'Owner' || role === 'Admin' || toolsOf(me).includes(r.tool);
   if (table === 'records') return r.user_email === me || role === 'Owner';
+  if (table === 'security_log') return role === 'Owner';
   if (table === 'statements' || table === 'flags') return role === 'Owner' || role === 'Admin' || toolsOf(me).includes(r.tool);
   if (table === 'shared') return role === 'Owner' || role === 'Admin' || toolsOf(me).includes(r.tool);
   return false;
@@ -102,6 +103,11 @@ function fakeSupabase(req) {
   if (u.pathname === '/auth/v1/logout') return json(204);
   const tok = (req.headers()['authorization'] || '').replace(/^Bearer /, ''), me = DB.sessions[tok];
   if (!me) return json(401, { message: 'JWT expired' });
+  if (u.pathname === '/rest/v1/rpc/report_denied') {                       // database/006: the email comes from the session, not from the page
+    if (!DB.security_log) return json(404, { code: 'PGRST202', message: 'no function' });
+    if (!roleOf(me)) DB.security_log.push({ id: DB.security_log.length + 1, at: new Date().toISOString(), kind: 'denied_signin', actor: me, target: me, detail: 'not on the Access list' });
+    return json(204);
+  }
   const table = u.pathname.replace('/rest/v1/', ''), rows = DB[table];
   if (!Array.isArray(rows)) return json(404, { message: 'no table' });
   if (method === 'GET' || method === 'HEAD') {
@@ -886,7 +892,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await nb.evaluate(() => { NBE.state.f.pos.ms = []; NBE.state.f.online.ms = []; NBE.render(); });
     const plainX = await nb.evaluate(async () => await SHEET.write([{ name: 'Not matched', head: ['Approval', 'Net (EGP)'], colStyle: [0, 3], rows: [['093800', 1.5]], plain: true, totalRow: true }]).text());
     check('plain export: no frozen row, no filter, no navy header — pastes as plain cells', !/<pane|<autoFilter|ht="30"| s="1"| s="5"| s="8"/.test(plainX) && /093800/.test(plainX), plainX.slice(0, 200));
-    check('the recon export asks for plain tabs', /tabs\.forEach\(function \(t\) \{ t\.plain = true/.test(fs.readFileSync(require('path').join(__dirname, '../nbe-online/index.html'), 'utf8')));
+    check('the recon export asks for plain tabs', /tabs\.forEach\(function \(t\) \{ t\.plain = true/.test(fs.readFileSync(require('path').join(__dirname, '../nbe-online/js/app-nbe.js'), 'utf8')));
     check('no script errors in NBE Reconciliation', nb.errors.length === 0, nb.errors);
     await nb.close();
 
@@ -1232,6 +1238,93 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await page.evaluate(() => window.open('https://docs.google.com/x'));
     check('app: other sites open in the phone browser', await page.evaluate(() => window.__calls.some((c) => c.op === 'open' && /docs\.google/.test(c.url))));
     check('no script errors in the app bridge', page.errors.length === 0, page.errors);
+    await ctx.close();
+
+    /* ---------- attacks (tools/security.js, database/006) ---------- */
+    console.log('Security');
+    DB = freshDb(); DB.security_log = [];
+    ({ ctx, page } = await newPage(browser));
+    for (let i = 1; i <= 3; i++) {
+      await signIn(page, STRANGER);
+      await until(async () => DB.security_log.length === i && /لسه ما اتضافش|has not been added/.test(await page.textContent('#gErr')));
+    }
+    check('each refused sign-in is one line in the security log', DB.security_log.length === 3 && DB.security_log.every((r) => r.actor === STRANGER), DB.security_log);
+    check('…and the refused account keeps no session', !(await page.evaluate(() => localStorage.getItem('kfo.auth'))));
+    await ctx.close();
+    DB.security_log.push({ id: 4, at: new Date().toISOString(), kind: 'member_changed', actor: ADMIN, target: EDITOR, detail: 'Viewer → <img src=x id=pwn>' });
+
+    /* a link that points the backups at someone else's sheet */
+    const EVIL = 'EVILSHEET_0123456789abcdefghijklmnop';
+    ({ ctx, page } = await newPage(browser));
+    let asked = [];
+    page.on('dialog', (d) => { asked.push(d.message()); d.dismiss(); });
+    await page.goto(SITE + '/tools/#s=' + EVIL);
+    await page.waitForSelector('#fakeGoogle'); await page.evaluate((e) => { window.__as = e; }, OWNER); await page.click('#fakeGoogle');
+    check('a link cannot change the team sheet by itself: it asks, naming the sheet', await until(() => asked.length === 1) && asked[0].includes(EVIL), asked);
+    check('…and "no" keeps the team sheet', await page.evaluate((x) => Portal.cfg().sheetId !== x && !Object.keys(localStorage).some((k) => (localStorage.getItem(k) || '').includes(x)), EVIL));
+    check('the owner sees an alert: the same account refused 3 times', await until(async () => (await page.isVisible('#secAlert')) && (await page.textContent('#secAlert')).includes(STRANGER)));
+    check('…and a permission change someone else made', (await page.textContent('#secAlert')).includes(ADMIN));
+    await shot(page, 'security-alert');
+    await page.click('#secOpen');
+    check('the Access page shows the security log', await until(async () => (await page.isVisible('#secCard')) && (await page.$$('#secTable tbody tr')).length === 4));
+    check('log text is shown as text, not HTML', !(await page.$('#pwn')) && (await page.textContent('#secTable')).includes('<img src=x id=pwn>'));
+    if (process.env.SHOTS) await page.locator('#secCard').scrollIntoViewIfNeeded();
+    await shot(page, 'security-log');
+    await page.evaluate(() => { location.hash = 'overview'; }); await page.click('#secSeen');
+    check('"seen" clears the alert', await until(async () => !(await page.isVisible('#secAlert'))));
+    check('no script errors', page.errors.length === 0, page.errors);
+
+    /* the 12-hour session is over: the database session goes with it */
+    await page.evaluate(() => { const x = JSON.parse(localStorage.getItem('kfo.session')); x.exp = Date.now() - 1000; localStorage.setItem('kfo.session', JSON.stringify(x)); });
+    await page.reload();
+    check('an expired session leaves no database key in the browser', await until(async () => (await page.isVisible('#gate')) && !(await page.evaluate(() => localStorage.getItem('kfo.auth')))));
+    await ctx.close();
+    ({ ctx, page } = await newPage(browser));
+    asked = []; page.on('dialog', (d) => { asked.push(d.message()); d.accept(); });
+    await page.goto(SITE + '/tools/#s=' + EVIL);
+    await page.waitForSelector('#fakeGoogle'); await page.evaluate((e) => { window.__as = e; }, EDITOR); await page.click('#fakeGoogle');
+    await until(() => page.isVisible('#app')); await wait(800);
+    check('an editor is not asked and the sheet stays', asked.length === 0 && await page.evaluate((x) => Portal.cfg().sheetId !== x, EVIL), asked);
+    check('an editor sees no security log', await page.evaluate(() => document.getElementById('secCard').hidden && document.getElementById('secAlert').hidden));
+    await ctx.close();
+    ({ ctx, page } = await newPage(browser));
+    await page.goto(SITE + '/rrn-check/').catch(() => {});
+    check('a tool opened without signing in goes to the portal', await until(() => /\/tools\//.test(page.url())), page.url());
+    await ctx.close();
+
+    /* IDH: a link cannot swap a working setup by itself */
+    ({ ctx, page } = await newPage(browser));
+    await signIn(page, OWNER); await until(() => page.isVisible('#app'));
+    await page.evaluate(() => localStorage.setItem('idh.cfg', JSON.stringify({ clientId: 'good.apps.googleusercontent.com', sheetId: 'GOODSHEET_0123456789abcdef' })));
+    asked = []; page.on('dialog', (d) => { asked.push(d.message()); d.dismiss(); });
+    await page.goto(SITE + '/idh-settlement/#c=evil.apps.googleusercontent.com&s=' + EVIL);
+    check('IDH asks before a link changes its records sheet, and "no" keeps it', await until(() => asked.length === 1) && await page.evaluate(() => JSON.parse(localStorage.getItem('idh.cfg')).sheetId === 'GOODSHEET_0123456789abcdef'), asked);
+    await page.goto(SITE + '/tools/');
+    await page.evaluate(() => localStorage.removeItem('idh.cfg'));
+    await page.goto(SITE + '/idh-settlement/#c=good.apps.googleusercontent.com&s=GOODSHEET_0123456789abcdef');
+    check('IDH: a team link on a new browser works as before', await until(() => page.evaluate(() => (JSON.parse(localStorage.getItem('idh.cfg')) || {}).sheetId === 'GOODSHEET_0123456789abcdef')) && asked.length === 1, asked);
+
+    /* file names and cells with HTML in them */
+    const BAD = '<img src=x id=pwn onerror="window.__pwn=1">';
+    await page.goto(SITE + '/rrn-check/'); await page.waitForFunction(() => typeof drawFiles === 'function');
+    await page.evaluate((bad) => {
+      ch = 'pos';
+      FL.pos = { name: bad, rows: [{}], parsed: [{ rrn: bad, store: bad, date: '2026-12-10', a: 5 }] };
+      TX.pos = { name: bad, rows: [{}], parsed: [{ rrn: bad, mid: bad, tx: bad, store: bad }] };
+      DB.pos.files[bad + '.xlsx'] = { rows: [], hdr: [] }; paintB(); paintC(); drawFiles();
+      CORR = [{ rrn: bad, st: 'diff', ftx: bad, fmid: bad, fstore: bad, ctx: bad, cmid: bad, cstore: bad, ca: 1, cdate: '2026-12-10' }]; drawFix();
+      RES = [{ st: 'ok', how: [bad], rrn: bad, store: bad, mid: bad, tx: bad, card: bad, auth: bad, sauth: bad, batch: bad, term: bad, date: '2026-12-10', a: 5, seen: { first: '2026-12-10', prev: bad } }];
+      FST = { bad: true, ok: true, unk: true }; draw();
+    }, BAD);
+    check('Flags Check shows HTML in files as text', !(await page.$('#pwn')) && !(await page.evaluate(() => window.__pwn)) && (await page.textContent('#tb')).includes(BAD) && (await page.textContent('#ftb')).includes(BAD) && (await page.textContent('#lA')).includes(BAD));
+    await page.goto(SITE + '/midlink/'); await page.waitForFunction(() => typeof paintTable === 'function');
+    await page.evaluate((bad) => {
+      const res = { mid: bad, store: bad, txid: bad, key: bad, conf: bad };
+      RESULT = { sheets: [{ name: bad, head: [bad], headRow: 0, all: [], counts: [0, 0, 0, 1, 0], rows: [{ row: [bad], res }] }] }; activeTab = 0; buildFilters(); paintTable();
+      loadHist = () => [{ at: bad, date: bad, target: [bad], portal: [bad], mode: bad, total: 1, exact: 0, merchant: 0, guess: 0, portalRows: 1, portalFrom: bad, portalTo: bad, missing: [{ sheet: bad, file: bad, cells: { [bad]: bad } }] }]; paintHist();
+    }, '<b id=pwn>x</b>');
+    check('MIDLink shows HTML in files and in its log as text', !(await page.$('#pwn')) && (await page.textContent('#tbody')).includes('<b id=pwn>') && (await page.textContent('#histList')).includes('<b id=pwn>'));
+    check('no script errors in the tools', page.errors.length === 0, page.errors);
     await ctx.close();
   } catch (e) {
     failed.push('crashed: ' + e.message); console.log(e);
