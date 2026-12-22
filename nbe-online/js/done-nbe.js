@@ -13,7 +13,8 @@
   var add1 = function (iso, n) { var d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   var when = function (t) { if (!t) return ''; var d = new Date(t); return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); };
   var snap = {};   /* sig → the runs of those days as they were before this page reconciled them */
-  var runs = function () { return NBE.lsGet('nbe.runs', {}) || {}; };
+  /* days ticked by hand in the check marks (js/days-nbe.js) count as done too */
+  var runs = function () { var r = NBE.lsGet('nbe.runs', {}) || {}, h = NBE.lsGet('nbe.dayticks', {}) || {}; Object.keys(h).forEach(function (k) { if (!r[k]) r[k] = { hand: true, at: h[k].at, by: h[k].by }; }); return r; };
 
   /** the first day after the last of sds with no reconciliation (looks 60 days ahead) */
   function next(ch, sds, R) {
@@ -31,7 +32,8 @@
     return { done: done, todo: todo, next: sds.length ? next(ch, sds) : '' };
   }
   function line(x) {
-    var r = x.run, e = (r.unpaid || 0) + (r.diff || 0) + (r.bankOnly || 0);
+    var r = x.run; if (r.hand) return dd(x.sd) + ' (ticked by hand' + (r.at ? ', ' + when(r.at) : '') + (r.by ? ' by ' + r.by : '') + ')';
+    var e = (r.unpaid || 0) + (r.diff || 0) + (r.bankOnly || 0);
     return dd(x.sd) + ' (' + (r.ok || 0) + '/' + (r.mids || 0) + ' MIDs matched' + (e ? ', ' + e + ' to follow up' : '') + (r.at ? ', ' + when(r.at) : '') + (r.by ? ' by ' + r.by : '') + ')';
   }
   /** a note for the top of the results; empty when none of the days was done before */

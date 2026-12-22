@@ -1524,6 +1524,7 @@ window.Portal = { kick: kickArchive, record: record, drain: drain, snapshot: sna
   },
   /* extra permissions asked once on top of the others: Gmail drafts/sending, and read-only Drive (the team's Bank Statements folder, tools/drive.js) */
   gmailToken: function (i) { return scopeToken(KInvite.SCOPE, i, 'Gmail'); },
+  gmailReadToken: function (i) { return scopeToken('https://www.googleapis.com/auth/gmail.readonly', i, 'Gmail'); },   // NBE Recon: which bank emails were sent from Gmail
   driveToken: function (i) { return scopeToken('https://www.googleapis.com/auth/drive.readonly', i, 'Google Drive'); } };
 function scopeToken(G, interactive, n) {
   var has = function () { return String(auth.scope).split(' ').indexOf(G) >= 0; };
