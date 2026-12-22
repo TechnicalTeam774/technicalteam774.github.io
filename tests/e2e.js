@@ -223,11 +223,16 @@ function fakeSheets(req) {
     body.sheets.forEach((x) => { BOOKS[id].tabs[x.properties.title] = []; });
     return json(200, { spreadsheetId: id });
   }
-  const bk = BOOKS[p.split('/')[0]];
+  const bk = BOOKS[p.split(/[/:]/)[0]];
   if (bk) {
     const bput = (r, values) => { const g = parseRange(r), t = bk.tabs[g.tab]; values.forEach((row, i) => { t[g.r1 - 1 + i] = row.slice(); }); };
     let q;
     if (method === 'POST' && /\/values:batchUpdate$/.test(p)) { bk.inputs = (bk.inputs || []).concat(body.valueInputOption); body.data.forEach((d) => bput(d.range, d.values)); return json(200, {}); }
+    if (method === 'GET' && p === p.split('/')[0]) return json(200, { sheets: Object.keys(bk.tabs).map((t, i) => ({ properties: { sheetId: i, title: t } })) });
+    if (method === 'POST' && /:batchUpdate$/.test(p) && !/values/.test(p)) {
+      body.requests.forEach((x) => { if (x.addSheet) bk.tabs[x.addSheet.properties.title] = []; if (x.deleteDimension) { const g = x.deleteDimension.range; bk.tabs[Object.keys(bk.tabs)[g.sheetId]].splice(g.startIndex, g.endIndex - g.startIndex); } });
+      return json(200, {});
+    }
     if (method === 'GET' && (q = /\/values\/(.+)$/.exec(p))) { const g = parseRange(q[1]), t = bk.tabs[g.tab] || []; const vals = t.slice(g.r1 - 1).map((row) => row.slice(g.c1 - 1, g.c2)); return json(200, vals.length ? { values: vals } : {}); }
     if (method === 'POST' && (q = /\/values\/(.+):append$/.exec(p))) { bk.inputs = (bk.inputs || []).concat(u.searchParams.get('valueInputOption')); const t = bk.tabs[parseRange(q[1]).tab]; body.values.forEach((row) => t.push(row.slice())); return json(200, {}); }
   }
@@ -897,14 +902,14 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
         'online|K-3': { ch: 'online', id: 'K-3', sd: '2026-12-10', mid: '001116105928', raw: 'MER001116105928', name: 'SHOP O', card: '438877******7923', td: '2026-12-09', appr: '001234', amt: 5000, net: 4950, found: t, state: 'open', by: 'owner@example.com' } }));
       NBE.setCh('pos'); NBE.setTab('follow');
     });
-    check('Follow-up shows not-matched totals', await until(async () => /Not in the sheet yet\s*2/.test(await nb.textContent('#fOut'))) && !(await nb.$('#nXl')) && /1,485\.00|1485\.00/.test(await nb.textContent('#fOut')), await nb.textContent('#fOut'));
+    check('Follow-up shows not-matched totals', await until(async () => /Not in the sheet yet\s*1/.test(await nb.textContent('#fOut'))) && !(await nb.$('#nXl')) && /1,485\.00|1485\.00/.test(await nb.textContent('#fOut')), await nb.textContent('#fOut'));
     check('…and lists the ones still searching, not the matched one', (await nb.$$('#nmOpen [data-nm]')).length === 1 && /093800/.test(await nb.textContent('#nmOpen')) && !/8\.00E\+05/.test(await nb.textContent('#nmOpen')), await nb.textContent('#fOut'));
     await nb.click('#nmSync');
     await until(() => !!BOOKS.NEWBOOK1);
     const book = BOOKS.NEWBOOK1;
     check('a new sheet "NBE Not Matched 2026" with tabs POS and Online', book && book.title === 'NBE Not Matched 2026' && JSON.stringify(Object.keys(book.tabs)) === '["POS","Online"]', book && book.title);
-    await until(() => book && book.tabs.POS.length === 3);
-    check('POS tab: header + 2 rows, approval codes kept as text', book.tabs.POS.length === 3 && book.tabs.POS[0][0] === 'Statement date' && book.tabs.POS[1][5] === '093800' && book.tabs.POS[2][5] === '8.00E+05' && book.tabs.POS[1][6] === 1500 && book.tabs.POS[1][8] === 'K-1', book.tabs.POS);
+    await until(() => book && book.tabs.POS.length === 2);
+    check('POS tab: header + the open row only (the matched one is not added), approval code kept as text', book.tabs.POS.length === 2 && book.tabs.POS[0][0] === 'Statement date' && book.tabs.POS[1][5] === '093800' && book.tabs.POS[1][6] === 1500 && book.tabs.POS[1][8] === 'K-1', book.tabs.POS);
     check('written RAW, no formatting requests', book.inputs.every((x) => x === 'RAW') && !JSON.stringify(book.create).match(/format|bold|color/i), book.inputs);
     check('Online rows are not sent from the POS page', book.tabs.Online.length === 1);
     check('the sheet ID is kept for the team', await until(() => DB.shared.some((x) => x.tool === 'nbe-online' && x.key === 'nm-sheet' && x.value['2026'] === Object.keys(BOOKS).find((k) => BOOKS[k] === book))));
@@ -912,7 +917,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     /* the same rows again (another browser, or marks lost) → nothing doubled */
     await nb.evaluate(() => { const r = JSON.parse(localStorage.getItem('nbe.nm')); Object.values(r).forEach((x) => { delete x.sheetAt; }); localStorage.setItem('nbe.nm', JSON.stringify(r)); NBE.refresh(); });
     await nb.click('#nmSync');
-    check('sending again adds no duplicate rows', await until(async () => /already had them/.test(await nb.textContent('#fOut'))) && book.tabs.POS.length === 3, book.tabs.POS.length);
+    check('sending again adds no duplicate rows', await until(async () => /already had them/.test(await nb.textContent('#fOut'))) && book.tabs.POS.length === 2, book.tabs.POS.length);
     await nb.evaluate(() => { NBE.setCh('online'); });
     await nb.click('#nmSync');
     check('Online rows go to the Online tab of the same sheet', await until(() => book.tabs.Online.length === 2) && Object.keys(BOOKS).length === 2, Object.keys(BOOKS));
@@ -922,6 +927,14 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await until(async () => !(await nb.$eval('#nmRes', (b) => b.disabled)));
     await nb.click('#nmRes');
     check('Mark resolved takes a not-matched row off the list and keeps it saved as resolved', await until(async () => !(await nb.$('#nmOpen'))) && await nb.evaluate(() => JSON.parse(localStorage.getItem('nbe.nm'))['online|K-3'].state === 'resolved'));
+    check('…its row leaves the Online tab by itself and is kept in the Done tab', await until(() => book.tabs.Online.length === 1 && book.tabs.Done && book.tabs.Done.length === 2) && book.tabs.Done[1][8] === 'K-3' && book.tabs.Done[1][12] === 'Online' && book.tabs.Done[1][13] === 'Resolved by hand', book.tabs);
+    check('…and the team database has it as found, so it closes for everyone', await until(() => DB.flags.some((f) => f.tool === 'nbe-online' && f.fkey === 'K-3' && f.status === 'found' && f.result.resolvedBy)), DB.flags.filter((f) => f.fkey === 'K-3'));
+    /* a row someone worked on in the sheet: its note goes along; the rows around it stay */
+    book.tabs.POS[1][12] = 'asked the branch'; book.tabs.POS.push(['09 Dec 2026', 'MER1', 'X', '', '', '', 1, 1, 'OTHER', '', '', 'pos|OTHER']); book.tabs.POS.splice(1, 0, ['', '', 'a line typed by hand']);
+    await nb.evaluate(() => { const r = JSON.parse(localStorage.getItem('nbe.nm')); r['pos|K-1'].state = 'matched'; r['pos|K-1'].ktx = 'TX-77'; localStorage.setItem('nbe.nm', JSON.stringify(r)); NBE.setCh('pos'); });
+    await nb.click('#nmSync');
+    check('a matched row leaves the POS tab, with its note, and no other row is touched', await until(() => book.tabs.Done.length === 3) && await until(() => book.tabs.POS.length === 3) && book.tabs.POS[1][2] === 'a line typed by hand' && book.tabs.POS[2][8] === 'OTHER' && book.tabs.Done[2][14] === 'TX-77' && book.tabs.Done[2][17] === 'asked the branch', book.tabs);
+    check('the Done tab is written RAW too', book.inputs.every((x) => x === 'RAW'));
     /* bank follow-up: resolved cases leave the list */
     await nb.evaluate(() => { const t = Date.now(); localStorage.setItem('nbe.cases', JSON.stringify({ 'pos|2026-12-09|1555000111': { ch: 'pos', sd: '2026-12-09', vd: '2026-12-08', mid: '1555000111', raw: '1555000111', type: 'bank', bank: 10000, found: t, state: 'open' }, 'pos|2026-12-09|1555000222': { ch: 'pos', sd: '2026-12-09', vd: '2026-12-08', mid: '1555000222', raw: '1555000222', type: 'bank', bank: 20000, found: t, state: 'resolved', resolvedAt: t } })); NBE.setCh('pos'); NBE.state.cf = 'all'; NBE.refresh(); });
     const fu = await nb.textContent('#fOut');

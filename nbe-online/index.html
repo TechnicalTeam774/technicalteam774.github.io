@@ -17,6 +17,18 @@
 <script src="js/reports-nbe.js"></script>
 <script src="js/nm-sheet-nbe.js"></script>
 <style>
+.nb-days{display:grid;gap:8px;margin-bottom:16px;padding:12px 16px}
+.nb-days .hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.nb-drow{display:flex;gap:10px;align-items:flex-start}
+.nb-drow > b{width:52px;flex:none;font-size:13px;padding-top:4px}
+.nb-cells{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+.nb-cell{width:30px;height:36px;align-content:center;gap:2px;border:1px solid var(--k-line);border-radius:3px;background:var(--k-surface);color:var(--k-ink-dim);font:500 12px/1 var(--k-font-num);padding:0;cursor:pointer;display:grid;place-items:center}
+.nb-cell.done{background:var(--k-ok-bg);color:var(--k-ok);border-color:var(--k-ok)}
+.nb-cell.look{background:var(--k-warn-bg);color:var(--k-warn);border-color:var(--k-warn)}
+.nb-cell.miss{border:1px dashed var(--k-bad);color:var(--k-bad)}
+.nb-cell.today{outline:2px solid var(--k-focus);outline-offset:1px}
+.nb-cell:disabled{opacity:.45;cursor:default}
+@media(max-width:560px){.nb-cell.future{display:none}.nb-drow > b{width:44px}}
 .nb-wrap{max-width:1240px;margin:0 auto;padding:22px 22px 48px}
 .nb-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}
 .nb-mark{width:40px;height:40px;border-radius:11px;background:linear-gradient(160deg,var(--k-accent),var(--k-primary));display:grid;place-items:center;flex:none}
@@ -120,6 +132,7 @@ body:not(.embedded){padding-bottom:60px}
       <button type="button" role="tab" id="tHist" data-tab="hist" aria-selected="false" aria-controls="pHist">History</button>
     </nav>
   </div>
+  <div id="nbDays"></div>
   <div id="remind"></div>
 
   <!-- ===================== 1 · merchant statement ===================== -->
@@ -230,5 +243,7 @@ body:not(.embedded){padding-bottom:60px}
 <script src="js/drop-nbe.js"></script>
 <script src="js/weekend-nbe.js"></script>
 <script src="js/done-nbe.js"></script>
+<script src="js/auto-nbe.js"></script>
+<script src="js/days-nbe.js"></script>
 </body>
 </html>

@@ -10,9 +10,11 @@
   'use strict';
   var TOOL = 'nbe-online';
   var on = function () { return !!(window.KVault && KVault.on()); };
-  var MAP = { open: 'open', matched: 'found', finance: 'settled', dropped: 'closed' };   // dropped = duplicate / PSP (js/drop-nbe.js)                       // this tool's words → the flags table's
+  var MAP = { open: 'open', matched: 'found', resolved: 'found', finance: 'settled', dropped: 'closed' };   // dropped = duplicate / PSP (js/drop-nbe.js)                       // this tool's words → the flags table's
   var BACK = { open: 'open', missing: 'open', found: 'matched', wrong_tx: 'matched', settled: 'finance' };
-  var RES = ['matchedAt', 'matchedBy', 'ktx', 'kmid', 'financeAt', 'financeBy', 'dropWhy', 'dupOf', 'droppedAt'];
+  var RES = ['matchedAt', 'matchedBy', 'ktx', 'kmid', 'financeAt', 'financeBy', 'dropWhy', 'dupOf', 'droppedAt', 'resolvedAt', 'resolvedBy'];
+  /* 'found' is matched by Kashier's export, or marked resolved by a person (it says by whom) */
+  var back = function (d) { return d.status === 'found' && d.result && d.result.resolvedBy ? 'resolved' : BACK[d.status] || 'open'; };
   var fkey = function (k) { return k.slice(k.indexOf('|') + 1).slice(0, 200); };
   var busy = {}, again = {};
 
@@ -32,7 +34,7 @@
           if (x.synced !== st) { x.synced = st; dirty = true; } return;
         }
         if (d && d.status !== st && x.synced === st) {                                                     // someone else changed it
-          x.state = BACK[d.status] || 'open'; RES.forEach(function (f) { if (d.result && d.result[f] !== undefined) x[f] = d.result[f]; });
+          x.state = back(d); RES.forEach(function (f) { if (d.result && d.result[f] !== undefined) x[f] = d.result[f]; });
           x.synced = d.status; dirty = true; return;
         }
         if (!d) add.push({ fkey: key, fdate: /^\d{4}-\d{2}-\d{2}$/.test(x.sd || '') ? x.sd : null, amount: typeof x.net === 'number' ? x.net : null, merchant: x.name || '',
@@ -43,7 +45,7 @@
       /* flags this browser has never seen (another person's run, or another computer) */
       Object.keys(db).forEach(function (key) {
         var d = db[key]; if (mine[key] || d.status === 'closed' || !d.row || !d.row.sd) return;
-        var x = Object.assign({}, d.row, { ch: ch, state: BACK[d.status] || 'open', synced: d.status });
+        var x = Object.assign({}, d.row, { ch: ch, state: back(d), synced: d.status });
         RES.forEach(function (f) { if (d.result && d.result[f] !== undefined) x[f] = d.result[f]; });
         reg[ch + '|' + key] = x; dirty = true;
       });
