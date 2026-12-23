@@ -825,7 +825,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('a statement file added by hand closes its "didn’t arrive" day', await until(() => nb.evaluate(() => { const x = JSON.parse(localStorage.getItem('nbe.nostmt') || '{}')['online|2026-12-09'] || {}; return x.state === 'arrived' && x.how === 'loaded'; })));
     check('the build says how many refunds were turned to minus', await until(async () => /2 refund lines marked CR were written as minus \(-4,800\.00\)/.test(await nb.textContent('#bOut'))), await nb.textContent('#bOut'));
 
-    /* the same transaction twice (Jimy 2026-12-17): left out of the file, unless the bank's own total line counts it twice */
+    /* the same transaction twice (Jimy 2026-12-17): left out of the file; since 2026-12-23 also when the bank's own total line counts it twice */
     console.log('NBE repeated rows');
     await nb.evaluate(() => { NBE.state.f.online.ms = []; NBE.render(); });
     const dupHead = 'Merchant Name,Merchant Address1,Merchant Address2,Statement Date,Merchant Number,Currency,Card Holder No.,Tran. Date,Trans. Batch No.,Trans. Amount,Trans. Commission,Trans. Net Value,Stat Total Net Balance\n';
@@ -843,7 +843,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await nb.setInputFiles('#fMs', { name: 'MS NBE 16 Dec b.csv', mimeType: 'text/csv', buffer: Buffer.from(dupReal) });
     await until(() => nb.evaluate(() => NBE.state.f.online.ms.length === 1 && !!NBE.state.f.online.ms[0].data));
     const dup2 = await nb.evaluate(() => { const b = NBE.build(); return { n: b.rows.length, dup: b.dup, checks: b.checks.map((c) => c[0] + ':' + c[1]) }; });
-    check('a repeat the bank’s total line counts is kept, and the MID ties out', dup2.n === 3 && dup2.dup === 0 && dup2.checks.some((c) => /^ok:1 repeated row was kept/.test(c)) && dup2.checks.some((c) => /^ok:Every MID adds up/.test(c)) && !dup2.checks.some((c) => /^bad:/.test(c)), dup2);
+    check('a repeat the bank’s total line counts is left out too (Jimy 2026-12-23), said as such, with no mismatch', dup2.n === 2 && dup2.dup === 1 && dup2.checks.some((c) => /^warn:1 of them is counted twice in the bank’s own total line too/.test(c)) && dup2.checks.some((c) => /^ok:Every MID adds up/.test(c)) && !dup2.checks.some((c) => /^bad:/.test(c)), dup2);
     await nb.evaluate(() => { NBE.state.f.online.ms = []; NBE.render(); });
 
     /* NBE installments in the bank's own TKST layout become merchant statement rows */
