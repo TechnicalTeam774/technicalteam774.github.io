@@ -456,6 +456,42 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('the star moves a tool to the top of its list', await until(async () => await page.getAttribute('#reconSum .p-r:first-of-type', 'data-open').catch(() => '') === 'nbe-online' || (await page.evaluate(() => document.querySelector('#reconSum .p-r').getAttribute('data-open'))) === 'nbe-online'));
     await page.click('[data-pin="nbe-online"]');
     await shot(page, 'home');
+
+    /* ---------- the look: ready colours and the person's own ---------- */
+    console.log('Look');
+    {
+      const token = (pg, n) => pg.evaluate((x) => getComputedStyle(document.documentElement).getPropertyValue(x).trim().toLowerCase(), n);
+      const green = await token(page, '--k-primary');
+      await page.click('#toggles [data-lookbtn]');
+      await page.click('.lk [data-look="navy"]');
+      const navy = await token(page, '--k-primary');
+      check('a ready theme changes the main colour', navy !== green && await page.getAttribute('.lk [data-look="navy"]', 'aria-pressed') === 'true', [green, navy]);
+      check('…and leaves the late colour alone', (await token(page, '--k-bad')) === '#a82f28');
+      const ratios = await page.evaluate(() => {
+        const lum = (h) => [1, 3, 5].map((i) => parseInt(h.substr(i, 2), 16) / 255).map((x) => x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)).reduce((t, x, i) => t + x * [0.2126, 0.7152, 0.0722][i], 0);
+        const cr = (a, b) => { const x = [lum(a), lum(b)].sort((p, q) => q - p); return (x[0] + 0.05) / (x[1] + 0.05); };
+        const out = [], v = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+        ['light', 'dark'].forEach((m) => { KFO.setTheme(m); Object.keys(KFO.looks).concat(['#ffff00', '#ff0000', '#0000ff', '#ffffff', '#000000']).forEach((l) => {
+          KFO.setLook(l);
+          [['--k-on-primary', '--k-primary'], ['--k-accent-ink', '--k-surface'], ['--k-accent-ink', '--k-accent-soft'], ['--k-ink-faint', '--k-surface-3'], ['--k-rail-faint', '--k-rail'], ['--k-rail-on-ink', '--k-rail-on']].forEach((p) => { const r = cr(v(p[0]), v(p[1])); if (!(r >= 4.5)) out.push([m, l, p, r]); });
+        }); });
+        KFO.setTheme('auto'); return out;
+      });
+      check('every theme, and any chosen colour, keeps text at 4.5:1 in light and dark', ratios.length === 0, ratios);
+      await page.fill('#lkOwn', '#7a1fa2');
+      check('a person can choose their own colour', await until(async () => (await page.evaluate(() => KFO.look)) === '#7a1fa2'));
+      const own = await token(page, '--k-primary');
+      await page.click('.lk [data-done]');
+      const other = await ctx.newPage(); await other.goto(SITE + '/recondesk/');
+      check('a tool opens in the same colour', (await token(other, '--brand')) === own, [own, await token(other, '--brand')]);
+      await page.evaluate(() => KFO.setLook('copper'));
+      check('an open tool follows a change at once', await until(async () => (await token(other, '--brand')) !== own));
+      await other.evaluate(() => { localStorage.setItem('kfo.look', JSON.stringify('red;}body{display:none')); });
+      await other.reload();
+      check('a damaged saved colour falls back to green', (await other.evaluate(() => KFO.look)) === 'green' && (await token(other, '--brand')) === green);
+      await other.close();
+      await page.evaluate(() => KFO.setLook('green'));
+    }
     await page.evaluate(() => localStorage.removeItem('nbe.cases'));
 
     /* ---------- NBE: saved statements by date (database/004) ---------- */

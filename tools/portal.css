@@ -5,10 +5,11 @@ body{overflow:hidden}
 .p-app{display:grid;grid-template-columns:236px minmax(0,1fr);height:100vh}
 .p-rail{background:var(--k-rail);display:flex;flex-direction:column;min-height:0}
 /* the rail is dark in both themes; on phones it is the Tools screen and keeps the page colours */
-:root:not(.m-phone) .p-rail{--k-ink:#F2F7F4;--k-ink-dim:#BCCFC6;--k-ink-faint:#8FA89D;--k-line:rgba(255,255,255,.1);--k-surface-3:rgba(255,255,255,.07);--k-focus:#8FE0C0;color:var(--k-ink)}
+:root:not(.m-phone) .p-rail{--k-ink:#F2F7F4;--k-ink-dim:var(--k-rail-dim);--k-ink-faint:var(--k-rail-faint);--k-line:rgba(255,255,255,.1);--k-surface-3:rgba(255,255,255,.07);--k-focus:var(--k-rail-lit);color:var(--k-ink)}
 .p-brand{display:flex;align-items:center;gap:11px;padding:16px 18px 14px}
-.p-mark{width:34px;height:34px;border-radius:8px;background:#12503D;display:grid;place-items:center;flex:none}
+.p-mark{width:34px;height:34px;border-radius:8px;background:var(--k-rail-2);display:grid;place-items:center;flex:none}
 .p-mark svg{width:28px;height:28px}
+.p-mark path{fill:var(--k-rail-lit)}
 .p-brand b{display:block;font-size:14.5px}
 .p-brand small{display:block;font-size:12px;color:var(--k-ink-faint)}
 .p-nav{flex:1;overflow-y:auto;padding:2px 10px 12px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
@@ -17,7 +18,7 @@ body{overflow:hidden}
   font:500 13.5px var(--k-font);padding:6px 10px;border-radius:var(--k-r-sm);text-align:start;text-decoration:none;min-height:35px}
 .p-item svg{width:18px;height:18px;flex:none;stroke:currentColor}
 .p-nav .p-item:hover{background:var(--k-surface-3);color:var(--k-ink)}
-:root:not(.m-phone) .p-nav .p-item.on{background:#E9F5F0;color:#07402F;font-weight:600}
+:root:not(.m-phone) .p-nav .p-item.on{background:var(--k-rail-on);color:var(--k-rail-on-ink);font-weight:600}
 :root:not(.m-phone) .p-item .p-sub{display:none}
 .p-item .p-sub{display:block;font-size:12px;color:var(--k-ink-faint);font-weight:400;line-height:1.3}
 .p-foot{border-top:1px solid var(--k-line);padding:12px 14px;display:flex;align-items:center;gap:10px}
@@ -125,15 +126,25 @@ body{overflow:hidden}
 
 /* =========================== gate =========================== */
 .p-gate{position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);background:var(--k-bg);z-index:50}
-.p-gate-art{background:#0A2F24;color:#fff;padding:48px;display:flex;flex-direction:column;justify-content:space-between;gap:32px;overflow:hidden}
-.p-gate-art h2{font-size:34px;line-height:1.35;max-width:480px}
-.p-gate-art p{color:#BCCFC6;max-width:460px;margin-top:12px;font-size:15px}
-/* two statements tying out, line by line */
-.p-tie{width:min(460px,100%);height:auto;display:block}
-.p-gate-list{display:grid;gap:10px;font-size:14px;color:#DCE8E2}
-.p-gate-list div{display:flex;gap:10px;align-items:center}
-.p-gate-list svg{width:18px;height:18px;flex:none}
-.p-gate-form{display:grid;place-items:center;padding:32px}
+.p-gate-art{background:var(--k-rail);color:#fff;padding:48px;display:grid;justify-items:center;overflow:auto}
+.p-gate-in{width:100%;max-width:640px;display:flex;flex-direction:column;justify-content:space-between;gap:36px}
+.p-gate-art small{color:var(--k-rail-faint)}
+.p-gate-art h2{font-size:40px;line-height:1.3}
+.p-gate-art p{color:var(--k-rail-dim);margin-top:14px;font-size:16.5px}
+/* two statements tying out, line by line: an example, not real figures */
+.p-tie{width:100%;border-collapse:collapse;font-size:15.5px;font-variant-numeric:tabular-nums}
+.p-tie th{font-weight:500;font-size:13px;color:var(--k-rail-faint);text-align:start;padding:0 0 10px}
+.p-tie td{padding:11px 0;border-top:1px solid rgba(255,255,255,.13);color:var(--k-rail-dim);width:36%}
+.p-tie th:last-child,.p-tie td:last-child{width:28%;text-align:end}
+.p-tie svg{width:19px;height:19px;stroke:var(--k-rail-lit);fill:none;vertical-align:-4px}
+.p-tie .gap td{color:#fff;font-weight:600}
+.p-tie .gap td:last-child{color:#F0C36B}
+.p-tie tfoot td{border-top:2px solid rgba(255,255,255,.35);color:#fff;font-weight:600}
+.p-gate-list{display:flex;flex-wrap:wrap;gap:8px 28px;font-size:14px;color:var(--k-rail-dim)}
+.p-gate-list div{display:flex;gap:9px;align-items:center}
+.p-gate-list svg{width:18px;height:18px;flex:none;color:var(--k-rail-lit)}
+.p-gate-form{display:grid;place-items:center;padding:32px;position:relative}
+.p-gate-tg{position:absolute;top:24px;inset-inline-end:24px}
 .p-gate-card{width:min(400px,100%);display:grid;gap:18px}
 .p-gate-card h1{font-size:26px}
 .p-gbtn{display:flex;align-items:center;justify-content:center;gap:11px;width:100%;min-height:46px;border-radius:var(--k-r);border:1px solid var(--k-line-strong);background:var(--k-surface);color:var(--k-ink);font:600 14px var(--k-font);cursor:pointer;box-shadow:var(--k-shadow)}
@@ -188,3 +199,25 @@ body{overflow:hidden}
 .sec-bad{color:var(--k-bad)}
 .sec-warn{color:var(--k-warn)}
 .k-table td.sec-d{white-space:normal;overflow-wrap:anywhere;min-width:180px;max-width:360px}
+
+@media (min-width:981px) and (max-height:780px){ .p-gate-art{padding:32px 40px} .p-gate-in{gap:22px} .p-gate-art h2{font-size:32px} .p-gate-art p{font-size:15px;margin-top:8px} .p-tie{font-size:14px} .p-tie td{padding:7px 0} }
+/* the look dialog (tools/look.js) */
+.lk.k{margin:auto}
+.lk{border:1px solid var(--k-line);border-radius:14px;padding:0;width:min(440px,calc(100vw - 28px));background:var(--k-surface);color:var(--k-ink);box-shadow:var(--k-shadow-lg)}
+.lk::backdrop{background:rgba(9,15,12,.45)}
+.lk-b{padding:20px;display:grid;gap:18px}
+.lk h2{font-size:18px}
+.lk h3{font-size:13px;font-weight:500;color:var(--k-ink-dim);margin-bottom:8px}
+.lk-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:10px;background:var(--k-surface-3)}
+.lk-seg button{border:0;background:none;border-radius:7px;min-height:38px;font:500 14px var(--k-font);color:var(--k-ink-dim);cursor:pointer}
+.lk-seg button[aria-pressed=true]{background:var(--k-surface);color:var(--k-ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.14)}
+.lk-g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.lk-c{position:relative;border:1px solid var(--k-line-strong);border-radius:10px;padding:0;background:var(--k-surface);color:var(--k-ink);cursor:pointer;overflow:hidden;font:500 13px var(--k-font);display:block;text-align:center}
+.lk-c[aria-pressed=true]{border-color:var(--k-accent);box-shadow:0 0 0 2px var(--k-accent);font-weight:600}
+.lk-c span{display:block;padding:7px 4px}
+/* a small portal: menu on one side, a button and two lines on the other */
+.lk-c svg{display:block;width:100%;height:auto}
+:root[dir="rtl"] .lk-c svg{transform:scaleX(-1)}
+.lk-c input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;min-height:0;padding:0}
+.lk-c:focus-within{outline:2px solid var(--k-focus);outline-offset:2px}
+.lk-f{display:flex;align-items:center;gap:12px}
