@@ -11,6 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+const XLSX = require('../rrn-check/vendor/xlsx.full.min.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json' };
@@ -31,7 +32,11 @@ const bl = (vd, ref, desc, amt) => '2030-12-13,2030-12-' + vd + ',' + ref + ',' 
 const BANK = 'Transaction Date,Value Date,Transaction Reference No.,Description,Currency,Amount,Debit/Credit\n' +
   bl(10, 'R1', 'Credit Batch EOD File-TEST SHOP 101 001555000101', 99) + bl(11, 'R2', 'Credit Batch EOD File-TEST SHOP 101 001555000101', 99) + bl(12, 'R3', 'Credit Batch EOD File-TEST SHOP 101 001555000101', 99) +
   bl(11, 'R4', 'Credit Batch EOD File-TEST SHOP 102 001555000102', 100) +
-  bl(12, 'R5', 'Credit Batch EOD File-ANOTHER TRADING CO 001555000104', 20);
+  bl(12, 'R5', 'Credit Batch EOD File-ANOTHER TRADING CO 001555000104', 20) +
+  /* two chargebacks on value date 11, and a bank line that is none of ours */
+  bl(11, 'C1', 'Misc Customer Debit-CB VISA 01112030 - AUTH (111111) - 1111', 30).replace(',Cr', ',Dr') +
+  bl(11, 'C2', 'Misc Customer Debit-CB VISA 02112030 - AUTH (022222) - 2222', 12.5).replace(',Cr', ',Dr') +
+  bl(11, 'O1', 'Debit Batch EOD File-ORANGE WALLET Refund', 7).replace(',Cr', ',Dr');
 
 (async () => {
   const browser = await chromium.launch();
@@ -79,6 +84,20 @@ const BANK = 'Transaction Date,Value Date,Transaction Reference No.,Description,
     check('the day cards stay below (one per statement date)', /Day by day/.test(txt) && (txt.match(/POS statement/g) || []).length >= 3, txt.slice(0, 300));
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#wkXl')]);
     check('the weekend results download as Excel', /^NBE POS weekend recon 2030-12-11 to 2030-12-13\.xlsx$/.test(dl.suggestedFilename()), dl.suggestedFilename());
+
+    console.log('Chargebacks in the POS reconciliation');
+    const xl = async (d) => { const w = XLSX.read(fs.readFileSync(await d.path()), { type: 'buffer' }), o = {}; w.SheetNames.forEach((s) => { o[s] = XLSX.utils.sheet_to_json(w.Sheets[s], { header: 1, raw: true }); }); return o; };
+    check('the weekend card and the day card each list the 2 chargebacks (42.50)', (txt.match(/Chargebacks2 · 42\.50/g) || []).length === 2 && /111111/.test(await page.textContent('#nbWkCard')), txt.slice(0, 900));
+    check('they are not repeated in Other bank lines', /Other bank lines on value date 11 Dec 2030 · 1 · credits 0\.00 · debits 7\.00/.test(txt));
+    const wk = await xl(dl);
+    check('the weekend file has a Chargebacks tab', wk.Chargebacks && wk.Chargebacks.length === 3, wk.Chargebacks);
+    const [dl3] = await Promise.all([page.waitForEvent('download'), page.click('#rXl')]);
+    const X3 = await xl(dl3), H = X3.Summary[0], at = H.indexOf('Chargebacks');
+    check('the results file: Chargebacks tab with approval, card ending and debit', X3.Chargebacks.length === 3 && X3.Chargebacks[2][4] === '022222' && X3.Chargebacks[2][5] === '2222' && X3.Chargebacks[2][7] === 12.5, X3.Chargebacks);
+    check('Summary counts them on their day, apart from the other bank lines', at > 0 && X3.Summary[2].slice(at, at + 3).join() === '2,42.5,1' && X3.Summary[1].slice(at, at + 3).join() === '0,0,0', X3.Summary);
+    check('Other bank lines tab keeps only the rest', X3['Other bank lines'].length === 2 && !/CB VISA/.test(JSON.stringify(X3['Other bank lines'])), X3['Other bank lines']);
+    check('the Risk email still counts both', await page.evaluate(() => NBR.read(NBE.reconcile()).cb.length === 2));
+    check('Online is unchanged: no chargebacks part', await page.evaluate(() => NBE.cbOf({ ch: 'online', off: [{ amt: -100, desc: 'X-CB VISA 1' }] }).length === 0));
 
     const mc = await page.evaluate(() => NBWK.mailCases().map((c) => c.mid.slice(-3) + ' ' + c.type));
     check('the bank email for all the days is ready on the weekend card (only the MID still not paid)', /Email to the bank · all 3 days/.test(await page.textContent('#nbWkCard')) && /Urgent: Unreceived Funds - Request for Settlement/.test(await page.textContent('#nbWkCard')) && mc.length >= 1 && mc.every((x) => x === '103 unpaid'), mc);

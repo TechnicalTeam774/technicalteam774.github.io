@@ -88,6 +88,7 @@
         plan.map(function (g) { return '<div class="k-sm"><span class="k-badge k-badge-' + (g.type === 'bank' ? 'warn' : 'bad') + '">' + esc(g.kind.title) + '</span> <b>' + esc(g.subject) + '</b> · ' + g.lines.length + ' line' + (g.lines.length > 1 ? 's' : '') + ' · attached: ' + esc(g.file) + '</div>'; }).join('') +
         (c.diff ? '<div class="k-sm k-faint">' + c.diff + ' MID' + (c.diff > 1 ? 's' : '') + ' with an amount difference ' + (c.diff > 1 ? 'are' : 'is') + ' not in these emails (the team has no email for that case).</div>' : '') + '</div>';
     }
+    h += NBE.cbHtml((lastRes || []).reduce(function (a, R) { return a.concat(NBE.cbOf(R)); }, []));   /* POS chargebacks of all the days */
     var ex = W.lines.filter(function (l) { return l.st !== 'ok' || l.nameOff || /another day/.test(l.hint); });
     var tbl = function (list) {
       return '<div class="k-tablewrap"><table class="k-table"><thead><tr><th>MID</th><th>Merchant</th><th>Status</th><th class="k-n">Statements</th><th class="k-n">Bank</th><th class="k-n">Difference</th><th>What we found</th></tr></thead><tbody>' +
@@ -115,7 +116,8 @@
     var span = W.sds.map(function (d) { return dd(d); }).join(' + ');
     var rows = W.lines.map(function (l) { return [span, LAB[l.st][1], l.raw, l.bname, l.nameOff ? l.nameOff.bank : '', l.nameOff ? l.nameOff.ms : '', v(l.ms), v(l.bank), l.ms === null || l.bank === null ? '' : l.diff / 100, l.n, l.hint]; });
     var name = 'NBE ' + NBE.CH[W.ch].name + ' weekend recon ' + W.sds[0] + ' to ' + W.sds[W.sds.length - 1] + '.xlsx';
-    await SHEET.writeZ([{ name: 'Weekend', head: ['Statement dates', 'Status', 'MID', 'Merchant', 'Name in bank line (if different)', 'Name in statement (if different)', 'Statements (EGP)', 'Bank (EGP)', 'Difference (EGP)', 'Transactions', 'What we found'], rows: rows, plain: true }], name);
+    var cbt = NBE.cbTab(lastRes || []);
+    await SHEET.writeZ([{ name: 'Weekend', head: ['Statement dates', 'Status', 'MID', 'Merchant', 'Name in bank line (if different)', 'Name in statement (if different)', 'Statements (EGP)', 'Bank (EGP)', 'Difference (EGP)', 'Transactions', 'What we found'], rows: rows, plain: true }].concat(cbt.rows.length ? [cbt] : []), name);
     KFO.log('Weekend recon file', NBE.CH[W.ch].name + ' · ' + span + ' · ' + W.lines.length + ' MIDs · statements ' + fm(W.msNet) + ' · bank ' + fm(W.bankNet));
   }
 
