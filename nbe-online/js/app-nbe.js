@@ -944,6 +944,7 @@ function renderFollow() {
   h += '<div class="nb-bulk"' + (cs.length ? '' : ' hidden') + '><span class="k-sm k-faint">' + (nsel ? nsel + ' selected' : 'Select rows, or') + '</span>' +
     '<button class="k-btn k-btn-sm k-btn-primary" type="button" id="cMail">' + (nsel ? 'Email the bank' : 'Email the bank about all not sent') + '</button>' +
     '<button class="k-btn k-btn-sm" type="button" id="cXl">' + (nsel ? 'Download for the bank' : 'Download all not sent') + '</button>' +
+    '<button class="k-btn k-btn-sm" type="button" id="cXlBoth">Online + POS in one sheet</button>' +
     '<button class="k-btn k-btn-sm" type="button" id="cSent"' + (nsel ? '' : ' disabled') + '>Mark sent</button>' +
     '<button class="k-btn k-btn-sm" type="button" id="cRes"' + (nsel ? '' : ' disabled') + '>Mark resolved</button>' +
     '<button class="k-btn k-btn-sm" type="button" id="cOpen"' + (nsel ? '' : ' disabled') + '>Back to not sent</button></div></div>';
@@ -966,6 +967,12 @@ function wireFollow(shown) {
     var list = selC(); if (!list.length) list = caseList(S.ch).filter(function (c) { return c.state === 'open'; });
     if (!list.length) { KFO.toast('Nothing open to download', 'warn'); return; }
     if (window.NBEMail) NBEMail.download(list);
+  };
+  if ($('cXlBoth')) $('cXlBoth').onclick = function () {
+    var list = selC(); if (list.length) list = list.concat(caseList(S.ch === 'pos' ? 'online' : 'pos').filter(function (c) { return c.state === 'open'; }));
+    else list = caseList().filter(function (c) { return c.state === 'open' && c.type === 'bank'; });
+    if (!list.filter(function (c) { return c.type === 'bank'; }).length) { KFO.toast('Nothing missing from the merchant statements to download', 'warn'); return; }
+    if (window.NBEMail) NBEMail.downloadBoth(list);
   };
   if ($('cMail')) $('cMail').onclick = function () {
     var list = selC(); if (!list.length) list = caseList(S.ch).filter(function (c) { return c.state === 'open'; });
