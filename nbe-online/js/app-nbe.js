@@ -608,6 +608,27 @@ function reconcile(ch, ms, bk) {
     return { ch: ch, sd: sd, vd: vd, auto: !S.vd[ch][sd], covered: covered, lines: lines, count: count, msNet: msNet, bankNet: bankNet, bankCr: bankCr, bankDr: bankDr, off: off, nm: nm, nmTot: nmTot, kst: kst };
   });
 }
+/** POS chargebacks: bank debits read as chargebacks (NBR.isCb, the same rule as the Risk email). They get
+    their own part of the reconciliation; they are not in the statement − bank difference (Jimy, 2026-12-23) */
+function isCbLine(R, o) { return R.ch === 'pos' && o.amt < 0 && !!window.NBR && NBR.isCb(o); }
+function cbOf(R) { return R.off.filter(function (o) { return isCbLine(R, o); }); }
+function restOf(R) { return R.off.filter(function (o) { return !isCbLine(R, o); }); }
+function cbSum(list) { return list.reduce(function (a, o) { return a - o.amt; }, 0); }
+/** "…-CB VISA 01112030 - AUTH (111111) - 1111" → approval 111111, card ending 1111 */
+function cbKeys(o) { var d = String(o.desc || ''); return { appr: (/AUTH\s*\(\s*(\w+)\s*\)/i.exec(d) || [])[1] || '', card: (/-\s*(\d{4})\s*$/.exec(d) || [])[1] || '' }; }
+function cbTable(list) {
+  return '<div class="k-tablewrap"><table class="k-table"><thead><tr><th>Bank value date</th><th>Posted</th><th>Description</th><th>Approval</th><th>Card ending</th><th>Reference</th><th class="k-n">Debit</th></tr></thead><tbody>' +
+    list.map(function (o) { var k = cbKeys(o); return '<tr><td>' + dd(o.vd) + '</td><td>' + dd(o.td) + '</td><td class="nb-hint">' + esc(o.desc) + '</td><td class="k-num">' + esc(k.appr || '—') + '</td><td class="k-num">' + esc(k.card || '—') + '</td><td class="k-num">' + esc(o.ref) + '</td><td class="k-n">' + fm(-o.amt) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+}
+function cbHtml(list) {
+  return list.length ? '<div class="k-card-h" style="border-top:1px solid var(--k-line)"><b style="font-size:13.5px">Chargebacks</b><span class="k-badge k-badge-warn">' + list.length + ' · ' + fm(cbSum(list)) + '</span><span class="k-sm k-faint">Debited by the bank, not part of the difference.</span></div>' + cbTable(list) : '';
+}
+/** the Chargebacks tab of the Excel files (plain cells) */
+function cbTab(res) {
+  var dt = function (iso) { return iso ? new Date(iso + 'T00:00:00') : ''; }, t = { name: 'Chargebacks', head: ['Statement date', 'Bank value date', 'Posted', 'Description', 'Approval', 'Card ending', 'Reference', 'Debit (EGP)'], colStyle: [2, 2, 2, 0, 0, 0, 0, 3], rows: [], plain: true };
+  res.forEach(function (R) { cbOf(R).forEach(function (o) { var k = cbKeys(o); t.rows.push([dt(R.sd), dt(R.vd), dt(o.td), o.desc, k.appr, k.card, o.ref, -o.amt / 100]); }); });
+  return t;
+}
 function hint(L, sd, vd, ms, bk) {
   var others = bk.lines.filter(function (c) { return c.inScope && c.mid === L.mid && c.vd !== vd; });
   var otherTxt = function (list) { return list.slice(0, 4).map(function (c) { return dd(c.vd) + ' (' + fm(c.amt) + ')'; }).join(', '); };
@@ -663,7 +684,7 @@ function renderRec() {
   var h = done + notesHtml(notes);
   if (window.NBWK) h += NBWK.html(S.last);   /* weekend: the days together (js/weekend-nbe.js) */
   res.forEach(function (R, ri) { h += dayCard(R, ri, vds); });
-  if (res.length) h += '<div class="nb-actions"><button class="k-btn" type="button" id="rXl">Download results (Excel)</button><span class="k-sm k-faint">Summary, follow-up, all MIDs, not matched, other bank lines and the bank settlements.</span></div>';
+  if (res.length) h += '<div class="nb-actions"><button class="k-btn" type="button" id="rXl">Download results (Excel)</button><span class="k-sm k-faint">Summary, follow-up, all MIDs, not matched, ' + (ch === 'pos' ? 'chargebacks, ' : '') + 'other bank lines and the bank settlements.</span></div>';
   if (res.length) h += '<div id="nbRtn"></div><div id="nbRep"></div>';
   box.innerHTML = h;
   wireRec();
@@ -691,7 +712,7 @@ function dayCard(R, ri, vds) {
     stat('Bank settlements', fm(R.bankNet), 'value date ' + dd(R.vd) + (R.bankDr ? ' · credits ' + fm(R.bankCr) + ' − debits ' + fm(R.bankDr) : '')) +
     stat('Difference', signed(R.msNet - R.bankNet), 'statement − bank') +
     stat('MIDs matched', c.ok + ' / ' + all, exc ? c.unpaid + ' not paid · ' + c.diff + ' differ · ' + c.bank + ' missing from statement' : (R.covered ? 'nothing to follow up' : '')) + '</div>';
-  var kk = Object.keys(R.kst);
+  var kk = Object.keys(R.kst), cb = cbOf(R), rest = restOf(R);
   if (kk.length) h += '<div class="k-sm k-faint" style="margin-top:12px">Kashier status: ' + kk.sort().map(function (k) { return esc(k) + ' ' + KFO.num(R.kst[k]); }).join(' · ') + '</div>';
   h += '</div>';
   var ex = R.lines.filter(function (l) { return l.st !== 'ok'; });
@@ -699,12 +720,13 @@ function dayCard(R, ri, vds) {
     var canMail = ex.some(function (l) { return l.st !== 'nocover'; });
     h += '<div class="k-card-h" style="border-top:1px solid var(--k-line)"><b style="font-size:13.5px">Follow up with the bank</b><span class="k-sm k-faint">Click a MID to see its transactions.</span><span class="k-spacer"></span>' + (canMail ? '<button class="k-btn k-btn-sm" type="button" data-dlday="' + R.sd + '">Download the sheet</button><button class="k-btn k-btn-sm k-btn-primary" type="button" data-mailday="' + R.sd + '">Email the bank</button>' : '') + '</div>' + table(ex, ri, 'ex', true);
   }
+  h += cbHtml(cb);
   if (R.nm.length) h += '<details class="nb-more"><summary>Not matched in Kashier · ' + R.nm.length + ' · ' + fm(R.nmTot) + '</summary>' + nmMini(R.nm) + '</details>';
   h += '<details class="nb-more"' + (ex.length || all > 40 ? '' : ' open') + '><summary>All MIDs (' + all + ')</summary>' + table(R.lines, ri, 'all', false) + '</details>';
-  if (R.off.length) {
-    var cr = R.off.filter(function (o) { return o.amt > 0; }).reduce(function (a, o) { return a + o.amt; }, 0), dr = R.off.filter(function (o) { return o.amt < 0; }).reduce(function (a, o) { return a - o.amt; }, 0);
-    h += '<details class="nb-more"><summary>Other bank lines on value date ' + dd(R.vd) + ' · ' + R.off.length + ' · credits ' + fm(cr) + ' · debits ' + fm(dr) + '</summary><div class="k-tablewrap"><table class="k-table"><thead><tr><th>Posted</th><th>Description</th><th>Reference</th><th class="k-n">Debit</th><th class="k-n">Credit</th></tr></thead><tbody>' +
-      R.off.map(function (o) { return '<tr><td>' + dd(o.td) + '</td><td class="nb-hint">' + esc(o.desc) + '</td><td class="k-num">' + esc(o.ref) + '</td><td class="k-n">' + (o.amt < 0 ? fm(-o.amt) : '') + '</td><td class="k-n">' + (o.amt > 0 ? fm(o.amt) : '') + '</td></tr>'; }).join('') + '</tbody></table></div></details>';
+  if (rest.length) {
+    var cr = rest.filter(function (o) { return o.amt > 0; }).reduce(function (a, o) { return a + o.amt; }, 0), dr = rest.filter(function (o) { return o.amt < 0; }).reduce(function (a, o) { return a - o.amt; }, 0);
+    h += '<details class="nb-more"><summary>Other bank lines on value date ' + dd(R.vd) + ' · ' + rest.length + ' · credits ' + fm(cr) + ' · debits ' + fm(dr) + '</summary><div class="k-tablewrap"><table class="k-table"><thead><tr><th>Posted</th><th>Description</th><th>Reference</th><th class="k-n">Debit</th><th class="k-n">Credit</th></tr></thead><tbody>' +
+      rest.map(function (o) { return '<tr><td>' + dd(o.td) + '</td><td class="nb-hint">' + esc(o.desc) + '</td><td class="k-num">' + esc(o.ref) + '</td><td class="k-n">' + (o.amt < 0 ? fm(-o.amt) : '') + '</td><td class="k-n">' + (o.amt > 0 ? fm(o.amt) : '') + '</td></tr>'; }).join('') + '</tbody></table></div></details>';
   }
   return h + '</div>';
 }
@@ -788,7 +810,7 @@ async function exportRec() {
   var bkt = { name: 'Bank settlements', head: ['Value date', 'Posted', 'Reference', 'Description', 'Number', 'NBE ' + C.name, 'Amount (EGP)', 'File'], colStyle: [D, D, 0, 0, 0, 0, M, 0], rows: [] };
   var nmSum = 0;
   L.res.forEach(function (R) {
-    sum.rows.push([C.name, dt(R.sd), dt(R.vd), v(R.msNet), v(R.bankNet), v(R.msNet - R.bankNet), R.lines.length, R.count.ok, R.count.unpaid, R.count.diff, R.count.bank, R.nm.length, v(R.nmTot), R.off.length, R.covered ? 'Yes' : 'No']);
+    sum.rows.push([C.name, dt(R.sd), dt(R.vd), v(R.msNet), v(R.bankNet), v(R.msNet - R.bankNet), R.lines.length, R.count.ok, R.count.unpaid, R.count.diff, R.count.bank, R.nm.length, v(R.nmTot), restOf(R).length, R.covered ? 'Yes' : 'No']);
     R.lines.forEach(function (l) {
       var base = [dt(R.sd), dt(R.vd), LABEL[l.st][1], l.raw, l.bname, l.knames.join(' · '), l.kmids.join(' · '), v(l.ms), v(l.bank), l.ms === null || l.bank === null ? '' : v(l.diff)];
       all.rows.push(base.concat([l.n]));
@@ -798,10 +820,17 @@ async function exportRec() {
       }
     });
     R.nm.forEach(function (t) { nmt.rows.push([dt(R.sd), t.midRaw, t.bname || t.kname, t.card, dt(t.td), t.appr, v(t.amt), v(t.net), t.kid]); nmSum += t.net; });
-    R.off.forEach(function (o) { oth.rows.push([dt(R.vd), dt(o.td), o.desc, o.ref, o.amt < 0 ? -o.amt / 100 : '', o.amt > 0 ? o.amt / 100 : '', '']); });
+    restOf(R).forEach(function (o) { oth.rows.push([dt(R.vd), dt(o.td), o.desc, o.ref, o.amt < 0 ? -o.amt / 100 : '', o.amt > 0 ? o.amt / 100 : '', '']); });
   });
   L.bk.lines.slice().sort(function (a, b) { return a.vd < b.vd ? -1 : a.vd > b.vd ? 1 : 0; }).forEach(function (c) { bkt.rows.push([dt(c.vd), dt(c.td), c.ref, c.desc, c.midRaw, c.inScope ? 'Yes' : 'No', v(c.amt), c.file]); });
-  var tabs = [sum, exc, all]; if (nmt.rows.length) tabs.push(nmt); tabs.push(oth); if (tx.rows.length) tabs.push(tx); tabs.push(bkt);
+  var tabs = [sum, exc, all]; if (nmt.rows.length) tabs.push(nmt);
+  if (L.ch === 'pos') {   /* chargebacks: two Summary columns before "Other bank lines" and their own tab */
+    var at = sum.head.indexOf('Other bank lines'), cbt = cbTab(L.res);
+    sum.head.splice(at, 0, 'Chargebacks', 'Chargebacks total (EGP)'); sum.colStyle.splice(at, 0, 4, M);
+    sum.rows.forEach(function (r, i) { var c = cbOf(L.res[i]); r.splice(at, 0, c.length, cbSum(c) / 100); });
+    if (cbt.rows.length) tabs.push(cbt);
+  }
+  tabs.push(oth); if (tx.rows.length) tabs.push(tx); tabs.push(bkt);
   tabs.forEach(function (t) { t.plain = true; delete t.totalRow; });   /* plain cells: copy and paste anywhere (Jimy, 2026-12-13) */
   if (!K) { [exc, all].forEach(function (t) { t.head.splice(5, 2); t.colStyle.splice(5, 2); t.rows.forEach(function (r) { r.splice(5, 2); }); }); }
   var tag = L.res.length ? L.res[0].sd + (L.res.length > 1 ? '_to_' + L.res[L.res.length - 1].sd : '') : 'recon';
@@ -865,8 +894,9 @@ function caseDetail(l) {
 /** what is kept of one reconciled day */
 function runOf(ch, R) {
   var ex = R.lines.filter(function (l) { return l.st !== 'ok'; }).map(function (l) { return { st: l.st, mid: l.raw, name: l.bname, kname: l.knames.join(' · '), ms: l.ms, bank: l.bank, diff: l.ms === null || l.bank === null ? null : l.diff, note: l.hint }; });
-  var oc = R.off.filter(function (o) { return o.amt > 0; }).reduce(function (a, o) { return a + o.amt; }, 0), od = R.off.filter(function (o) { return o.amt < 0; }).reduce(function (a, o) { return a - o.amt; }, 0);
-  return { ch: ch, sd: R.sd, vd: R.vd, ms: R.msNet, bank: R.bankNet, bankCr: R.bankCr, bankDr: R.bankDr, mids: R.lines.length, ok: R.count.ok, unpaid: R.count.unpaid, diff: R.count.diff, bankOnly: R.count.bank, nmN: R.nm.length, nmTot: R.nmTot, other: R.off.length, otherCr: oc, otherDr: od, ex: ex };
+  var rest = restOf(R), cb = cbOf(R);
+  var oc = rest.filter(function (o) { return o.amt > 0; }).reduce(function (a, o) { return a + o.amt; }, 0), od = rest.filter(function (o) { return o.amt < 0; }).reduce(function (a, o) { return a - o.amt; }, 0);
+  return { ch: ch, sd: R.sd, vd: R.vd, ms: R.msNet, bank: R.bankNet, bankCr: R.bankCr, bankDr: R.bankDr, mids: R.lines.length, ok: R.count.ok, unpaid: R.count.unpaid, diff: R.count.diff, bankOnly: R.count.bank, nmN: R.nm.length, nmTot: R.nmTot, other: rest.length, otherCr: oc, otherDr: od, cb: cb.length, cbTot: cbSum(cb), ex: ex };
 }
 function saveRuns(ch, res) {
   var now = Date.now(), me = who();
@@ -1047,7 +1077,7 @@ function renderHist() {
       '<td style="text-align:end"><button type="button" class="k-btn k-btn-sm' + (S.delAsk === k ? ' k-btn-danger' : '') + '" data-hdel="' + esc(k) + '">' + (S.delAsk === k ? 'Delete?' : 'Remove') + '</button></td></tr>';
     if (open) h += '<tr class="nb-sub"><td colspan="10">' + ((r.ex || []).length ? '<div class="k-tablewrap"><table class="k-table"><thead><tr><th>Status</th><th>MID</th><th>Merchant</th><th>Kashier merchant</th><th class="k-n">Statement</th><th class="k-n">Bank</th><th>What we found</th></tr></thead><tbody>' +
       r.ex.map(function (x) { var lab = LABEL[x.st] || ['mute', x.st]; return '<tr><td><span class="k-badge k-badge-' + lab[0] + '">' + lab[1] + '</span></td><td class="k-num">' + esc(x.mid) + '</td><td>' + esc(x.name || '—') + '</td><td>' + esc(x.kname || '—') + '</td><td class="k-n">' + fm(x.ms) + '</td><td class="k-n">' + fm(x.bank) + '</td><td class="nb-hint">' + esc(x.note || '') + '</td></tr>'; }).join('') +
-      '</tbody></table></div>' : '<div class="k-empty" style="padding:16px">Everything matched.</div>') + (r.other ? '<div class="k-card-b k-sm k-faint">Other bank lines that day: ' + r.other + ' · credits ' + fm(r.otherCr) + ' · debits ' + fm(r.otherDr) + '</div>' : '') + '</td></tr>';
+      '</tbody></table></div>' : '<div class="k-empty" style="padding:16px">Everything matched.</div>') + (r.cb ? '<div class="k-card-b k-sm k-faint">Chargebacks that day: ' + r.cb + ' · ' + fm(r.cbTot) + '</div>' : '') + (r.other ? '<div class="k-card-b k-sm k-faint">Other bank lines that day: ' + r.other + ' · credits ' + fm(r.otherCr) + ' · debits ' + fm(r.otherDr) + '</div>' : '') + '</td></tr>';
   });
   $('hOut').innerHTML = h + '</tbody></table></div></div>';
   $('hOut').querySelectorAll('tr[data-hopen]').forEach(function (tr) {
@@ -1140,7 +1170,7 @@ Object.keys(ZONES).forEach(function (z) {
 (function whoAmI() { var s = KFO.session(); $('who').textContent = s ? s.email : ''; })();
 KFO.mountToggles('#toggles', { lang: false });
 migrate();
-window.NBE = { toolDays: toolDays, addFiles: addFiles, files: F, lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, openMail: openMail, markSent: markSent, asCame: asCame, saved: function (c) { return (ST.list[c] || []).concat(Object.keys((ST.arc || {})[c] || {}).map(function (d) { return { sdate: d }; })); }, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, nmRows: function (c) { return nmList(c); }, nmResolve: function (keys) { var reg = lsGet(NM, {}) || {}, t = Date.now(), n = 0; keys.forEach(function (k) { if (reg[k] && reg[k].state === 'open') { reg[k].state = 'resolved'; reg[k].resolvedAt = t; reg[k].resolvedBy = who(); n++; } }); if (n) { lsSet(NM, reg); if (window.NV) NV.sync(S.ch); if (window.NMS) NMS.sync(S.ch, false); KFO.log('Not matched → resolved', n + ' transaction' + (n > 1 ? 's' : '')); } renderBadges(); if (S.tab === 'follow') renderFollow(); return n; }, nmMark: function (keys, y) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) { reg[k].sheetAt = t; reg[k].sheetY = y; delete reg[k].offSheet; } }); lsSet(NM, reg); }, nmOff: function (keys) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) reg[k].offSheet = t; }); lsSet(NM, reg); }, msTx: msTx, bankData: bankData, bankTable: bankTable, match: reconcile, runOf: runOf, saveNm: saveNm, bankMid: bankMid, setCh: setCh, setTab: setTab, nmid: nmid, exclSet: exclSet, pdate: pdate, cents: cents };
+window.NBE = { cbOf: cbOf, cbHtml: cbHtml, cbTab: cbTab, toolDays: toolDays, addFiles: addFiles, files: F, lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, openMail: openMail, markSent: markSent, asCame: asCame, saved: function (c) { return (ST.list[c] || []).concat(Object.keys((ST.arc || {})[c] || {}).map(function (d) { return { sdate: d }; })); }, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, nmRows: function (c) { return nmList(c); }, nmResolve: function (keys) { var reg = lsGet(NM, {}) || {}, t = Date.now(), n = 0; keys.forEach(function (k) { if (reg[k] && reg[k].state === 'open') { reg[k].state = 'resolved'; reg[k].resolvedAt = t; reg[k].resolvedBy = who(); n++; } }); if (n) { lsSet(NM, reg); if (window.NV) NV.sync(S.ch); if (window.NMS) NMS.sync(S.ch, false); KFO.log('Not matched → resolved', n + ' transaction' + (n > 1 ? 's' : '')); } renderBadges(); if (S.tab === 'follow') renderFollow(); return n; }, nmMark: function (keys, y) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) { reg[k].sheetAt = t; reg[k].sheetY = y; delete reg[k].offSheet; } }); lsSet(NM, reg); }, nmOff: function (keys) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) reg[k].offSheet = t; }); lsSet(NM, reg); }, msTx: msTx, bankData: bankData, bankTable: bankTable, match: reconcile, runOf: runOf, saveNm: saveNm, bankMid: bankMid, setCh: setCh, setTab: setTab, nmid: nmid, exclSet: exclSet, pdate: pdate, cents: cents };
 var t0 = 'build', c0 = 'online';
 try { t0 = sessionStorage.getItem('nbe.tab') || 'build'; c0 = sessionStorage.getItem('nbe.ch') || (location.hash === '#pos' ? 'pos' : 'online'); } catch (e) {}
 S.ch = CH[c0] ? c0 : 'online';
