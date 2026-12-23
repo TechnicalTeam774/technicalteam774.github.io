@@ -20,8 +20,8 @@ var ico = function (id) { return '<svg><use href="#i-' + id + '"/></svg>'; };
 
 /* ------------------------------ text ------------------------------ */
 KFO.addDict('ar', {
-  g_h: 'كل أدوات العمليات المالية في لوحة واحدة', g_p: 'مطابقات بنك مصر والمحافظ، التسويات والتحويلات، وسجل لكل اللي اتعمل — للناس اللي صاحب البوابة ضافهم.',
-  g_1: 'دخول بحساب Google للي صاحب البوابة ضافهم بس', g_2: 'كل عملية بتتسجل باسم اللي عملها', g_3: 'نسخ احتياطية تلقائية للداتا',
+  g_h: 'كل أدوات العمليات المالية في لوحة واحدة', g_p: 'مطابقات بنك مصر والبنك الأهلي والمحافظ، والتسويات والتحويلات، وسجل لكل اللي اتعمل.', g_bank: 'كشف البنك (مثال)', g_ms: 'كشف التاجر', g_diff: 'الفرق',
+  g_2: 'كل عملية بتتسجل باسم اللي عملها', g_3: 'نسخ احتياطية تلقائية للداتا',
   g_title: 'ادخل بحساب Google', g_only: 'للناس اللي صاحب البوابة ضافهم بس', g_btn: 'الدخول بحساب Google',
   g_note: 'بيانات الأدوات بتتحفظ في متصفحك وفي داتابيز الفريق، وشيت الفريق نسخة احتياطية — مش على GitHub.', g_busy: 'بيدخل…',
   save: 'حفظ', newtab: 'تبويب جديد',
@@ -35,8 +35,8 @@ KFO.addDict('ar', {
   x_add: 'إضافة شخص', x_edit: 'تعديل', x_email: 'الإيميل', x_name: 'الاسم', x_role: 'الدور', x_tools: 'الأدوات اللي يفتحها', x_new: 'جديد', x_reload: 'تحديث', x_canadd: 'يقدر يضيف أشخاص (للأدمن والمحرر)', x_invite: 'ابعتله إيميل بالدور والأدوات ولينك البوابة'
 });
 KFO.addDict('en', {
-  g_h: 'Every Financial Ops tool on one dashboard', g_p: 'Banque Misr and wallet reconciliations, settlements and transfers, and a record of everything done — for the people the owner added.',
-  g_1: 'Google sign-in, for the people the owner added', g_2: 'Every change is recorded under who made it', g_3: 'Automatic daily backups',
+  g_h: 'Every Financial Ops tool on one dashboard', g_p: 'Banque Misr, NBE and wallet reconciliations, settlements and transfers, and a record of everything done.', g_bank: 'Bank statement (example)', g_ms: 'Merchant statement', g_diff: 'Difference',
+  g_2: 'Every change is recorded under who made it', g_3: 'Automatic daily backups',
   g_title: 'Sign in with Google', g_only: 'For the people the portal owner added', g_btn: 'Sign in with Google',
   g_note: 'Tool data is kept in your browser and in the team database, with the team sheet as a backup copy — never on GitHub.', g_busy: 'Signing in…',
   save: 'Save', newtab: 'New tab',
@@ -76,7 +76,7 @@ var toolOfKey = function (k) { for (var i = 0; i < TOOLS.length; i++) if (TOOLS[
 /* Only the suite's own data. This site also hosts other apps (with their own
    data and sign-in tokens): those are never backed up, restored, recorded or
    sent to the team sheet. */
-var SECRET_KEY = /tok(en)?|jwt|secret|session|passw|auth/i, PORTAL_KEEP = /^kfo\.(ui|portal\.prefs|portal\.cfg)$/;
+var SECRET_KEY = /tok(en)?|jwt|secret|session|passw|auth/i, PORTAL_KEEP = /^kfo\.(ui|look|portal\.prefs|portal\.cfg)$/;
 var isSuiteKey = function (k) { return !!k && !SECRET_KEY.test(k) && (toolOfKey(k) !== 'other' || PORTAL_KEEP.test(k)); };
 
 /* ------------------------------ config ------------------------------ */
@@ -1505,7 +1505,7 @@ $('sLink').addEventListener('click', function () {
 });
 
 addEventListener('hashchange', function () { pendingDenied = null; if (me() && db) go(); });
-KFO.mountToggles('#toggles');
+KFO.mountToggles('#toggles'); KFO.mountToggles('#gToggles');
 KFO.onChange(function () { if (me() && db && !$('app').hidden) { renderNav(); go(); } paintSync(); });
 
 /* start */

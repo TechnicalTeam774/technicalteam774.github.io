@@ -149,10 +149,73 @@
     d.setAttribute('data-theme', t);           // rrn, midlink, wallet, ipn, idh
     if (d.hasAttribute('data-ui') || MODE === 'sync') d.setAttribute('data-ui', t);   // ReconDesk
     applying = false;
+    applyLook();
     for (var i = 0; i < MIRRORS.length; i++) {
       if (lsRaw(MIRRORS[i]) !== t) { try { localStorage.setItem(MIRRORS[i], t); } catch (e) {} }
     }
   }
+  /* ----------------------------- colours ---------------------------- */
+  /* A person's own colour for the whole suite ("look"): one of LOOKS or any
+     #rrggbb. Each green of a page is turned to the new hue at the same
+     luminance, so every contrast ratio stays exactly what it is in green.
+     Late / open / clear colours, and bank and merchant colours, never change.
+     Kept apart from kfo.ui: older pages rewrite that key whole. */
+  var LOOK = 'kfo.look';
+  var LOOKS = { green: '', navy: '#1D5FA8', plum: '#7A3E93', copper: '#A3552B', graphite: '#5C6670' };
+  /* page → its colour names, each with its light and dark value */
+  var ACC = ['#0C7A58', '#3FC694'], INK = ['#075C42', '#8FE0C0'], SOFT = ['#E3F1EB', '#133028'], LIT = ['#3FC694', '#3FC694'], ON = ['#FFFFFF', '#04170F'];
+  var BG = ['#F1F4F2', '#0D1512'], SF = ['#FFFFFF', '#141E1A'], SF2 = ['#F7F9F8', '#19251F'], SF3 = ['#EDF1EF', '#1F2D26'], LN = ['#DBE2DE', '#26332D'], LN2 = ['#C3CDC8', '#35463E'], HR = ['#EAEFEC', '#1E2A24'];
+  var PAINT = {
+    kit: { '--k-accent': ACC, '--k-accent-ink': INK, '--k-accent-soft': SOFT, '--k-glow': LIT, '--k-primary': ACC, '--k-primary-hover': ['#075C42', '#5AD3A6'], '--k-on-primary': ON,
+      '--k-focus': ['#0C7A58', '#8FE0C0'], '--k-rail': ['#0A2F24', '#0A2019'], '--k-rail-2': ['#12503D', '#12503D'], '--k-rail-dim': ['#BCCFC6', '#BCCFC6'], '--k-rail-faint': ['#8FA89D', '#8FA89D'],
+      '--k-rail-on': ['#E9F5F0', '#E9F5F0'], '--k-rail-on-ink': ['#07402F', '#07402F'], '--k-rail-lit': ['#8FE0C0', '#8FE0C0'],
+      '--k-bg': ['#F4F6F5', '#0D1512'], '--k-surface': SF, '--k-surface-2': SF2, '--k-surface-3': ['#EBEFED', '#1F2D26'], '--k-line': LN, '--k-line-strong': LN2 },
+    recondesk: { '--brand': ACC, '--brand-soft': SOFT, '--brand-ink': INK, '--focus': INK, '--ground': BG, '--surface': SF, '--surface-2': SF2, '--surface-3': SF3, '--line': LN, '--line-strong': LN2 },
+    'wallet-reconciliation': { '--accent': ACC, '--accent-soft': SOFT, '--accent-ink': INK, '--bg': BG, '--surface': SF, '--surface-2': SF2, '--surface-3': SF3, '--line': LN, '--line-soft': HR },
+    'rrn-check': { '--focus': ACC, '--paper': BG, '--card': SF, '--sunk': SF2, '--rule': LN, '--hair': HR },
+    midlink: { '--brand': ['#075C42', '#0F6E50'], '--brand2': ['#0C7A58', '#13875F'], '--glow': LIT, '--bg': BG, '--panel': SF, '--panel2': SF2, '--line': LN, '--line2': LN2 },
+    'ipn-splitter': { '--seal': ACC, '--seal-ink': INK, '--seal-wash': SOFT, '--seal-lit': LIT, '--ink': ['#13201B', '#0A110E'], '--ink-2': ['#1C2E27', '#0E1814'], '--ink-3': ['#264038', '#16231D'], '--hair': ['#35463E', '#243129'],
+      '--paper': ['#F1F4F2', '#080E0B'], '--card': ['#FFFFFF', '#111A16'], '--sunk': ['#F7F9F8', '#0D1511'], '--line': ['#DBE2DE', '#22302A'], '--line-2': ['#EAEFEC', '#19231E'] },
+    'idh-settlement': { '--accent': ACC, '--accent-ink': ON, '--accent-soft': SOFT, '--mark-top': ['#13875F', '#179868'], '--mark-bottom': ['#0A4F37', '#0C5B40'], '--bg': BG, '--surface': SF, '--surface-2': SF2, '--line': LN, '--line-2': HR }
+  };
+  function hsl(hex) {
+    var r = parseInt(hex.substr(1, 2), 16) / 255, g = parseInt(hex.substr(3, 2), 16) / 255, b = parseInt(hex.substr(5, 2), 16) / 255;
+    var M = Math.max(r, g, b), m = Math.min(r, g, b), d = M - m, l = (M + m) / 2, h = 0;
+    if (d) h = M === r ? ((g - b) / d + 6) % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return { h: h * 60, s: d ? d / (1 - Math.abs(2 * l - 1)) : 0, l: l };
+  }
+  function rgb(h, s, l) {
+    var a = s * Math.min(l, 1 - l);
+    return [0, 8, 4].map(function (n) { var k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); });
+  }
+  function lum(c) { return [0.2126, 0.7152, 0.0722].reduce(function (t, w, i) { var x = c[i]; return t + w * (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)); }, 0); }
+  var GREEN_S = hsl('#0C7A58').s;
+  /* one of the suite's greens, in the hue of `to`, at the same luminance */
+  function turn(hex, to) {
+    if (hex === '#FFFFFF') return hex;
+    var c = hsl(hex), t = hsl(to), s = Math.min(1, c.s * Math.min(1, t.s / GREEN_S)), want = lum(rgb(c.h, c.s, c.l)), lo = 0, hi = 1;
+    for (var i = 0; i < 18; i++) { var mid = (lo + hi) / 2; if (lum(rgb(t.h, s, mid)) < want) lo = mid; else hi = mid; }
+    return '#' + rgb(t.h, s, hi).map(function (x) { return ('0' + Math.round(x * 255).toString(16)).slice(-2); }).join('');
+  }
+  var isLook = function (v) { return typeof v === 'string' && (LOOKS.hasOwnProperty(v) || /^#[0-9a-f]{6}$/i.test(v)); };
+  function readLook() { var v = lsGet(LOOK, 'green'); return isLook(v) ? v : 'green'; }
+  var look = readLook();
+  function lookColour(v) { return LOOKS.hasOwnProperty(v) ? LOOKS[v] : v; }
+  function applyLook() {
+    var st = document.documentElement.style, to = lookColour(look), dark = effective() === 'dark' ? 1 : 0;
+    var page = PAINT[TOOL || location.pathname.split('/').filter(Boolean)[0]] || {};
+    [PAINT.kit, page].forEach(function (set) {
+      Object.keys(set).forEach(function (n) { if (to) st.setProperty(n, turn(set[n][dark], to)); else st.removeProperty(n); });
+    });
+    var bar = document.querySelector('meta[name=theme-color]'); if (bar) bar.content = to ? turn('#0A2F24', to) : '#0A2F24';
+  }
+  function setLook(v) {
+    if (!isLook(v)) return;
+    look = v; lsSet(LOOK, v);
+    if (bus) { try { bus.postMessage({ look: v }); } catch (e) {} }
+    apply();
+  }
+
   if (mq && mq.addEventListener) mq.addEventListener('change', function () { if (S.theme === 'auto') apply(); });
 
   /* A tool's own theme button still works: after the first moments of the
@@ -195,10 +258,12 @@
       try { var n = JSON.parse(e.newValue); S.theme = n.theme || 'auto'; S.lang = n.lang || S.lang; } catch (err) { return; }
       apply();
     }
+    if (e.key === LOOK) { look = readLook(); apply(); }
     if (e.key === SESSION && GUARD) guard();
   });
   if (bus) bus.onmessage = function (e) {
     if (!e.data) return;
+    if (e.data.look) { look = isLook(e.data.look) ? e.data.look : look; apply(); return; }
     S.theme = e.data.theme || S.theme; S.lang = e.data.lang || S.lang; apply();
   };
 
@@ -426,9 +491,9 @@
     if (inPortal()) { a.style.setProperty('display', 'none', 'important'); return; }
     a.target = '_top'; a.href = portalUrl();
     var st = document.createElement('style');
-    st.textContent = '#suiteNav{background:#0B3B2C!important;color:#fff!important}' +
-      ':root[data-k-theme=dark] #suiteNav{background:#3FC694!important;color:#04170F!important}' +
-      ':root[data-k-theme=dark] #suiteNav svg{fill:#04170F}' +
+    st.textContent = '#suiteNav{background:var(--k-rail,#0B3B2C)!important;color:#fff!important}' +
+      ':root[data-k-theme=dark] #suiteNav{background:var(--k-primary,#3FC694)!important;color:var(--k-on-primary,#04170F)!important}' +
+      ':root[data-k-theme=dark] #suiteNav svg{fill:var(--k-on-primary,#04170F)}' +
       '#suiteNav:hover,#suiteNav:focus-visible{opacity:1!important}';   /* was onmouseover/onmouseout: blocked by the CSP */
     document.head.appendChild(st);
   }
@@ -438,6 +503,7 @@
 
   root.KFO = {
     get state() { return S; }, get lang() { return S.lang; }, get theme() { return S.theme; },
+    get look() { return look; }, setLook: setLook, looks: LOOKS, turn: turn,
     effectiveTheme: effective, mode: MODE,
     embedded: (function () { try { return root.self !== root.top; } catch (e) { return true; } })(),
     onChange: function (fn) { listeners.push(fn); return fn; },

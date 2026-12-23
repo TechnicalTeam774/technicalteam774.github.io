@@ -20,6 +20,7 @@
 :root{
   color-scheme: light;
   --k-bg:#F4F6F5; --k-surface:#FFFFFF; --k-surface-2:#F7F9F8; --k-surface-3:#EBEFED; --k-rail:#0A2F24;
+  --k-rail-2:#12503D; --k-rail-dim:#BCCFC6; --k-rail-faint:#8FA89D; --k-rail-on:#E9F5F0; --k-rail-on-ink:#07402F; --k-rail-lit:#8FE0C0;
   --k-line:#DBE2DE; --k-line-strong:#C3CDC8;
   --k-ink:#13201B; --k-ink-dim:#4A5952; --k-ink-faint:#5F6E67;
   --k-accent:#0C7A58; --k-accent-ink:#075C42; --k-accent-soft:#E3F1EB; --k-glow:#3FC694;

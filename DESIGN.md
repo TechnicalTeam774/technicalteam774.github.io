@@ -8,6 +8,10 @@ The values live in `kit.css` as `--k-*` tokens. Pages use the token names, never
 - Red, amber, blue and the ok green are states only (late, open, today, clear) and always come with a word.
 - Text is at least 4.5:1 on every surface, `--k-ink-faint` included.
 
+**Themes**
+- A person picks a ready theme or their own colour in the look dialog (`tools/look.js`). `kit.js` turns every green to that hue at the same luminance, so contrast never changes.
+- A new colour name in a page goes in `PAINT` in `kit.js`, or it stays green in the other themes. State colours, and bank and merchant colours, are left out on purpose.
+
 **Type**
 - IBM Plex Sans with IBM Plex Sans Arabic, real 400, 500 and 600 files for both scripts. Plex Mono for figures in tables.
 - Body 14px, nothing under 12px. Page title 26, section 16, card title 14.5. No all-caps labels.

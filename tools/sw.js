@@ -10,9 +10,9 @@
      tool data or statement passes through this file.
    ===================================================================== */
 'use strict';
-var CACHE = 'kfo-shell-v2';
+var CACHE = 'kfo-shell-v3';
 var ROOT_FILES = ['/kit.css', '/kit.js', '/sheet.js', '/db.js', '/vault.js'];
-var SHELL = ['./', 'portal.css', 'home.js', 'portal.js', 'archive.js', 'flags.js', 'invite.js', 'security.js', 'frames.js', 'drive.js', 'app/pwa.js', 'app/icon-192.png']
+var SHELL = ['./', 'portal.css', 'home.js', 'look.js', 'portal.js', 'archive.js', 'flags.js', 'invite.js', 'security.js', 'frames.js', 'drive.js', 'app/pwa.js', 'app/icon-192.png']
   .concat(ROOT_FILES.map(function (f) { return '..' + f; }));
 
 self.addEventListener('install', function (e) {

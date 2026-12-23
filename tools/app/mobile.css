@@ -75,4 +75,6 @@
 .m-phone .p-gate-art p{font-size:13.5px;margin-top:8px}
 .m-phone .p-tie{display:none}
 .m-phone .p-gate-list{gap:9px;font-size:12.5px}
-.m-phone .p-gate-form{place-items:start center;padding:26px 22px calc(26px + env(safe-area-inset-bottom))}
+.m-phone .p-gate-form{place-items:start center;align-content:start;padding:26px 22px calc(26px + env(safe-area-inset-bottom))}
+.m-phone .p-gate-in{gap:18px}
+.m-phone .p-gate-tg{position:static;justify-self:start;margin-bottom:22px}
