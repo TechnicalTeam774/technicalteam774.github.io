@@ -80,6 +80,15 @@ const BANK = 'Transaction Date,Value Date,Transaction Reference No.,Description,
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#wkXl')]);
     check('the weekend results download as Excel', /^NBE POS weekend recon 2030-12-11 to 2030-12-13\.xlsx$/.test(dl.suggestedFilename()), dl.suggestedFilename());
 
+    const mc = await page.evaluate(() => NBWK.mailCases().map((c) => c.mid.slice(-3) + ' ' + c.type));
+    check('the bank email for all the days is ready on the weekend card (only the MID still not paid)', /Email to the bank · all 3 days/.test(await page.textContent('#nbWkCard')) && /Urgent: Unreceived Funds - Request for Settlement/.test(await page.textContent('#nbWkCard')) && mc.length >= 1 && mc.every((x) => x === '103 unpaid'), mc);
+    const [dl2] = await Promise.all([page.waitForEvent('download'), page.click('#wkDl')]);
+    check('its sheet downloads from the card, named as the attachment', /^Unsettled NBE POS .*Dec-30\.xlsx$/.test(dl2.suggestedFilename()), dl2.suggestedFilename());
+    await page.click('#wkMail');
+    check('Email the bank opens the ready email for all the days', await until(() => page.evaluate(() => document.getElementById('mailDlg').open && NBE.state.mail && NBE.state.mail.keys.length >= 1)));
+    await page.evaluate(() => document.getElementById('mailDlg').close());
+    check('each day card has Download the sheet next to Email the bank', !!(await page.$('[data-dlday]')));
+
     console.log('A day reconciled before');
     check('the reconciliation of the 3 days was saved', await page.evaluate(() => { const r = NBE.lsGet('nbe.runs', {}); return !!(r['pos|2030-12-11'] && r['pos|2030-12-12'] && r['pos|2030-12-13']); }));
     await page.evaluate(() => { const r = NBE.lsGet('nbe.runs', {}); r['pos|2030-12-14'] = { ch: 'pos', sd: '2030-12-14', ok: 5, mids: 5, unpaid: 0, diff: 0, bankOnly: 0, by: 'sara@example.com', at: Date.now() }; NBE.lsSet('nbe.runs', r); NBE.state.f.pos.rm = []; NBE.render(); });
