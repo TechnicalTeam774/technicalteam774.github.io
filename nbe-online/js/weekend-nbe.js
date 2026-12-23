@@ -78,6 +78,16 @@
       st('MIDs matched', c.ok + ' / ' + all, exc ? c.unpaid + ' not paid · ' + c.diff + ' differ · ' + c.bank + ' missing from statement' : (W.covered ? 'nothing to follow up' : '')) + '</div>' +
       '<div class="k-sm k-faint" style="margin-top:10px">' + (W.tied ? 'Tie-out: the MID totals add up to the day cards below (' + fm(W.msNet) + ' and ' + fm(W.bankNet) + ').' : 'Tie-out does not add up to the day cards — tell the team.') +
       (W.names ? ' · ' + W.names + ' MID' + (W.names > 1 ? 's have' : ' has') + ' a different name in the bank line.' : '') + '</div></div>';
+    /* the bank emails for the whole period, ready: one per kind, every day's lines in one sheet (js/mail-nbe.js) */
+    var mc = mailCases(W);
+    if (mc.length && window.NBEMail) {
+      var plan = NBEMail.planFor(mc);
+      h += '<div class="k-card-h" style="border-top:1px solid var(--k-line)"><b style="font-size:13.5px">Email to the bank · all ' + W.days + ' days</b><span class="k-spacer"></span>' +
+        '<button class="k-btn k-btn-sm" type="button" id="wkDl">Download ' + (plan.length > 1 ? plan.length + ' sheets' : 'the sheet') + '</button>' +
+        '<button class="k-btn k-btn-sm k-btn-primary" type="button" id="wkMail">Email the bank</button></div><div class="k-card-b" style="padding-top:0">' +
+        plan.map(function (g) { return '<div class="k-sm"><span class="k-badge k-badge-' + (g.type === 'bank' ? 'warn' : 'bad') + '">' + esc(g.kind.title) + '</span> <b>' + esc(g.subject) + '</b> · ' + g.lines.length + ' line' + (g.lines.length > 1 ? 's' : '') + ' · attached: ' + esc(g.file) + '</div>'; }).join('') +
+        (c.diff ? '<div class="k-sm k-faint">' + c.diff + ' MID' + (c.diff > 1 ? 's' : '') + ' with an amount difference ' + (c.diff > 1 ? 'are' : 'is') + ' not in these emails (the team has no email for that case).</div>' : '') + '</div>';
+    }
     var ex = W.lines.filter(function (l) { return l.st !== 'ok' || l.nameOff || /another day/.test(l.hint); });
     var tbl = function (list) {
       return '<div class="k-tablewrap"><table class="k-table"><thead><tr><th>MID</th><th>Merchant</th><th>Status</th><th class="k-n">Statements</th><th class="k-n">Bank</th><th class="k-n">Difference</th><th>What we found</th></tr></thead><tbody>' +
@@ -89,6 +99,16 @@
     return h;
   }
 
+  /* one case per day for each MID still missing over the whole period (paid on another day of the period = not sent) */
+  function mailCases(W) {
+    var want = {}; W.lines.forEach(function (l) { if (l.st === 'bank' || l.st === 'unpaid') want[l.mid] = l.st; });
+    var out = [];
+    (lastRes || []).forEach(function (R) {
+      R.lines.forEach(function (l) { if (want[l.mid] && l.st === want[l.mid]) out.push({ ch: W.ch, sd: R.sd, vd: R.vd, mid: l.mid, raw: l.raw, type: l.st, key: W.ch + '|' + R.sd + '|' + l.mid, line: l }); });
+    });
+    return out;
+  }
+  var lastRes = null;
   async function download() {
     var W = last; if (!W) return;
     var v = function (c) { return c === null ? '' : c / 100; };
@@ -102,8 +122,13 @@
   window.NBWK = {
     combine: combine,
     /** html for the top of the results when there is more than one statement date */
-    html: function (L) { last = null; if (!L || !L.res || L.res.length < 2) return ''; last = combine(L); return card(last); },
-    wire: function () { var b = $('wkXl'); if (b) b.addEventListener('click', download); },
+    html: function (L) { last = null; lastRes = null; if (!L || !L.res || L.res.length < 2) return ''; lastRes = L.res; last = combine(L); return card(last); },
+    wire: function () {
+      var b = $('wkXl'); if (b) b.addEventListener('click', download);
+      if ($('wkDl')) $('wkDl').addEventListener('click', function () { NBEMail.download(mailCases(last)); });
+      if ($('wkMail')) $('wkMail').addEventListener('click', function () { NBE.openMail(mailCases(last)); });
+    },
+    mailCases: function () { return last ? mailCases(last) : []; },
     last: function () { return last; }
   };
 })();

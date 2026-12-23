@@ -155,7 +155,7 @@
       if (c.type !== 'bank' && c.type !== 'unpaid') return;
       var ch = c.ch || cases[0].ch;
       var R = res.filter(function (r) { return r.ch === ch && r.sd === c.sd; })[0];
-      var L = R ? R.lines.filter(function (l) { return l.mid === c.mid; })[0] : null;
+      var L = c.line || (R ? R.lines.filter(function (l) { return l.mid === c.mid; })[0] : null);
       var g = groups[ch + '|' + c.type] || (groups[ch + '|' + c.type] = { ch: ch, sds: [], type: c.type, lines: [], keys: [] });
       if (g.sds.indexOf(c.sd) < 0) g.sds.push(c.sd);
       g.sd = c.sd; g.vd = c.vd;

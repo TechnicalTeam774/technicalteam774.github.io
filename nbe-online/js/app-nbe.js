@@ -693,7 +693,7 @@ function dayCard(R, ri, vds) {
   var ex = R.lines.filter(function (l) { return l.st !== 'ok'; });
   if (ex.length) {
     var canMail = ex.some(function (l) { return l.st !== 'nocover'; });
-    h += '<div class="k-card-h" style="border-top:1px solid var(--k-line)"><b style="font-size:13.5px">Follow up with the bank</b><span class="k-sm k-faint">Click a MID to see its transactions.</span><span class="k-spacer"></span>' + (canMail ? '<button class="k-btn k-btn-sm k-btn-primary" type="button" data-mailday="' + R.sd + '">Email the bank</button>' : '') + '</div>' + table(ex, ri, 'ex', true);
+    h += '<div class="k-card-h" style="border-top:1px solid var(--k-line)"><b style="font-size:13.5px">Follow up with the bank</b><span class="k-sm k-faint">Click a MID to see its transactions.</span><span class="k-spacer"></span>' + (canMail ? '<button class="k-btn k-btn-sm" type="button" data-dlday="' + R.sd + '">Download the sheet</button><button class="k-btn k-btn-sm k-btn-primary" type="button" data-mailday="' + R.sd + '">Email the bank</button>' : '') + '</div>' + table(ex, ri, 'ex', true);
   }
   if (R.nm.length) h += '<details class="nb-more"><summary>Not matched in Kashier · ' + R.nm.length + ' · ' + fm(R.nmTot) + '</summary>' + nmMini(R.nm) + '</details>';
   h += '<details class="nb-more"' + (ex.length || all > 40 ? '' : ' open') + '><summary>All MIDs (' + all + ')</summary>' + table(R.lines, ri, 'all', false) + '</details>';
@@ -750,6 +750,14 @@ function wireRec() {
     var go = function () { var id = tr.getAttribute('data-open'); S.open[id] = !S.open[id]; renderRec(); };
     tr.addEventListener('click', go);
     tr.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  });
+  box.querySelectorAll('[data-dlday]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var sd = b.getAttribute('data-dlday'), cs = lsGet(CASES, {}) || {};
+      var list = Object.keys(cs).map(function (k) { var c = cs[k]; c.key = k; return c; }).filter(function (c) { return c.ch === S.ch && c.sd === sd && (c.state === 'open' || c.state === 'sent'); });
+      if (!list.length) { KFO.toast('Nothing open for the bank on ' + dd(sd), 'warn'); return; }
+      if (window.NBEMail) NBEMail.download(list);
+    });
   });
   box.querySelectorAll('[data-mailday]').forEach(function (b) {
     b.addEventListener('click', function () {
