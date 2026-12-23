@@ -21,8 +21,8 @@ var MONS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'
 var MON = {}; MONS.forEach(function (m, i) { MON[m.toLowerCase()] = i; });
 var isInst = function (m) { return /^IN[A-Z]/.test(m); };
 var CH = {
-  online: { id: 'online', name: 'Online', tab: 'ONLINE', ms: /^1116/, rec: function (m) { return /^1116/.test(m) || isInst(m); }, msHint: 'The NBE online file as it comes. Kept: EGP only, MIDs starting 1116.', tk: true, out: 'xlsx' },
-  pos: { id: 'pos', name: 'POS', tab: 'POS', ms: /^1555/, rec: function (m) { return /^1555/.test(m); }, msHint: 'The POS statement — load it from the sheet above, or add the file. Kept: EGP only, MIDs starting 1555.', tk: false, out: 'xlsx' }
+  online: { id: 'online', name: 'Online', tab: 'ONLINE', ms: /^1116/, rec: function (m) { return /^1116/.test(m) || isInst(m); }, msHint: 'The NBE online file as it comes. Kept: EGP only, MIDs starting 1116.', tk: true, inst: isInst, out: 'xlsx' },
+  pos: { id: 'pos', name: 'POS', tab: 'POS', ms: /^1555/, rec: function (m) { return /^1555/.test(m); }, msHint: 'The POS statement — load it from the sheet above, or add the file. Kept: EGP only, MIDs starting 1555.', tk: true, inst: function (m) { return /^1555/.test(m); }, out: 'xlsx' }   /* POS installments: TKST …_mer3, same layout as VST3 (Jimy 2026-12-23) */
 };
 var S = { ch: 'online', tab: 'build', f: { online: { ms: [], tk: [], rm: [], bk: [] }, pos: { ms: [], tk: [], rm: [], bk: [] } }, vd: { online: {}, pos: {} },
   open: {}, last: null, lastBuild: null, sel: { cases: {}, nm: {} }, cf: 'open', nf: 'open', delAsk: null, mail: null, loading: false };
@@ -313,8 +313,8 @@ function kindOf(t) {
 }
 function build() {
   var ch = S.ch, C = CH[ch], fz = F();
-  var res = { ch: ch, rows: [], mids: [], by: {}, sdates: {}, drop: { cur: {}, other: 0, totals: 0, notInst: 0 }, checks: [], dup: 0, files: [] };
-  var ties = {}, seen = {}, dups = [];
+  var res = { ch: ch, rows: [], mids: [], by: {}, sdates: {}, drop: { cur: {}, other: 0, totals: 0, notInst: 0, psp: {} }, checks: [], dup: 0, files: [] };
+  var ties = {}, seen = {}, dups = [], ex = exclSet();
   var take = function (it) {
     ties[it.tieKey].got += it.net;
     if (it.sd) res.sdates[it.sd] = (res.sdates[it.sd] || 0) + 1;
@@ -326,7 +326,7 @@ function build() {
     if (!fe.data) return;
     var t = msTable(fe.data.sheets);
     if (!t) { fe.kind = null; res.checks.push(['bad', esc(fe.name) + ': no merchant statement columns in it (Merchant Number, Trans. Net Value).']); return; }
-    fe.kind = C.tk ? kindOf(t) : 'ms';
+    fe.kind = !C.tk ? 'ms' : ch === 'pos' ? (fz.tk.indexOf(fe) >= 0 ? 'tkst' : 'ms') : kindOf(t);
     if (t.rawTk) res.rawTk = (res.rawTk || 0) + 1;
     var m = t.m, n = 0, tkHead = {};
     for (var r = t.hi + 1; r < t.rows.length; r++) {
@@ -349,7 +349,8 @@ function build() {
       if (fe.kind === 'ms') {
         if (cur !== 'EGP') { res.drop.cur[cur || '(blank)'] = (res.drop.cur[cur || '(blank)'] || 0) + 1; continue; }
         if (!C.ms.test(mid)) { res.drop.other++; continue; }
-      } else if (!isInst(mid)) { res.drop.notInst++; continue; }
+      } else if (!C.inst(mid)) { res.drop.notInst++; continue; }
+      if (ex[mid]) { var px = res.drop.psp[mid] || (res.drop.psp[mid] = { raw: midRaw, n: 0, net: 0 }); px.n++; px.net += cents(g('net')); continue; }   /* PSP MIDs (Settings) never go to Kashier's recon tool (Jimy 2026-12-23) */
       var appr = sv(g('appr')) !== '' ? g('appr') : g('batch');
       if (/^\d(\.\d+)?E\+?\d+$/i.test(String(sv(appr)))) res.sciAppr = (res.sciAppr || 0) + 1;
       var out = [outText(g('name')), outText(g('addr1')), outText(g('addr2')), outText(sdRaw, 'sdate'), outText(midRaw), outText(g('cur')), outText(g('card')), outText(g('tdate')), outText(appr), amtText(g('amt')), outText(g('comm')), netText(g('net'))];
@@ -369,18 +370,19 @@ function build() {
       if (mt.sd && Object.keys(res.sdates).length && !res.sdates[mt.sd]) res.checks.push(['warn', 'The processor says ' + dd(mt.sd) + ' but the rows carry ' + Object.keys(res.sdates).map(dd).join(', ') + '.']);
     }
   });
-  /* a repeat is kept only when the bank's own total line for that MID counts it */
+  /* a repeat never goes to the Tool file, even when the bank's own total line counts it twice (Jimy 2026-12-23: delete it);
+     that MID's total then differs by the repeat only, which is said instead of a mismatch */
   var dupBy = {}; dups.forEach(function (d) { (dupBy[d.tieKey] = dupBy[d.tieKey] || []).push(d); });
   Object.keys(dupBy).forEach(function (k) {
     var x = ties[k], extra = dupBy[k].reduce(function (a, d) { return a + d.net; }, 0);
-    if (x.want !== null && x.got !== x.want && x.got + extra === x.want) dupBy[k].forEach(function (d) { d.dup = false; d.real = true; take(d); });
+    if (x.want !== null && x.got !== x.want && x.got + extra === x.want) { x.byDup = true; dupBy[k].forEach(function (d) { d.real = true; }); }
   });
   var cut = dups.filter(function (d) { return d.dup; }), real = dups.filter(function (d) { return d.real; });
   res.rows = res.rows.filter(function (it) { return !it.dup; }).map(function (it) { return it.out; });
   res.dup = cut.length; res.dupRows = cut.map(function (d) { return d.out; });
   var dupLine = function (d) { return esc(d.out[0]) + ' · ' + esc(d.out[4]) + ' · card ' + esc(d.out[6]) + ' · approval ' + esc(d.out[8]) + ' · ' + KFO.money(d.amt / 100); };
   var tied = 0, off = [];
-  Object.keys(ties).forEach(function (k) { var x = ties[k]; if (!x.kept || x.want === null) return; if (x.want === x.got) tied++; else off.push(x); });
+  Object.keys(ties).forEach(function (k) { var x = ties[k]; if (!x.kept || x.want === null) return; if (x.want === x.got || x.byDup) tied++; else off.push(x); });
   off.forEach(function (x) { res.checks.push(['bad', 'MID ' + esc(x.mid) + ' (' + esc(x.name) + '): its rows add up to ' + fm(x.got) + ' but the bank’s total line says ' + fm(x.want) + '.']); });
   if (tied && !off.length) res.checks.push(['ok', 'Every MID adds up to the bank’s own total line in the file (' + tied + ' MID' + (tied > 1 ? 's' : '') + ').']);
   var sds = Object.keys(res.sdates).sort();
@@ -390,7 +392,9 @@ function build() {
   if (res.sciAppr) res.checks.push(['bad', res.sciAppr + ' approval code' + (res.sciAppr > 1 ? 's are' : ' is') + ' written like 9.38E+04 in the file: Excel cut the digits when the file was saved, so the real code can’t be read back. Use the merchant statement as it came from the bank (not opened and saved in Excel).']);
   if (res.rawTk) res.checks.push(['ok', res.rawTk + ' installment file' + (res.rawTk > 1 ? 's' : '') + ' in the bank’s TKST layout ' + (res.rawTk > 1 ? 'were' : 'was') + ' turned into merchant statement rows (name and address from the MID’s total line, currency EGP).']);
   if (cut.length) res.checks.push(['warn', cut.length + ' repeated row' + (cut.length > 1 ? 's were' : ' was') + ' left out of the file (same MID, card, date, approval, amount and commission as a row above it), ' + KFO.money(cut.reduce(function (a, d) { return a + d.amt; }, 0) / 100) + ':<br>' + cut.slice(0, 20).map(dupLine).join('<br>') + (cut.length > 20 ? '<br>+ ' + (cut.length - 20) + ' more' : '')]);
-  if (real.length) res.checks.push(['ok', real.length + ' repeated row' + (real.length > 1 ? 's were' : ' was') + ' kept, because the bank’s total line for ' + (real.length > 1 ? 'their MIDs counts them' : 'its MID counts it') + ' twice:<br>' + real.slice(0, 20).map(dupLine).join('<br>')]);
+  if (real.length) res.checks.push(['warn', real.length + ' of them ' + (real.length > 1 ? 'are' : 'is') + ' counted twice in the bank’s own total line too, so the bank may have paid ' + (real.length > 1 ? 'them' : 'it') + ' twice — left out all the same:<br>' + real.slice(0, 20).map(dupLine).join('<br>')]);
+  var psp = Object.keys(res.drop.psp);
+  if (psp.length) res.checks.push(['info', 'PSP MIDs left out of the file (MIDs list in Settings): ' + psp.map(function (k) { var x = res.drop.psp[k]; return esc(x.raw) + ' · ' + x.n + ' row' + (x.n > 1 ? 's' : '') + ' · ' + fm(x.net); }).join(' — ') + '.']);
   if (res.drop.notInst) res.checks.push(['warn', res.drop.notInst + ' row(s) in the installment files are not installment MIDs and were left out.']);
   var cur = Object.keys(res.drop.cur).map(function (c) { return c + ' ' + res.drop.cur[c]; }).join(' · '), gone = [];
   if (cur) gone.push('other currencies (' + cur + ')');
@@ -415,7 +419,7 @@ function renderBuild() {
   if (!S.loading) $('srcInfo').textContent = src && src.meta ? 'Loaded ' + KFO.num(src.meta.rows) + ' rows' + (src.meta.sd ? ' for ' + dd(src.meta.sd) : '') + (src.meta.status ? ' · ' + src.meta.status : '') : 'Loads the statement the automation prepared, with no copy and paste.';
   if (!fz.ms.length && !(C.tk && fz.tk.length)) {
     box.innerHTML = '<div class="k-card"><div class="k-card-b"><ol class="nb-steps">' +
-      (C.tk ? '<li>Add the merchant statement from the bank, then the installment files.</li>' : '<li>Load the POS tab from the Merchant Statement Processor sheet, or add its file.</li>') +
+      (S.ch === 'pos' ? '<li>Load the POS tab from the Merchant Statement Processor sheet, or add its file, then the installment files (TKST …_mer3).</li>' : '<li>Add the merchant statement from the bank, then the installment files.</li>') +
       '<li>Download the file and upload it to Kashier’s recon tool, as you do today.</li>' +
       '<li>Bring the tool’s export and the NBE bank statement to step 2.</li></ol></div></div>';
     S.lastBuild = null; return;
@@ -428,7 +432,7 @@ function renderBuild() {
   h += '<div class="k-stats">' +
     stat('Rows for upload', KFO.num(b.rows.length), C.tk ? nMs.reduce(function (a, x) { return a + x.n; }, 0) + ' merchant statement · ' + nTk.reduce(function (a, x) { return a + x.n; }, 0) + ' installments' : 'NBE POS') +
     stat('Net value', fm(tot.net), 'Amount ' + fm(tot.amt) + ' · commission ' + fm(tot.comm)) +
-    stat('MIDs', KFO.num(b.mids.length), C.tk ? nMs.length + ' online · ' + nTk.length + ' installment' : 'starting 1555') +
+    stat('MIDs', KFO.num(b.mids.length), C.tk ? nMs.length + (S.ch === 'pos' ? ' POS · ' : ' online · ') + nTk.length + ' installment' : 'starting 1555') +
     stat('Statement date', sds.length ? sds.map(dd).join(', ') : '—', sds.length ? 'bank value date ' + sds.map(function (d) { return dd(addDays(d, -1)); }).join(', ') : '') + '</div>';
   h += notesHtml(b.checks);
   h += '<div class="k-card"><div class="k-card-h"><div><div class="k-eyebrow">For Kashier’s recon tool</div><h2 style="margin-top:2px;font-size:15px">Merchant statement file</h2></div><span class="k-spacer"></span>' +

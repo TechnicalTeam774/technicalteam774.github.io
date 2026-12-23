@@ -95,6 +95,25 @@ const BANK = 'Transaction Date,Value Date,Transaction Reference No.,Description,
     s = await st();
     check('the new real row joins the list, the remembered one does not', s['900107'] === 'open' && !s['900103'], s);
 
+    console.log('Step 1 · POS file for Kashier: PSP MIDs, repeats, installments');
+    const msH = 'Merchant Name,Merchant Address1,Merchant Address2,Statement Date,Merchant Number,Currency,Card Holder No.,Trans. Date,Trans. Batch No.,Trans. Approval No.,Terminal ID, RRN, ARN, Trans. Amount,Trans. Commission,Trans. Net Value,Stat. Total Value,Stat. Total Commission,Stat. Total Net Balance\n';
+    const ln = (mid, card, appr, amt, comm, net) => 'TEST SHOP,,,20 12 2030,MER' + mid + ',EGP,' + card + ',19 12 2030,000001,' + appr + ',T1,R1,,' + amt + ',' + comm + ',' + net + ',,,\n';
+    const tot = (mid, net) => 'TEST SHOP,1 TEST ST,,20 12 2030,MER' + mid + ',EGP,,,,,,,,,,,0,0,' + net + '\n';
+    const vst = msH + tot('001555000301', '198.00') + ln('001555000301', '400000******0301', '301301', 100, 1, 99) + ln('001555000301', '400000******0301', '301301', 100, 1, 99) +   // the bank counts the repeat
+      tot('001555000302', '50.00') + ln('001555000302', '400000******0302', '302302', 51, 1, 50) +
+      tot('001555000999', '500.00') + ln('001555000999', '400000******0399', '399399', 505, 5, 500);                                                                    // a PSP MID
+    const tkst = msH + tot('001555000303', '40.00') + ln('001555000303', '400000******0303', '303303', 45, 5, 40);
+    await page.evaluate(() => { NBE.setCh('pos'); NBE.setTab('build'); NBE.state.f.pos.ms = []; NBE.state.f.pos.tk = []; NBE.render(); });
+    check('POS step 1 has the installment (TKST) box', await page.evaluate(() => !document.getElementById('dTk').hidden));
+    await page.setInputFiles('#fMs', { name: 'mdc_vst3_(20-12-2030)_Kashier_001555300_mer3.csv', mimeType: 'text/csv', buffer: Buffer.from(vst) });
+    await page.setInputFiles('#fTk', { name: 'mdc_tkst_(20-12-2030)_Kashier_001555303_mer3.csv', mimeType: 'text/csv', buffer: Buffer.from(tkst) });
+    await until(() => page.evaluate(() => NBE.state.f.pos.ms.length === 1 && NBE.state.f.pos.tk.length === 1 && NBE.state.f.pos.ms[0].data && NBE.state.f.pos.tk[0].data));
+    const b1 = await page.evaluate(() => { const b = NBE.build(); return { rows: b.rows.map((r) => r[4] + '|' + r[5] + '|' + r[11]), dup: b.dup, checks: b.checks.map((c) => c[0] + ':' + c[1].replace(/<[^>]+>/g, ' ')) }; });
+    check('the file has one copy of the repeat, the other MID and the installment row; no PSP row', JSON.stringify(b1.rows) === JSON.stringify(['MER001555000301|EGP|99.00', 'MER001555000302|EGP|50.00', 'MER001555000303|EGP|40.00']) && b1.dup === 1, b1.rows);
+    check('it says the PSP MID was left out, with rows and net', b1.checks.some((c) => /^info:PSP MIDs left out of the file \(MIDs list in Settings\): MER001555000999 · 1 row · 500\.00\./.test(c)), b1.checks);
+    check('it says the repeat is counted twice by the bank and was left out all the same, and every MID still ties', b1.checks.some((c) => /^warn:1 of them is counted twice in the bank’s own total line too/.test(c)) && b1.checks.some((c) => /^ok:Every MID adds up to the bank’s own total line in the file \(3 MIDs\)/.test(c)) && !b1.checks.some((c) => /^bad:/.test(c)), b1.checks);
+    check('the MIDs card counts 2 POS and 1 installment', /3\s*2 POS · 1 installment/.test(await page.textContent('#bOut')), (await page.textContent('#bOut')).slice(0, 400));
+
     check('no page errors', errs.length === 0, errs);
   } finally { await browser.close(); }
   console.log('\n' + passed + ' passed, ' + failed.length + ' failed');

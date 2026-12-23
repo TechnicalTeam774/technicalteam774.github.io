@@ -1,7 +1,7 @@
 /* NBE Recon ← the team's Bank Statements Drive folder (tools/drive.js).
    One folder per day; for NBE:
      Online → MIGS1 (merchant statement) + TKST files ending _mer4 (installments)
-     POS    → VST3 (one merchant statement file per MID)
+     POS    → VST3 (one merchant statement file per MID) + TKST files ending _mer3 (installments)
    "Load from Drive" puts that day's files in the boxes below exactly as if
    they were dropped there. When the tool opens with empty boxes, the newest
    day is loaded by itself. PDFs are skipped. Uses window.NBE (state, CH,
@@ -13,7 +13,7 @@
   var $ = function (i) { return document.getElementById(i); };
   var PLAN = {
     online: [{ src: 'nbe-online', zone: 'ms' }, { src: 'nbe-tkst', zone: 'tk', only: /_mer4\.[a-z]+$/i }],
-    pos: [{ src: 'nbe-pos', zone: 'ms' }]
+    pos: [{ src: 'nbe-pos', zone: 'ms' }, { src: 'nbe-tkst', zone: 'tk', only: /_mer3\.[a-z]+$/i }]   /* POS installments (Jimy 2026-12-23) */
   };
   var D = function () { try { return window.parent !== window && parent.Portal && parent.Portal.drive ? parent.Portal.drive : null; } catch (e) { return null; } };
   var loaded = { online: '', pos: '' }, busy = false, DAYS = [];

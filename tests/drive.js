@@ -200,8 +200,8 @@ const HARNESS = (tool) => '<!doctype html><meta charset="utf-8"><title>portal st
     check('Online: the files are read like a dropped file', await nf().evaluate(() => NBE.files().ms.every((x) => x.data && !x.err)));
     await nf().click('.nb-seg [data-ch="pos"]');
     await nf().waitForFunction(() => NBE.state.ch === 'pos' && NBE.files().ms.length === 2, null, { timeout: 15000 });
-    z = await nf().evaluate(() => ({ ms: NBE.files().ms.map((x) => x.name), tk: NBE.files().tk.length }));
-    check('POS: the VST3 files load by themselves', z.ms.length === 2 && z.ms.every((n) => /vst3/.test(n)) && z.tk === 0, z);
+    z = await nf().evaluate(() => ({ ms: NBE.files().ms.map((x) => x.name), tk: NBE.files().tk.map((x) => x.name) }));
+    check('POS: the VST3 files load by themselves, and the _mer3 installment file goes in the installment box (Jimy 2026-12-23)', z.ms.length === 2 && z.ms.every((n) => /vst3/.test(n)) && JSON.stringify(z.tk) === JSON.stringify(['mdc_tkst_(20-11-2030)_Kashier_001555012_mer3.csv']), z);
     /* weekend: from 19 Nov up to 20 Nov puts both days' statements in the box together */
     check('weekend: "up to" lists the days after the chosen one', await nf().evaluate(() => { document.getElementById('drvDay').value = '2030-11-19'; document.getElementById('drvDay').dispatchEvent(new Event('change')); return [].map.call(document.querySelectorAll('#drvTo option'), (o) => o.value).join(); }) === ',2030-11-20');
     await nf().selectOption('#drvTo', '2030-11-20');
