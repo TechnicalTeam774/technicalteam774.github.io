@@ -182,29 +182,13 @@ function memNote(){
 /* text from a file (names, IDs, notes) is shown as text, never as HTML */
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function kpis(id,arr){$(id).innerHTML='<div class="kpis">'+arr.map(a=>'<div class="kpi"><div class="k">'+a[0]+'</div><div class="v num">'+a[1]+'</div></div>').join('')+'</div>';}
-function monthView(dates){
- const byM={};
- for(const d in dates){const k=d.slice(0,7);(byM[k]=byM[k]||{})[+d.slice(8,10)]=dates[d];}
- const keys=Object.keys(byM).sort();
- if(!keys.length)return '';
- return '<div class="months">'+keys.map(k=>{
-  const [y,m]=k.split('-'), dim=new Date(+y,+m,0).getDate(), days=byM[k];
-  let have=0,thin=0,cells='';
-  for(let i=1;i<=dim;i++){
-   const c=days[i]||0, cl=c>400?'has':(c>0?'thin':'');
-   if(c>400)have++;else if(c)thin++;
-   cells+='<div class="day '+cl+'" data-t="'+i+' '+MN[+m-1]+' '+y+(c?' \u00b7 '+plain(c)+' rows':' \u00b7 nothing loaded')+'">'+i+'</div>';}
-  for(let i=dim;i<31;i++)cells+='<div style="visibility:hidden"></div>';
-  return '<div class="mo"><div class="mh"><span class="mn">'+MF[+m-1]+' '+y+'</span><span class="mc num">'+
-    have+' of '+dim+' days'+(thin?' \u00b7 '+thin+' partial':'')+'</span></div><div class="days">'+cells+'</div></div>';
- }).join('')+'</div>';}
 function paintA(){
  const fs=Object.keys(DB[ch].files); $('ctA').textContent=CH[ch].name;
- if(!fs.length){IX[ch]={rows:[],dates:{},count:0,value:0,rrn:0};$('kA').innerHTML='';$('mA').innerHTML='';$('lA').innerHTML='';return;}
+ if(!fs.length){IX[ch]={rows:[],dates:{},count:0,value:0,rrn:0};$('kA').innerHTML='';$('lA').innerHTML='';paintDays();return;}
  const X=IX[ch]||index(ch);
  kpis('kA',[['Files',plain(fs.length)],['Transactions',plain(X.count)],
   ['Total value','EGP '+money(X.value)],['With an RRN',plain(X.rrn)]]);
- $('mA').innerHTML=monthView(X.dates);
+ paintDays();
  drawFiles();}
 function drawFiles(){
  const fs=Object.keys(DB[ch].files).sort(); if(!fs.length){$('lA').innerHTML='';return;}
@@ -235,13 +219,11 @@ async function dlOne(name){
  }catch(e){console.error(e);alert('Could not build the file.\n\n'+why(e));}}
 function paintB(){
  const F=FL[ch];$('ctB').textContent=CH[ch].name;
- if(!F){$('kB').innerHTML='';$('mB').innerHTML='';$('lB').innerHTML='';return;}
+ if(!F){$('kB').innerHTML='';$('lB').innerHTML='';return;}
  const ds=F.parsed.map(r=>r.date).filter(Boolean).sort();
  const withR=F.parsed.filter(r=>r.rrn).length;
  kpis('kB',[['Transactions',plain(F.parsed.length)],['Total value','EGP '+money(F.parsed.reduce((s,r)=>s+(r.a||0),0))],
   ['With an RRN',plain(withR)],['Period',ds.length?pretty(ds[0])+' \u2013 '+pretty(ds[ds.length-1]):'\u2014']]);
- const cnt={};for(const r of F.parsed)if(r.date)cnt[r.date]=(cnt[r.date]||0)+1;
- $('mB').innerHTML=monthView(cnt);
  $('lB').innerHTML='<div class="flist"><div class="frow2"><span class="nm">'+esc(F.name)+'</span><span class="mt num">'+plain(F.rows.length)+'</span><button class="x" id="xf" title="Remove">&times;</button></div></div>';
  $('xf').onclick=()=>{FL[ch]=null;RES=[];RESC[ch]=null;paintB();chStrip();$('res').hidden=true;$('gap').innerHTML='';};}
 async function delFile(name){
@@ -268,7 +250,7 @@ async function addMS(files,onlyTool){
     try{await putRaw(ch,file.name,rows);}
     catch(e){console.warn('raw not kept for',file.name,e);noRaw=true;noRawN++;}
     await putIx(ch,file.name,ix);
-    DB[ch].files[file.name]=fmeta(ix,hdr,rows.length,noRaw);
+    DB[ch].files[file.name]=Object.assign(fmeta(ix,hdr,rows.length,noRaw),{at:Date.now()});
     added++;addedNames.push(file.name);}catch(e){if(e.code==='cancelled'){i++;continue;}console.error(file.name,e);slot.drop(file);failed.push(file.name+' — '+why(e));}}
   i++;bar.firstElementChild.style.width=(i/list.length*100)+'%';
   await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));}

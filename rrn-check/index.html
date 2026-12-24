@@ -158,17 +158,6 @@ input[type=file]{display:none}
 .kpi .k{font-size:11px;color:var(--faint)}
 .kpi .v{font-size:14px;font-weight:600;margin-top:1px;letter-spacing:-.01em}
 
-.months{display:flex;flex-direction:column;gap:11px;margin-top:13px;max-height:260px;overflow:auto}
-.mo{border:1px solid var(--rule);border-radius:var(--r);padding:9px 11px}
-.mh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:7px}
-.mn{font-size:12px;font-weight:600}
-.mc{font-size:11px;color:var(--faint)}
-.days{display:grid;grid-template-columns:repeat(16,1fr);gap:2px}
-.day{height:15px;border-radius:2px;background:var(--sunk);font-size:8.5px;color:transparent;
-  display:flex;align-items:center;justify-content:center;cursor:default}
-.day.thin{background:var(--openbg);border:1px solid var(--open)}
-.day.has{background:var(--settled)}
-.day:hover{color:var(--ink);background:var(--rule)}
 
 .flist{margin-top:13px;border:1px solid var(--rule);border-radius:var(--r);
   max-height:230px;overflow:auto}
@@ -222,16 +211,14 @@ input[type=file]{display:none}
 
 <div id="res" hidden>
   <div class="chsum" id="chsum"></div>
-  <div class="tiles" id="bands" role="group" aria-label="Status"></div>
   <div id="gap"></div>
 
   <div class="card">
   <div class="filters" id="fbar">
     <div class="f1">
-      <input type="search" id="q" placeholder="Search RRN, merchant, card, transaction ID or amount" aria-label="Search the flags">
-      <button class="btn only-s" id="bFilters" type="button" aria-expanded="false" aria-controls="f2">Filters</button>
-      <button class="btn pri" id="dlShown" type="button" title="Only the rows shown, with the same columns as your flags file">Download shown rows</button>
-      <button class="btn" id="dl" type="button" title="Every flag with its result, a summary and a tab per status">Full report</button>
+      <div class="sgs" id="bands" role="group" aria-label="Status"></div>
+      <input type="search" id="q" placeholder="Search merchant, RRN, card or amount" aria-label="Search the flags">
+      <button class="btn" id="bFilters" type="button" aria-expanded="false" aria-controls="f2">Filters</button>
     </div>
     <div class="f2" id="f2">
       <select id="mfilt" aria-label="Flag date"><option value="all">All dates</option></select>
@@ -258,7 +245,7 @@ input[type=file]{display:none}
         <option value="seen">Seen before only</option>
       </select>
       <span class="amts"><input type="number" id="minAmt" min="0" step="any" placeholder="Min EGP" aria-label="Minimum amount"><span>to</span><input type="number" id="maxAmt" min="0" step="any" placeholder="Max EGP" aria-label="Maximum amount"></span>
-      <select id="msort" class="only-s" aria-label="Sort">
+      <select id="msort" class="only-s" aria-label="Sort" hidden>
         <option value="">File order</option>
         <option value="a:-1">Largest amount first</option>
         <option value="date:1">Oldest first</option>
@@ -268,16 +255,21 @@ input[type=file]{display:none}
       </select>
     </div>
     <div class="f3"><div class="active" id="active" aria-live="polite"></div>
-      <button class="btn quiet" id="bClear" type="button" hidden>Clear all</button></div>
+      <button class="btn quiet" id="bClear" type="button" hidden>Clear filters</button></div>
   </div>
-
-  <div class="tw rows"><table><thead><tr>
-    <th data-s="st"><button type="button">Status</button></th><th data-s="store"><button type="button">Merchant</button></th>
-    <th class="r" data-s="a"><button type="button">Amount</button></th><th data-s="date"><button type="button">Flag date</button></th>
-    <th data-s="rrn"><button type="button">RRN</button></th><th data-s="tx"><button type="button">Transaction ID</button></th><th>Card</th>
-    <th data-s="how"><button type="button">Matched on</button></th><th data-s="sdate"><button type="button">Settled on</button></th><th>Batch</th>
-    <th class="r" data-s="net"><button type="button">Settled net</button></th>
-  </tr></thead><tbody id="tb"></tbody></table></div>
+  <div class="top">
+    <div class="hero" id="hero" aria-live="polite"></div>
+    <div class="dls">
+      <button class="btn pri" id="dlShown" type="button" title="The flags shown, with the same columns as your flags file">Download flags</button>
+      <button class="btn" id="dlMer" type="button" title="One line per merchant: flags and amount">Merchant totals</button>
+      <button class="btn" id="dl" type="button" title="Every flag with its result, a summary and a tab per status">Full report</button>
+    </div>
+  </div>
+  <div class="views" id="views" role="group" aria-label="Show the flags">
+    <button type="button" data-v="merchant">By merchant</button><button type="button" data-v="day">By day</button><button type="button" data-v="all">All transactions</button>
+  </div>
+  <div id="groups"></div>
+  <div class="tw rows flat" id="flat" hidden><table><thead id="th"></thead><tbody id="tb"></tbody></table></div>
   <div class="tfoot"><button class="btn" id="more" type="button" hidden>Show more</button><p class="foot" id="foot"></p></div>
   </div>
 </div>
@@ -305,6 +297,15 @@ input[type=file]{display:none}
   <p class="foot" id="ffoot"></p>
 </div>
 
+<details class="srcbar days" id="days" hidden>
+  <summary class="srchead"><h2>Statement days</h2><span class="srcsum">Which days are loaded, and which are missing</span></summary>
+  <div class="daybody">
+    <div class="mbtns" id="dayMonths" role="group" aria-label="Month"></div>
+    <div><h3 id="dayName"></h3><div class="cal" id="dayGrid"></div>
+    <p class="hint">The number in each day is how many transactions its statements hold. A day with 400 or fewer is treated as incomplete.</p></div>
+  </div>
+</details>
+
 <div class="srcbar open" id="srcbar">
   <div class="srchead" id="srchead" tabindex="0" role="button" aria-expanded="true">
     <h2>Sources</h2>
@@ -331,7 +332,7 @@ input[type=file]{display:none}
         <div class="hint">One folder per dialog. Pick the folder that holds your month folders and everything inside it is read. Files always add to what is already there.</div>
         <div class="bar" id="bar"><i></i></div>
         <div class="hint" id="addmsg"></div>
-        <div id="kA"></div><div id="mA"></div><div id="lA"></div>
+        <div id="kA"></div><div id="lA"></div>
       </section>
 
       <section class="panel">
@@ -341,7 +342,7 @@ input[type=file]{display:none}
         <input type="file" id="iB" accept=".xlsx,.xls,.csv">
         <div class="acts"><button class="btn" id="bFlags" type="button">Download flags</button></div>
         <div class="hint" id="splitmsg"></div>
-        <div id="kB"></div><div id="mB"></div><div id="lB"></div>
+        <div id="kB"></div><div id="lB"></div>
       </section>
 
       <section class="panel">
@@ -360,5 +361,5 @@ input[type=file]{display:none}
 </main>
 
 
-<script src="../db.js"></script><script src="../vault.js"></script><script src="../sheet-reader.js"></script><script src="../upload.js" data-lang="en"></script><script src="js/results-rrn.js"></script><script src="js/app.js"></script><script src="js/vault-rrn.js"></script><script src="js/drive-rrn.js"></script><script src="js/search-rrn.js"></script><a href="../tools/" id="suiteNav" title="كل أدوات العمليات المالية" style="position:fixed;left:14px;bottom:14px;z-index:2147483000;display:inline-flex;align-items:center;gap:7px;background:#17222E;color:#fff;text-decoration:none;font:500 12px/1 'IBM Plex Sans',system-ui,sans-serif;padding:9px 13px;border-radius:999px;box-shadow:0 3px 14px -5px rgba(0,0,0,.55);opacity:.84"><svg width="11" height="11" viewBox="0 0 12 12" fill="#fff" aria-hidden="true"><rect width="5" height="5" rx="1"/><rect x="7" width="5" height="5" rx="1"/><rect y="7" width="5" height="5" rx="1"/><rect x="7" y="7" width="5" height="5" rx="1"/></svg>كل الأدوات</a>
+<script src="../db.js"></script><script src="../vault.js"></script><script src="../sheet-reader.js"></script><script src="../upload.js" data-lang="en"></script><script src="js/days-rrn.js"></script><script src="js/results-rrn.js"></script><script src="js/app.js"></script><script src="js/vault-rrn.js"></script><script src="js/drive-rrn.js"></script><script src="js/search-rrn.js"></script><a href="../tools/" id="suiteNav" title="كل أدوات العمليات المالية" style="position:fixed;left:14px;bottom:14px;z-index:2147483000;display:inline-flex;align-items:center;gap:7px;background:#17222E;color:#fff;text-decoration:none;font:500 12px/1 'IBM Plex Sans',system-ui,sans-serif;padding:9px 13px;border-radius:999px;box-shadow:0 3px 14px -5px rgba(0,0,0,.55);opacity:.84"><svg width="11" height="11" viewBox="0 0 12 12" fill="#fff" aria-hidden="true"><rect width="5" height="5" rx="1"/><rect x="7" width="5" height="5" rx="1"/><rect y="7" width="5" height="5" rx="1"/><rect x="7" y="7" width="5" height="5" rx="1"/></svg>كل الأدوات</a>
 </body></html>

@@ -1164,6 +1164,8 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     check('POS card: 2 rows, 1 settled, 1 new', await until(async () => /POS · acc 120.*?Rows in file2.*?New this upload1.*?Already settled1/.test((await strip()))), await strip());
     check('Online card: checked against Online statements only (1 settled)', /Online · acc 73.*?Rows in file2.*?New this upload2.*?Already settled1/.test((await strip())), await strip());
     await rc.evaluate(() => window.scrollTo(0, 0)); await shot(rc, 'flags-pos-online');
+    check('Flags Check opens by merchant: one line, its MID and the total', await until(async () => (await rc.$$('#groups tr.g')).length === 1 && /Shop Y[^]*MID 1550000001/.test(await rc.textContent('#groups')) && /1,299[.]00/.test(await rc.textContent('#hero'))), await rc.textContent('#groups'));
+    await rc.click('#views [data-v="all"]'); await rc.click('#bFilters');
     check('the table shows every POS row, the seen one and the new one', await until(async () => (await rc.$$('#tb tr')).length === 2 && /New/.test(await rc.textContent('#tb')) && /Seen /.test(await rc.textContent('#tb'))), await rc.textContent('#tb'));
     check('the new Online flags are saved under online', await until(() => ['tx:W-1', 'tx:W-2'].every((k) => DB.flags.some((f) => f.tool === 'rrn-check' && f.channel === 'online' && f.fkey === k))), DB.flags.map((f) => f.channel + ':' + f.fkey));
     check('…with their result (W-1 settled, W-2 can’t judge yet)', await until(() => { const g = (k) => DB.flags.find((f) => f.channel === 'online' && f.fkey === k) || {}; return g('tx:W-1').status === 'found' && g('tx:W-2').status === 'open'; }), DB.flags.filter((f) => f.channel === 'online'));
@@ -1176,15 +1178,15 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     /* the filters: tiles, chips, amounts, dates, age, sorting, and a download of just the rows shown */
     const rowsN = () => rc.$$eval('#tb tr:not(.none)', (x) => x.length), tb = () => rc.textContent('#tb');
     await rc.click('#bands [data-st="ok"]');
-    check('the Already settled tile shows only settled rows', (await rowsN()) === 1 && /K-78/.test(await tb()), await tb());
-    check('…the other tiles still count what they would show', /All flags2/.test(await rc.textContent('#bands')), await rc.textContent('#bands'));
+    check('the Already settled button shows only settled rows', (await rowsN()) === 1 && /K-78/.test(await tb()), await tb());
+    check('…the other buttons still count what they would show', /All flags2/.test(await rc.textContent('#bands')), await rc.textContent('#bands'));
     {
       const [dl] = await Promise.all([rc.waitForEvent('download'), rc.click('#dlShown')]);
       const X = require('../rrn-check/vendor/xlsx.full.min.js'), wb = X.read(fs.readFileSync(await dl.path()), { type: 'buffer' }), aoa = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
       check('Download shown rows: one tab, the file\u2019s own columns, only that row', wb.SheetNames.length === 1 && aoa.length === 2 && aoa[0].join() === 'Transaction ID,Date,Amount,Card Number,Store Name,Merchant Number,Channel' && aoa[1][0] === 'K-78', aoa);
     }
-    await rc.click('#bands [data-st="ok"]');
-    check('a second click on the tile shows everything again', (await rowsN()) === 2);
+    await rc.click('#bands [data-st="all"]');
+    check('All flags shows everything again', (await rowsN()) === 2);
     await rc.fill('#minAmt', '300'); await rc.fill('#maxAmt', '500');
     check('min and max amount narrow it, the edges included', (await rowsN()) === 1 && /K-78/.test(await tb()), await tb());
     await rc.click('#active [data-k="maxAmt"]');
@@ -1207,7 +1209,41 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await rc.fill('#q', '999.00'); await rc.fill('#q', 'k-79');
     check('search finds a transaction ID', await until(async () => (await rowsN()) === 1 && /K-79/.test(await tb())), await tb());
     await rc.click('#bClear');
-    check('the tiles add up to the whole file', await rc.evaluate(() => { const t = tally(RES); return t.bad[0] + t.ok[0] + t.unk[0] === FL[ch].rows.length && Math.abs(t.bad[1] + t.ok[1] + t.unk[1] - t.a) < 0.005; }));
+    /* the same flags by merchant and by day add up to the same total, and the page is the only scroller */
+    await rc.evaluate(() => {
+      window.__keep = RES;
+      RES = [['A', '1', 100.1, 'bad', '2026-12-01'], ['B', '2', 900.25, 'bad', '2026-12-02'], ['A', '1', 50.05, 'bad', '2026-12-03'], ['A', '9', 7, 'bad', '2026-12-03'], ['C', '3', 5000, 'ok', '2026-12-03']]
+        .map((x, i) => ({ i: i % 2, store: x[0], mid: x[1], a: x[2], st: x[3], date: x[4], how: [], seen: null, tx: 'T' + i, rrn: '', card: '', auth: '' }));
+      FST = { bad: true, ok: false, unk: false }; OPEN.clear(); draw();
+    });
+    await rc.click('#views [data-v="merchant"]');
+    const lines = () => rc.$$eval('#groups tr.g', (x) => x.map((t) => [t.querySelector('.gname b').textContent, t.querySelector('.gc').textContent, t.querySelector('.ga b').textContent].join('|')));
+    check('merchants: most owed first, one line per MID, settled left out', (await lines()).join() === 'B|1|900.25,A|2|150.15,A|1|7.00', await lines());
+    check('…and the total is the sum of the lines', /Total, 3 merchant accounts4.*1,057[.]40/.test(await rc.textContent('#groups tfoot')) && /1,057[.]40/.test(await rc.textContent('#hero')), await rc.textContent('#groups tfoot'));
+    await rc.click('#groups tr.g[data-i="1"]');
+    check('opening a merchant shows its own flags', (await rc.$$('#groups tr.gd tbody tr')).length === 2 && /T0[^]*T2/.test(await rc.textContent('#groups tr.gd')), await rc.textContent('#groups'));
+    check('nothing inside the results scrolls down on its own', await rc.evaluate(() => [...document.querySelectorAll('#res *')].every((e) => !(/auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1))));
+    {
+      const [dl] = await Promise.all([rc.waitForEvent('download'), rc.click('#dlMer')]);
+      const X = require('../rrn-check/vendor/xlsx.full.min.js'), wb = X.read(fs.readFileSync(await dl.path()), { type: 'buffer' }), aoa = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
+      check('Merchant totals: a line per merchant and the total', aoa.length === 5 && aoa[1][0] === 'B' && aoa[1][3] === 900.25 && aoa[4][0] === 'Total' && aoa[4][2] === 4 && aoa[4][3] === 1057.4, aoa);
+    }
+    await rc.click('#views [data-v="day"]');
+    check('by day: newest first, same money', (await lines()).map((l) => l.split('|')[2]).join() === '57.05,900.25,100.10', await lines());
+    /* the calendar: loaded, too few, missing, and what just came in */
+    const cal = await rc.evaluate(() => {
+      const k = IX.pos, D = {};
+      for (let i = 1; i <= 9; i++) if (i !== 4) D['2026-12-0' + i] = i === 6 ? 12 : 900;
+      IX.pos = { dates: D, meta: {} }; MONTH = '2026-12'; paintDays();
+      const c = [...document.querySelectorAll('#dayGrid .dc')].map((e) => e.classList[1]).slice(0, 9).join(), t = document.getElementById('gap').textContent;
+      IX.pos = k; MONTH = ''; paintDays();
+      return { c, t };
+    });
+    check('the calendar tells loaded, incomplete and missing days apart', cal.c === 'has,has,has,miss,has,thin,has,has,has' && /up to 09 Dec 2026/.test(cal.t) && /Missing or incomplete: 6 Dec, 4 Dec/.test(cal.t), cal);
+    check('…and says which days just came in', /Added in the last 24 hours: 11 Dec/.test(await rc.textContent('#gap')), await rc.textContent('#gap'));
+    await rc.evaluate(() => { RES = window.__keep; FST = { bad: true, ok: true, unk: true }; draw(); });
+    await rc.click('#views [data-v="all"]');
+    check('the buttons add up to the whole file', await rc.evaluate(() => { const t = tally(RES); return t.bad[0] + t.ok[0] + t.unk[0] === FL[ch].rows.length && Math.abs(t.bad[1] + t.ok[1] + t.unk[1] - t.a) < 0.005; }));
     await rc.click('#chsum .chc[data-ch="ecom"]');
     check('the Online card opens the Online tab with its 2 rows', await until(async () => (await rc.getAttribute('.tab[data-ch="ecom"]', 'class')).includes('on') && (await rc.$$('#tb tr')).length === 2 && /Web A/.test(await rc.textContent('#tb'))), await rc.textContent('#tb'));
     check('no script errors in Flags Check', rc.errors.length === 0, rc.errors);
@@ -1440,9 +1476,9 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
       DB.pos.files[bad + '.xlsx'] = { rows: [], hdr: [] }; paintB(); paintC(); drawFiles();
       CORR = [{ rrn: bad, st: 'diff', ftx: bad, fmid: bad, fstore: bad, ctx: bad, cmid: bad, cstore: bad, ca: 1, cdate: '2026-12-10' }]; drawFix();
       RES = [{ st: 'ok', how: [bad], rrn: bad, store: bad, mid: bad, tx: bad, card: bad, auth: bad, sauth: bad, batch: bad, term: bad, date: '2026-12-10', a: 5, seen: { first: '2026-12-10', prev: bad } }];
-      FST = { bad: true, ok: true, unk: true }; draw();
+      FST = { bad: true, ok: true, unk: true }; VIEW = 'merchant'; draw(); window.__groups = document.getElementById('groups').textContent; VIEW = 'all'; draw();
     }, BAD);
-    check('Flags Check shows HTML in files as text', !(await page.$('#pwn')) && !(await page.evaluate(() => window.__pwn)) && (await page.textContent('#tb')).includes(BAD) && (await page.textContent('#ftb')).includes(BAD) && (await page.textContent('#lA')).includes(BAD));
+    check('Flags Check shows HTML in files as text', !(await page.$('#pwn')) && !(await page.evaluate(() => window.__pwn)) && (await page.textContent('#tb')).includes(BAD) && (await page.evaluate(() => window.__groups)).includes(BAD) && (await page.textContent('#ftb')).includes(BAD) && (await page.textContent('#lA')).includes(BAD));
     await page.goto(SITE + '/midlink/'); await page.waitForFunction(() => typeof paintTable === 'function');
     await page.evaluate((bad) => {
       const res = { mid: bad, store: bad, txid: bad, key: bad, conf: bad };
