@@ -13,7 +13,7 @@ const { chromium } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..');
 const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json' };
-let passed = 0; const failed = [];
+let passed = 0; const failed = []; let BUMP = false;
 const check = (name, ok, info) => { if (ok) { passed++; console.log('  ✓ ' + name); } else { failed.push(name); console.log('  ✗ ' + name + (info !== undefined ? '  → ' + JSON.stringify(info).slice(0, 600) : '')); } };
 const until = async (fn, ms = 6000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await fn()) return true; } catch (e) {} await new Promise((r) => setTimeout(r, 100)); } return false; };
 
@@ -41,7 +41,8 @@ const BANK = 'Transaction Date,Value Date,Transaction Reference No.,Description,
       if (u.origin !== 'https://portal.test') return r.fulfill({ status: 200, body: '' });
       let f = path.join(ROOT, decodeURIComponent(u.pathname)); if (u.pathname.endsWith('/')) f = path.join(f, 'index.html');
       if (!f.startsWith(ROOT) || !fs.existsSync(f)) return r.fulfill({ status: 404, body: 'nf' });
-      return r.fulfill({ status: 200, headers: { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' }, body: fs.readFileSync(f) });
+      let body = fs.readFileSync(f); if (BUMP && /app-nbe\.js$/.test(f)) body = Buffer.concat([body, Buffer.from('\n/* a newer version */\n')]);
+      return r.fulfill({ status: 200, headers: { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' }, body });
     });
     await ctx.addInitScript(() => {
       if (sessionStorage.getItem('__seeded')) return; sessionStorage.setItem('__seeded', '1');
@@ -113,6 +114,17 @@ const BANK = 'Transaction Date,Value Date,Transaction Reference No.,Description,
     check('it says the PSP MID was left out, with rows and net', b1.checks.some((c) => /^info:PSP MIDs left out of the file \(MIDs list in Settings\): MER001555000999 · 1 row · 500\.00\./.test(c)), b1.checks);
     check('it says the repeat is counted twice by the bank and was left out all the same, and every MID still ties', b1.checks.some((c) => /^warn:1 of them is counted twice in the bank’s own total line too/.test(c)) && b1.checks.some((c) => /^ok:Every MID adds up to the bank’s own total line in the file \(3 MIDs\)/.test(c)) && !b1.checks.some((c) => /^bad:/.test(c)), b1.checks);
     check('the MIDs card counts 2 POS and 1 installment', /3\s*2 POS · 1 installment/.test(await page.textContent('#bOut')), (await page.textContent('#bOut')).slice(0, 400));
+
+    console.log('A page opened before the latest version went live');
+    const dls = []; page.on('download', (d) => dls.push(d));
+    check('nothing is stale while the site has the same files', await page.evaluate(() => NBFRESH.stale()) === false);
+    await page.click('#bDl'); await until(() => dls.length === 1);
+    check('so the file downloads as usual', dls.length === 1, dls.length);
+    BUMP = true;
+    await page.click('#bDl'); await new Promise((r) => setTimeout(r, 1200));
+    check('when the site has a newer script, the download waits', dls.length === 1, dls.length);
+    check('and the page says so with a Reload button', await page.evaluate(() => { const d = document.getElementById('nbFresh'); return !!d && /newer version of NBE Recon went live/.test(d.textContent) && !!document.getElementById('nbFreshGo'); }));
+    BUMP = false;
 
     check('no page errors', errs.length === 0, errs);
   } finally { await browser.close(); }

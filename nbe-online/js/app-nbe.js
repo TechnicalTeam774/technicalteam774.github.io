@@ -458,6 +458,8 @@ function toolDays(sds) {
 }
 async function downloadBuild() {
   var b = S.lastBuild; if (!b || !b.rows.length) return;
+  /* a page opened before the latest fix would write the file with old rules (js/fresh-nbe.js) */
+  if (window.NBFRESH && await NBFRESH.stale()) { KFO.toast('This page is older than the site. Press Reload at the top, then download again.', 'warn'); return; }
   var C = CH[b.ch], sds = Object.keys(b.sdates).sort(), net = b.mids.reduce(function (a, x) { return a + x.net; }, 0);
   if (C.out === 'xlsx') {
     var name = 'Tool_' + (b.ch === 'pos' ? 'POS' : 'Online') + '_NBE_' + (sds.length ? toolDays(sds) : 'statement') + '.xlsx';
