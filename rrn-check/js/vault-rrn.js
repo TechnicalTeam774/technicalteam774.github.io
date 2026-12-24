@@ -73,7 +73,7 @@
   function keyOf(p, row) { return p.tx ? 'tx:' + p.tx : p.rrn ? 'rrn:' + p.rrn : 'fp:' + KVault.sig(JSON.stringify(row)); }
   /* the flag row as uploaded, dates as text, within the database's 8 KB per flag */
   function small(row) {
-    var o = {}; Object.keys(row).forEach(function (k) { var v = row[k]; o[k] = v instanceof Date ? v.toISOString().slice(0, 10) : typeof v === 'string' ? v.slice(0, 500) : v; });
+    var o = {}; Object.keys(row).forEach(function (k) { var v = row[k]; o[k] = v instanceof Date ? localDay(v) : typeof v === 'string' ? v.slice(0, 500) : v; });
     while (JSON.stringify(o).length > 7000) { var ks = Object.keys(o); if (!ks.length) break; ks.sort(function (x, y) { return String(o[y]).length - String(o[x]).length; }); delete o[ks[0]]; }
     return o;
   }
