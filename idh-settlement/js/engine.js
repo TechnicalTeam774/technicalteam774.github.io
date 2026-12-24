@@ -96,13 +96,11 @@ function kindOf(H) {
   if (H.has('merchantid') && H.has('amount') && !H.has('trxid')) return 'BD';      // Finance breakdown
   return null;
 }
-function tablesFromWorkbook(XLSX, wb, fileName) {
+/** sheets: [{name, aoa, r0}], r0 = the row the sheet starts on (0 = row 1) */
+function tablesFromSheets(sheets, fileName) {
   var out = [];
-  wb.SheetNames.forEach(function (sheetName) {
-    var ws = wb.Sheets[sheetName];
-    if (!ws || !ws['!ref']) { out.push({ fileName: fileName, sheetName: sheetName, kind: null, rows: [] }); return; }
-    var aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
-    var r0 = XLSX.utils.decode_range(ws['!ref']).s.r, hi = -1, kind = null;
+  sheets.forEach(function (sheet) {
+    var sheetName = sheet.name, aoa = sheet.aoa, r0 = sheet.r0, hi = -1, kind = null;
     for (var i = 0; i < Math.min(aoa.length, 15) && !kind; i++) {
       kind = kindOf(new Set((aoa[i] || []).map(norm)));
       if (kind) hi = i;
@@ -115,7 +113,7 @@ function tablesFromWorkbook(XLSX, wb, fileName) {
       var a = aoa[j];
       if (!a || a.every(function (v) { return clean(v) === ''; })) continue;
       var o = { _row: r0 + j + 1 };
-      Object.keys(map).forEach(function (f) { o[f] = map[f] >= 0 ? a[map[f]] : ''; });
+      Object.keys(map).forEach(function (f) { o[f] = map[f] >= 0 && a[map[f]] !== undefined ? a[map[f]] : ''; });
       rows.push(o);
     }
     out.push({ fileName: fileName, sheetName: sheetName, kind: kind, headers: headers, rows: rows });
@@ -340,7 +338,7 @@ function bdXlsx(rowsIn) {
 
 var API = {
   LABS: LABS, LAB_KEYS: LAB_KEYS, SCALE: SCALE, BM_HEADERS: BM_HEADERS,
-  tablesFromWorkbook: tablesFromWorkbook, tableLab: tableLab, run: run, breakdownRows: breakdownRows,
+  tablesFromSheets: tablesFromSheets, tableLab: tableLab, run: run, breakdownRows: breakdownRows,
   bmXlsx: bmXlsx, bdXlsx: bdXlsx, toU: toU, fa: fa, plain: plain, dmy: dmy, bmDate: bmDate, dateFromName: dateFromName, labOf: labOf
 };
 if (typeof module === 'object' && module.exports) module.exports = API;

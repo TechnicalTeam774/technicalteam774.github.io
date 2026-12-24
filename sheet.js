@@ -859,5 +859,5 @@
     };
   }
 
-  root.SHEET = { read: read, write: write, writeZ: writeZ, csv: csv, grid: grid, save: save, zipStore: zipStore, zipDeflate: zipDeflate, unzip: unzip, inflateRaw: inflateRaw };
-})(window);
+  root.SHEET = { read: read, write: write, writeZ: writeZ, csv: csv, grid: grid, save: save, zipStore: zipStore, zipDeflate: zipDeflate, unzip: unzip, inflateRaw: inflateRaw, readXls: readXls };
+})(typeof window !== 'undefined' ? window : self);

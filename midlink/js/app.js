@@ -58,42 +58,12 @@ function walk(o,cb,path){
   cb(path,o);
 }
 
-/* ---------- reading : xlsx in memory, csv by stream ---------- */
-function parseCSVText(txt,onRow,state){
-  let f=state.f, row=state.row, q=state.q;
-  for(let i=0;i<txt.length;i++){
-    const ch=txt[i];
-    if(q){ if(ch==='"'){ if(txt[i+1]==='"'){f+='"';i++;} else q=false; } else f+=ch; }
-    else if(ch==='"') q=true;
-    else if(ch===','){ row.push(f); f=''; }
-    else if(ch==='\n'){ row.push(f); onRow(row); row=[]; f=''; }
-    else if(ch!=='\r') f+=ch;
-  }
-  state.f=f; state.row=row; state.q=q;
-}
-async function streamCSV(file,onRow,onProg){
-  const dec=new TextDecoder('utf-8'), CH=8*1024*1024;
-  const st={f:'',row:[],q:false};
-  if(file._buf){
-    parseCSVText(dec.decode(new Uint8Array(file._buf)),onRow,st);
-    if(st.f!==''||st.row.length){ st.row.push(st.f); onRow(st.row); }
-    if(onProg) onProg(1);
-    return;
-  }
-  for(let off=0; off<file.size; off+=CH){
-    let buf;
-    try{ buf=await file.slice(off,off+CH).arrayBuffer(); }
-    catch(e){ throw new Error('الملف «'+file.name+'» مش متقري أثناء القراءة. اقفله من إكسل وارفعه تاني.'); }
-    parseCSVText(dec.decode(buf,{stream:true}),onRow,st);
-    if(onProg) onProg(Math.min(1,(off+CH)/file.size));
-    await new Promise(r=>setTimeout(r));
-  }
-  if(st.f!==''||st.row.length){ st.row.push(st.f); onRow(st.row); }
-}
+/* ---------- reading: ../sheet-reader.js, off the page's thread ---------- */
 /* one message per cause, each naming what to do next */
 function whyFail(e){
  const n=(e&&e.name)||'', m=(e&&e.message)||String(e||'');
  const en=(LANG==='en');
+ if(e&&e.code&&UP.t().e[e.code]) return UP.why(e);
  if(typeof XLSX==='undefined')
   return en?'The spreadsheet engine is not loaded on this page. Close the tab and open the file again.'
           :'محرك قراءة الإكسل مش محمّل في الصفحة دي. اقفل التاب وافتح الملف تاني.';
@@ -115,36 +85,31 @@ const isCSV=f=>/\.csv$/i.test(f.name);
    re-downloaded, or rewritten by Excel after the picker ran, the pointer dies and
    the browser throws NotReadableError. we snapshot at selection time and keep it. */
 async function grab(f){
-  if(f._buf) return f._buf;
-  try{ f._buf=await f.arrayBuffer(); return f._buf; }
+  if(f._snap||f.size>250*1048576) return f._snap||f;
+  try{ f._snap=new File([await f.arrayBuffer()],f.name); return f._snap; }
   catch(e){
     throw new Error('الملف «'+f.name+'» مش متقري. غالباً اتغيّر أو اتقفل أو اتنقل بعد ما اخترته — '+
       'اقفله من إكسل وارفعه تاني من الزرار.');
   }
 }
-async function eachSheet(file,cb,onProg){
-  if(isCSV(file)){
-    const rows=[]; await streamCSV(file,r=>rows.push(r),onProg);
-    cb('CSV',rows,{r:0,c:0}); return;
-  }
-  /* dense mode roughly halves parse time on 100k-row exports */
-  const wb=XLSX.read(await grab(file),{type:'array',cellDates:true,dense:true});
-  wb.SheetNames.forEach(sn=>{ const ws=wb.Sheets[sn], ref=ws&&ws['!ref'];
-    cb(sn,ref?XLSX.utils.sheet_to_json(ws,{header:1,defval:null,blankrows:true}):[],ref?XLSX.utils.decode_range(ref).s:{r:0,c:0}); });
+const asIn=f=>isCSV(f)?{as:'text',comma:true}:{as:'aoa'};
+/** slot: the upload box that shows the rows and the % */
+async function eachSheet(file,cb,onProg,slot){
+  file._zip=!isCSV(file)&&KEEP.can(await file.slice(0,8).arrayBuffer());
+  const d=await slot.read(file,{...asIn(file),from:await grab(file),onProgress:p=>onProg(p.pct||0)});
+  for(const s of d.sheets) await cb(s.name,isCSV(file)?s.rows:await READER.aoa(s,null),isCSV(file)?{r:0,c:0}:{r:s.ref?s.ref.r:0,c:s.ref?s.ref.c:0});
 }
 /* portal side never needs the rows kept — stream straight into the index */
-async function eachPortalRow(file,cb,onProg){
-  if(isCSV(file)){
-    let head=null;
-    await streamCSV(file,r=>{ if(!head){ head=r.map(x=>String(x==null?'':x).trim()); cb(head,null); } else cb(head,r); },onProg);
-    return;
-  }
-  await eachSheet(file,(sn,rows)=>{
-    if(!rows.length) return;
-    const h=findHeader(rows), head=(rows[h]||[]).map(x=>String(x==null?'':x).trim());
-    cb(head,null);
-    for(let r=h+1;r<rows.length;r++) cb(head,rows[r]||[]);
-  });
+async function eachPortalRow(file,cb,onProg,slot){
+  let head=null, wait=[], tab=null;
+  const go=()=>{ if(!wait.length) return; const h=isCSV(file)?0:findHeader(wait);
+    head=Array.from(wait[h]||[],x=>String(x==null?'':x).trim()); cb(head,null);
+    const l=wait; wait=[]; for(let r=h+1;r<l.length;r++) cb(head,l[r]||[]); };
+  await slot.read(file,{...asIn(file),from:await grab(file),onProgress:p=>onProg(p.pct||0),onRows:(rows,s)=>{
+    if(s!==tab){ if(!head) go(); tab=s; head=null; }
+    for(const r of rows){ if(head) cb(head,r||[]); else if(wait.push(r||[])>=12) go(); }
+  }});
+  if(!head) go();
 }
 function findHeader(rows){
   for(let r=0;r<Math.min(rows.length,12);r++){
@@ -228,7 +193,7 @@ async function buildIndex(files,opts,onProg){
         if(!amtMap.has(k)) amtMap.set(k,[]);
         amtMap.get(k).push({mid,store,txid,dt});
       }
-    },p=>onProg&&onProg((fi+p)/files.length));
+    },p=>onProg&&onProg((fi+p)/files.length),SLOT.src);
   }
   const clean=m=>{ let bad=0; for(const kv of m){ if(kv[1].mids.size>1){ m.delete(kv[0]); bad++; } } return bad; };
   return {idMap,nmMap,amtMap,midMap,storeOf,bank,methods,rows,dMin,dMax,idConf:clean(idMap),nmConf:clean(nmMap)};
@@ -364,7 +329,7 @@ const hasText=(r,P)=>r.some((v,i)=>!ours(P,i)&&typeof v==='string'&&/[a-z\u0600-
 const HOW={four:'كارت + كود التفويض + المبلغ + التاريخ',four1:'كارت + كود التفويض + المبلغ + التاريخ (فرق يوم)',rrn:'RRN + المبلغ'};
 
 /** one tab: every transaction row gets its result; null when the tab holds no table */
-function matchTab(file,sn,rr,org,opts){
+async function matchTab(file,sn,rr,org,opts){
   if(!rr.length) return null;
   const h=findHeader(rr), head=Array.from(rr[h]||[],v=>String(v==null?'':v).trim());
   if(head.filter(Boolean).length<3) return null;
@@ -373,7 +338,7 @@ function matchTab(file,sn,rr,org,opts){
   const body=rr.slice(h+1).map(r=>r||[]), full=body.filter(r=>r.some(v=>v!=null&&String(v).trim()!==''));
   const texty=full.length>0&&full.filter(r=>hasText(r,P)).length>=full.length*.5;
   const lo=IDX.dMin&&MBANK.day(IDX.dMin), hi=IDX.dMax&&MBANK.day(IDX.dMax);
-  body.forEach(row=>{
+  await READER.each(body,row=>{
     if(!row.some(v=>v!=null&&String(v).trim()!=='')){ out.push({row,res:null}); return; }
     let res;
     if(B){
@@ -511,7 +476,7 @@ function applyLang(l){
   });
   $('#langAr').classList.toggle('on',LANG==='ar');
   $('#langEn').classList.toggle('on',LANG==='en');
-  renderFiles();
+  UP.draw(); renderFiles();
   if(RESULT) paint();
   if($('#viewHist').classList.contains('on')) paintHist();
 }
@@ -587,11 +552,7 @@ function recordRun(){
 let portalFiles=[],provFiles=[],IDX=null,RESULT=null,activeTab=0;
 const L=(ar,en)=>LANG==='en'?en:ar;
 /* one Upload button takes both files and tells them apart by their columns */
-async function firstRows(f){
-  if(isCSV(f)){ const rows=[]; parseCSVText(new TextDecoder('utf-8').decode(await f.slice(0,262144).arrayBuffer()),r=>rows.push(r),{f:'',row:[],q:false}); return [rows]; }
-  const wb=XLSX.read(await grab(f),{type:'array',sheetRows:15,dense:true});
-  return wb.SheetNames.map(n=>wb.Sheets[n]&&wb.Sheets[n]['!ref']?XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:null}):[]);
-}
+const firstRows=async f=>(await READER.read(await grab(f),{...asIn(f),max:15})).sheets.map(s=>s.rows);
 /** 'src' = Kashier's transactions export · 'mid' = has Kashier MIDs, could be either · '' = a sheet to fill */
 async function kindOf(f){
   let best='';
@@ -603,57 +564,51 @@ async function kindOf(f){
   }
   return best;
 }
-let sorting=0;
-/** where: 'src', 'fill' (the box that was used) or '' (the Upload button) */
+/** where: 'src' or 'fill' (the box the file was put in) */
 async function addFiles(list,where){
-  sorting++; renderFiles();
+  note(''); SLOT[where].queue(list);
   for(const f of list){
+    if(!SLOT[where].waiting(f)) continue;
     try{
-      if(f.size<=250*1048576) await grab(f);
-      const k=await kindOf(f);
-      const src=k==='src'||(k==='mid'&&where==='src')||(k==='mid'&&!where&&!portalFiles.length);
+      const k=f._kind===undefined?await kindOf(f):f._kind;
+      const src=k==='src'||(k==='mid'&&where==='src');
       (src?portalFiles:provFiles).push(f);
       if(!src&&where==='src') note(L('«'+f.name+'» مفيهوش عمود Merchant ID و Transaction ID، فاتحط في الشيت اللي هيتملي.','"'+f.name+'" has no Merchant ID and Transaction ID columns, so it went to the sheet to fill.'));
+      if(src&&where==='fill') note(L('«'+f.name+'» ده تصدير كاشير، فاتحط في مكانه.','"'+f.name+'" is Kashier\'s export, so it went to its own place.'));
     }catch(e){ console.error(e); note('«'+f.name+'»: '+whyFail(e)); }
+    SLOT[where].drop(f);
   }
-  sorting--; renderFiles();
+  renderFiles();
 }
 function note(t){ const n=$('#upNote'); n.textContent=t; n.hidden=!t; }
+const SLOT={};
+UP.lang=()=>LANG;
 function renderFiles(){
-  [['#boxSrc','#listA',portalFiles],['#boxFill','#listB',provFiles]].forEach(([box,list,arr])=>{
-    const ul=$(list); ul.innerHTML='';
-    $(box).classList.toggle('has',arr.length>0);
-    arr.forEach((f,ix)=>{
-      const mb=f.size/1048576, li=document.createElement('li');
-      li.innerHTML='<span class="nm" title="'+esc(f.name)+'"><bdi>'+esc(f.name)+'</bdi></span><span class="meta" dir="ltr">'+(mb<1?(f.size/1024).toFixed(0)+' KB':mb.toFixed(1)+' MB')+'</span>';
-      const b=document.createElement('button'); b.type='button'; b.textContent='×'; b.setAttribute('aria-label',L('شيل الملف','Remove file'));
-      b.addEventListener('click',e=>{ e.stopPropagation(); arr.splice(ix,1); note(''); renderFiles(); });
-      li.appendChild(b); ul.appendChild(li);
-    });
-  });
-  const big=portalFiles.concat(provFiles).some(f=>f.size>80*1048576);
-  if(big) $('#optLite').checked=true;
-  $('#upBtn').disabled=sorting>0; $('#upBtn').classList.toggle('again',portalFiles.length>0&&provFiles.length>0);
-  $('#upTxt').textContent=sorting?L('بيقرا الملفات…','Reading the files…'):L('Upload الملفات','Upload files');
-  $('#run').disabled=sorting>0||!(portalFiles.length&&provFiles.length);
+  if(!SLOT.src) return;
+  const all=portalFiles.concat(provFiles);
+  [[SLOT.src,portalFiles],[SLOT.fill,provFiles]].forEach(([s,arr])=>s.paint(arr.map(f=>({id:all.indexOf(f),name:f.name,size:f.size,file:f}))));
+  if(all.some(f=>f.size>80*1048576)) $('#optLite').checked=true;
+  $('#run').disabled=running||!(portalFiles.length&&provFiles.length);
 }
+let running=false;
 (function(){
-  const pick=(btn,input,where)=>{
-    $(btn).addEventListener('click',e=>{ if(!e.target.closest('.files')) $(input).click(); });
-    $(input).addEventListener('change',e=>{ const l=[...e.target.files]; e.target.value=''; note(''); if(l.length) addFiles(l,where); });
-  };
-  pick('#upBtn','#fileAll',''); pick('#boxSrc','#fileA','src'); pick('#boxFill','#fileB','fill');
-  const drop=(el,where)=>{ const d=$(el);
-    d.addEventListener('dragover',e=>{ e.preventDefault(); e.stopPropagation(); d.classList.add('over'); });
-    d.addEventListener('dragleave',()=>d.classList.remove('over'));
-    d.addEventListener('drop',e=>{ e.preventDefault(); e.stopPropagation(); d.classList.remove('over'); note(''); addFiles([...e.dataTransfer.files],where); }); };
-  drop('#upCard',''); drop('#boxSrc','src'); drop('#boxFill','fill');
+  const box=(k,el,input,listId,ar,en,arS,enS)=>{ SLOT[k]=UP.slot($(el),{input:$(input),listId,title:()=>L(ar,en),sub:()=>L(arS,enS),
+    onFiles:l=>addFiles(l,k), onRemove:id=>{ const f=portalFiles.concat(provFiles)[id]; portalFiles=portalFiles.filter(x=>x!==f); provFiles=provFiles.filter(x=>x!==f); note(''); renderFiles(); }}); };
+  box('src','#boxSrc','#fileA','listA','ملف كاشير','Kashier\'s file','تصدير المعاملات اللي فيه الـ MID','Transactions export that has the MID');
+  box('fill','#boxFill','#fileB','listB','الشيت اللي هيتملي','Sheet to fill','شركة تقسيط أو بنك أو محفظة','Instalment company, bank or wallet');
+  let batch=null, had=false;
+  UP.sorter({button:$('#upBtn'),input:$('#fileAll'),slots:SLOT,when:()=>$('#viewRun').classList.contains('on')&&!running,detect:async(f,all)=>{
+    if(all!==batch){ batch=all; had=portalFiles.length>0; }
+    f._kind=await kindOf(f);
+    const src=f._kind==='src'||(f._kind==='mid'&&!had); if(src){ had=true; f._kind='src'; }
+    return src?'src':'fill'; }});
+  renderFiles();
 })();
 function prog(t,p){ $('#prog').classList.add('on'); $('#progText').textContent=t; $('#progBar').style.width=(p*100).toFixed(0)+'%'; }
 
 /* ==================== run ==================== */
 $('#run').onclick=async()=>{
-  const btn=$('#run'); btn.disabled=true; $('#out').classList.remove('on');
+  const btn=$('#run'); btn.disabled=running=true; note(''); $('#out').classList.remove('on');
   try{
     const mode=(document.querySelector('input[name=mode]:checked')||{}).value||'balanced';
     const opts={merchant:mode!=='strict',amt:mode==='wide',nameTie:mode==='wide',nameOnly:false,
@@ -665,7 +620,7 @@ $('#run').onclick=async()=>{
     const sheets=[];
     for(const f of provFiles){
       const tabs=[];
-      await eachSheet(f,(sn,rr,org)=>{ const t=matchTab(f,sn,rr,org,opts); if(t) tabs.push(t); },p=>prog(L('قراءة ','Reading ')+f.name,p));
+      await eachSheet(f,async(sn,rr,org)=>{ const t=await matchTab(f,sn,rr,org,opts); if(t) tabs.push(t); },p=>prog(L('قراءة ','Reading ')+f.name,p),SLOT.fill);
       sheets.push(...pickTabs(tabs));
     }
     if(!sheets.length) throw new Error(L('مفيش جدول معاملات في الشيت.','No transactions table in the sheet.'));
@@ -673,8 +628,8 @@ $('#run').onclick=async()=>{
     recordRun();
     paint(); $('#prog').classList.remove('on');
     $('#out').scrollIntoView({behavior:'smooth',block:'start'});
-  }catch(e){ console.error(e); alert(whyFail(e)); $('#prog').classList.remove('on'); }
-  btn.disabled=false; btn.textContent=L('ابدأ المطابقة','Run matching');
+  }catch(e){ if(e.code!=='cancelled'){ console.error(e); note(whyFail(e)); } $('#prog').classList.remove('on'); }
+  running=false; renderFiles(); btn.textContent=L('ابدأ المطابقة','Run matching');
 };
 
 /* ==================== results ==================== */
@@ -708,7 +663,7 @@ function paint(){
   if(sum('off')) w.push('<b>'+n(sum('off'))+' '+L('صف فرق التاريخ بينه وبين كاشير يوم واحد','rows are one day apart from Kashier')+'</b> — '+L('الكارت والكود والمبلغ متطابقين.','card, code and amount all agree.'));
   if(c[4]) w.push('<b>'+n(c[4])+' '+L('صف نفس بياناته عند أكتر من تاجر','rows fit more than one merchant')+'</b> — '+L('اتسابوا Missing MID ومفيش تخمين.','left as Missing MID, nothing is guessed.'));
   if(c[2]) w.push('<b>'+n(c[2])+' '+L('صف اتخمّن بالاسم','rows guessed by name')+'</b> — '+L('راجعهم.','check them.'));
-  if(new Set(S.filter(s=>!KEEP.can(s.src._buf||new ArrayBuffer(0))).map(s=>s.file)).size) w.push('<b>'+L('الملف مش xlsx','The file is not .xlsx')+'</b> — '+L('عشان الألوان والفورمات تفضل زي ما هي، احفظه من إكسل بصيغة xlsx وارفعه تاني.','to keep its colours and format, save it from Excel as .xlsx and upload it again.'));
+  if(new Set(S.filter(s=>!s.src._zip).map(s=>s.file)).size) w.push('<b>'+L('الملف مش xlsx','The file is not .xlsx')+'</b> — '+L('عشان الألوان والفورمات تفضل زي ما هي، احفظه من إكسل بصيغة xlsx وارفعه تاني.','to keep its colours and format, save it from Excel as .xlsx and upload it again.'));
   $('#warns').innerHTML=w.map(t=>'<div class="warn">'+t+'</div>').join('');
 }
 function buildFilters(){
@@ -783,14 +738,14 @@ function groupTabs(list,names){
   return groups;
 }
 async function buildFile(list){
-  const f=list[0].src, buf=await grab(f), names=XLSX.read(buf,{type:'array',bookSheets:true}).SheetNames||[];
+  const f=list[0].src, buf=await (await grab(f)).arrayBuffer(), names=(await READER.read(await grab(f),{...asIn(f),max:1})).names;
   const groups=groupTabs(list,names);
-  if(KEEP.can(buf)) return KEEP.fill(buf,groups.map(g=>({missing:g.name,exists:!!g.old,tabs:g.list.map(s=>{
+  if(KEEP.can(buf)) return READER.call(['sheet.js','midlink/js/keep.js'],'KEEP.fill',[buf,groups.map(g=>({missing:g.name,exists:!!g.old,tabs:g.list.map(s=>{
     const at=i=>s.org.r+s.headRow+1+i, vals=new Map(), miss=new Set();
     s.rows.forEach((o,i)=>{ if(!o.res) return; const v=answer(s,o), w={}; for(const c in v) w[s.org.c+ +c]=v[c]; vals.set(at(i),w); if(o.res.lvl===3) miss.add(at(i)); });
     return {name:s.name,headRow:s.org.r+s.headRow,like:s.org.c+s.P.like,
       add:s.P.add.map(c=>({col:s.org.c+c.col,label:c.label})),vals,miss};
-  })})));
+  })}))]);
   /* csv and old xls: values only, there is no format to keep (the page says so) */
   const wb=isCSV(f)?XLSX.utils.book_new():XLSX.read(buf,{type:'array',cellDates:true});
   const put=(name,aoa)=>{ const ws=XLSX.utils.aoa_to_sheet(aoa); if(wb.Sheets[name]) wb.Sheets[name]=ws; else XLSX.utils.book_append_sheet(wb,ws,name); };
@@ -820,7 +775,7 @@ $('#dl').onclick=async()=>{
       const blob=await buildFile(RESULT.sheets.filter(s=>s.src===f));
       SHEET.save(blob,f.name.replace(/\.[^.]+$/,'').replace(/ - MID$/,'')+' - MID.xlsx');
     }
-  }catch(e){ console.error(e); alert(whyFail(e)); }
+  }catch(e){ console.error(e); note(whyFail(e)); $('#upNote').scrollIntoView({block:'center'}); }
   b.disabled=false; b.textContent=t;
 };
 

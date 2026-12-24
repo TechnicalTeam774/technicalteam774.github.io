@@ -101,7 +101,7 @@ const csv = (rows) => rows.map((r) => r.map((v) => /[",\n]/.test(String(v)) ? '"
     await page.goto('https://portal.test/bm-payout-recon/');
     check('download is off until the files are in', await page.isDisabled('#download'));
     await page.setInputFiles('#fBase', base);
-    await page.waitForFunction(() => /transfers_1/.test(document.getElementById('iBase').textContent));
+    await page.waitForSelector('#dBase.is-ready');
     check('the day comes from the transfers file', await page.inputValue('#day') === '2030-11-20', await page.inputValue('#day'));
     await page.setInputFiles('#fStmt', [s1, s2]);
     await page.setInputFiles('#fAudit', aud);

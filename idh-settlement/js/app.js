@@ -108,23 +108,37 @@ function createSheet() {
 /* ------------------------------------------------------------------ */
 /*  Files and the check                                                 */
 /* ------------------------------------------------------------------ */
+var slot = UP.slot($('#drop'), {
+  title: 'Settlement files', input: $('#pick'), listId: 'files',
+  sub: 'BM sheet (yellow), Breakdown, or the elmokhtabr and elborg settlement files.',
+  onFiles: addFiles,
+  onRemove: function (id) { S.files = S.files.filter(function (f) { return f.id !== id; }); if (!S.files.length) S.payoutTouched = false; recompute(); }
+});
+/** a CSV stays text, so long account numbers keep every digit */
 function readOne(f) {
-  return (/\.csv$/i.test(f.name) ? f.text().then(function (t) { return XLSX.read(t, { type: 'string', raw: true }); })
-    : f.arrayBuffer().then(function (b) { return XLSX.read(b, { type: 'array' }); }))
-    .then(function (wb) { return E.tablesFromWorkbook(XLSX, wb, f.name); });
+  var csv = /\.csv$/i.test(f.name);
+  return slot.read(f, { as: csv ? 'text' : 'aoan' }).then(function (got) {
+    return Promise.all(got.sheets.map(function (s) {
+      return Promise.resolve(csv ? s.rows : READER.aoa(s, '')).then(function (aoa) { return { name: s.name, aoa: aoa, r0: s.ref ? s.ref.r : 0 }; });
+    }));
+  }).then(function (sheets) { return E.tablesFromSheets(sheets, f.name); });
 }
 function addFiles(list) {
-  if (!window.XLSX) { toast('The Excel reader did not load. Reload the page.', 'bad'); return; }
-  var todo = Array.prototype.slice.call(list).filter(function (f) {
-    var dup = S.files.some(function (x) { return x.name === f.name && x.size === f.size; });
+  var todo = list.filter(function (f) {
+    var dup = slot.waiting(f) || S.files.some(function (x) { return x.name === f.name && x.size === f.size; });
     if (dup) toast(f.name + ' is already loaded');
     return !dup;
   });
+  slot.queue(todo);
   Promise.all(todo.map(function (f) {
-    return readOne(f).then(function (tables) { return { name: f.name, size: f.size, tables: tables }; },
-      function () { toast('Could not read ' + f.name, 'bad'); return null; });
-  })).then(function (got) { got.forEach(function (x) { if (x) S.files.push(x); }); recompute(); });
+    return readOne(f).then(function (tables) { return { id: ++fileSeq, name: f.name, size: f.size, file: f, tables: tables }; },
+      function (e) { slot.drop(f); if (e.code !== 'cancelled') toast(f.name + ': ' + UP.why(e), 'bad'); return null; });
+  })).then(function (got) {
+    got.forEach(function (x) { if (x && !S.files.some(function (y) { return y.name === x.name && y.size === x.size; })) S.files.push(x); });
+    recompute();
+  });
 }
+var fileSeq = 0;
 function recompute() {
   var tables = [];
   S.files.forEach(function (f) { tables = tables.concat(f.tables); });
@@ -176,16 +190,17 @@ function runFiles(run, kind) {
 /* ------------------------------------------------------------------ */
 var KIND = { TRX: 'Transactions tab', IDH: 'IDH tab', BANK: 'BM sheet', BD: 'Breakdown' };
 function renderFiles() {
-  $('#files').innerHTML = S.files.map(function (f, i) {
+  slot.paint(S.files.map(function (f) {
     var kinds = f.tables.filter(function (t) { return t.kind; }), main = kinds.filter(function (t) { return t.kind !== 'TRX'; })[0] || kinds[0];
-    var g = !main ? '' : main.kind === 'BANK' ? 'bm' : main.kind === 'BD' ? 'bd' : 'st';
-    var txt = kinds.length ? kinds.map(function (t) {
-      var lab = t.kind === 'IDH' ? ' · ' + ((E.LABS[E.tableLab(t)] || {}).label || 'lab?') : '';
-      return KIND[t.kind] + lab + ' · ' + t.rows.length.toLocaleString('en-US') + ' rows';
-    }).join('  |  ') : 'Not recognised — no BM, breakdown or IDH columns found';
-    return '<div class="file"><span class="glyph ' + g + '"></span><div class="fx"><b>' + esc(f.name) + '</b><span>' + esc(txt) + '</span></div>' +
-      '<button type="button" data-act="remove" data-i="' + i + '" title="Remove" aria-label="Remove ' + esc(f.name) + '">×</button></div>';
-  }).join('');
+    var it = { id: f.id, name: f.name, size: f.size, file: f.file };
+    if (!main) { it.err = 'Not recognised: no BM, breakdown or IDH columns found'; return it; }
+    it.tag = main.kind === 'BANK' ? 'BM' : main.kind === 'BD' ? 'Breakdown' : 'Settlement';
+    it.rows = kinds.reduce(function (n, t) { return n + t.rows.length; }, 0);
+    it.note = kinds.map(function (t) {
+      return KIND[t.kind] + (t.kind === 'IDH' ? ' ' + ((E.LABS[E.tableLab(t)] || {}).label || 'lab?') : '') + (kinds.length > 1 ? ' ' + t.rows.length.toLocaleString('en-US') : '');
+    }).join(', ');
+    return it;
+  }));
 }
 function cell(u) { return u === null || u === undefined ? '<td class="r num">—</td>' : '<td class="r num">' + E.fa(u) + '</td>'; }
 function renderResult() {
@@ -289,8 +304,7 @@ document.addEventListener('click', function (e) {
   var b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
   var act = b.dataset.act, r = S.res;
   if (b.tagName === 'A') e.preventDefault();
-  if (act === 'remove') { S.files.splice(+b.dataset.i, 1); if (!S.files.length) S.payoutTouched = false; recompute(); }
-  else if (act === 'clear') { S.files = []; S.payoutTouched = false; recompute(); }
+  if (act === 'clear') { S.files = []; S.payoutTouched = false; recompute(); }
   else if (act === 'dl-bm' && r && r.equal) download(E.bmXlsx(r.bm), fileName('bm', S.payout));
   else if (act === 'dl-bd' && r && r.equal) download(E.bdXlsx(E.breakdownRows(r)), fileName('bd', S.payout));
   else if (act === 'copy-bd' && r && r.equal) copy(['MerchantID\tStoreName\tamount'].concat(E.breakdownRows(r).map(function (x) { return x.MerchantID + '\t' + x.StoreName + '\t' + E.plain(x.amount); })).join('\n'), 'Breakdown');
@@ -312,11 +326,6 @@ document.addEventListener('click', function (e) {
   }
   else if (act === 'theme') toggleTheme();
 });
-$('#pick').addEventListener('change', function (e) { addFiles(e.target.files); e.target.value = ''; });
-var drop = $('#drop');
-['dragenter', 'dragover'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
-['dragleave', 'drop'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove('over'); }); });
-drop.addEventListener('drop', function (e) { addFiles(e.dataTransfer.files); });
 $('#payout').addEventListener('change', function (e) { S.payout = e.target.value; S.payoutTouched = true; render(); });
 $('#month').addEventListener('change', function (e) { S.month = e.target.value; renderRecords(); });
 $('#setup').addEventListener('click', function (e) { if (e.target.id === 'setup') $('#setup').hidden = true; });

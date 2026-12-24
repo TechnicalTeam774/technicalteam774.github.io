@@ -21,6 +21,8 @@
   --mono:ui-monospace,"Cascadia Mono","SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
   --sans:"IBM Plex Sans Arabic","IBM Plex Sans","Segoe UI",system-ui,sans-serif;
   --r:8px;
+  --up-surface:var(--surface); --up-line:var(--line); --up-line-2:color-mix(in srgb,var(--line) 70%,var(--ink-3)); --up-ink:var(--ink); --up-dim:var(--ink-2);
+  --up-go:var(--accent); --up-go-ink:var(--accent-ink); --up-on-go:var(--surface); --up-bad:var(--alert);
 }
 [data-theme="dark"]{
   --bg:#0D1512; --surface:#141E1A; --surface-2:#19251F; --surface-3:#1F2D26;
@@ -67,34 +69,7 @@ body{
 .themebtn:hover{border-color:var(--accent);color:var(--accent-ink)}
 
 /* ── intake ───────────────────────────────── */
-.intake{margin-top:24px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
-.drop{padding:38px 26px;text-align:center;border:1px dashed var(--line);border-radius:var(--r);margin:12px;cursor:pointer;transition:border-color .15s,background .15s}
-.drop:hover,.drop.over{border-color:var(--accent);background:var(--accent-soft)}
-.drop h2{margin:13px 0 4px;font-size:15px;font-weight:600}
-.drop p{margin:0;color:var(--ink-2);font-size:13px}
-.drop .cta{display:inline-block;margin-top:12px;font-size:10.5px;font-weight:600;letter-spacing:.13em;
-  text-transform:uppercase;color:var(--accent-ink);border-bottom:1px solid currentColor;padding-bottom:2px}
-.drop.compact{padding:12px 26px;margin:12px 12px 0}
-.drop.compact svg,.drop.compact p{display:none}
-.drop.compact h2{margin:0;font-size:12px;font-weight:600;color:var(--ink-2);display:inline}
-.drop.compact .cta{margin:0 0 0 10px;font-size:10px}
-
-.rail{display:flex;flex-wrap:wrap;gap:8px;padding:12px}
-.chip{display:flex;align-items:stretch;border:1px solid var(--line);background:var(--surface-2);
-  border-radius:var(--r);overflow:hidden;max-width:100%}
-.chip .role-pick{font-family:var(--sans);font-size:9.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;
-  color:#fff;background:var(--accent);border:0;padding:0 6px;cursor:pointer;border-radius:0;appearance:none;
-  text-align:center;flex:none}
-[data-theme="dark"] .chip .role-pick{color:var(--bg)}
-.chip .dy{font-family:var(--mono);font-size:11px;color:var(--ink-2);white-space:nowrap;
-  padding:6px 0 6px 11px;display:flex;align-items:center}
-.chip .nm{font-family:var(--mono);font-size:11px;max-width:190px;overflow:hidden;text-overflow:ellipsis;
-  white-space:nowrap;color:var(--ink-3);padding:6px 0 6px 10px;display:flex;align-items:center}
-.chip .x{border:0;background:none;color:var(--ink-3);cursor:pointer;font-size:15px;line-height:1;padding:0 10px 0 12px}
-.chip .x:hover{color:var(--alert)}
-.rail .add{border:1px dashed var(--line);color:var(--ink-2);cursor:pointer;background:none;border-radius:var(--r);
-  font-family:var(--sans);font-size:10.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;padding:7px 14px}
-.rail .add:hover{border-color:var(--accent);color:var(--accent-ink)}
+.intake{margin-top:24px}
 
 /* ── summary band ─────────────────────────── */
 .band{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);
@@ -233,6 +208,7 @@ footer code{font-family:var(--mono)}
   .band{grid-template-columns:1fr 1fr}
   .bar .tag{display:none}
   .switch button{padding:6px 11px}
+  .bar .inner{flex-wrap:wrap;gap:8px 13px;padding:10px 16px}
   .month .mlab{width:auto}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -267,19 +243,7 @@ footer code{font-family:var(--mono)}
 <div class="wrap">
 
   <div class="intake">
-    <div class="drop" id="drop">
-      <svg width="76" height="42" viewBox="0 0 76 42" fill="none" aria-hidden="true">
-        <rect x="1" y="4" width="24" height="34" rx="2" stroke="currentColor" stroke-width="1.2" opacity=".38"/>
-        <rect x="51" y="4" width="24" height="34" rx="2" stroke="currentColor" stroke-width="1.2" opacity=".38"/>
-        <path d="M6 12h14M6 18h14M6 24h10M56 12h14M56 18h14M56 24h10" stroke="currentColor" stroke-width="1.2" opacity=".2"/>
-        <path d="M27 21h22" stroke="currentColor" stroke-width="1.2" stroke-dasharray="3 3" opacity=".5"/>
-        <circle cx="38" cy="21" r="4" stroke="currentColor" stroke-width="1.2" opacity=".7"/>
-      </svg>
-      <h2>Drop the AMS and Transaction reports here</h2>
-      <p>Any number of days at once, plus the bank statement and reconciliation sheet.</p>
-      <span class="cta">or click to browse</span>
-    </div>
-    <div class="rail" id="rail" style="display:none"></div>
+    <div id="drop"></div>
   </div>
 
   <div class="band" id="band" style="display:none">
@@ -426,7 +390,10 @@ footer code{font-family:var(--mono)}
 <input type="file" id="picker" accept=".csv,.xlsx" multiple style="display:none">
 <input type="file" id="restore-picker" accept=".json" style="display:none">
 
-<script src="js/xlsx-reader.js"></script>
+<link rel="stylesheet" href="../upload.css">
+<script src="../sheet-reader.js"></script>
+<script src="../upload.js" data-lang="en"></script>
+<script src="js/engine.js"></script>
 
 <script src="js/app.js"></script>
 

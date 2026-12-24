@@ -39,6 +39,8 @@
   --ar:"Segoe UI","Noto Naskh Arabic","Traditional Arabic",Tahoma,Arial,sans-serif;
 
   --r:10px; --r-sm:6px;
+  --up-surface:var(--card); --up-line:var(--line); --up-line-2:color-mix(in srgb,var(--line) 70%,var(--faint)); --up-ink:var(--text); --up-dim:var(--muted);
+  --up-go:var(--seal); --up-go-ink:var(--seal-ink); --up-on-go:var(--card); --up-bad:var(--flag);
   --shadow:0 1px 2px rgba(19,28,43,.05), 0 1px 3px rgba(19,28,43,.04);
 }
 [data-theme="dark"]{
@@ -137,29 +139,7 @@ html[lang="ar"] .verdict .msg{font-family:var(--ar);letter-spacing:0;text-transf
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
 .pad{padding:18px}
 
-/* ---------------- dropzone ---------------- */
-#drop{
-  border:1.5px dashed var(--line);border-radius:var(--r);background:var(--card);
-  padding:32px 20px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s;
-}
-#drop:hover,#drop.hot{border-color:var(--seal);background:var(--seal-wash)}
-#drop:focus-visible{outline:2px solid var(--seal);outline-offset:2px}
-#drop .big{font-size:15.5px;font-weight:600;margin-bottom:5px}
-#drop .small{font-size:13px;color:var(--muted)}
 #picker{display:none}
-
-.files{list-style:none;margin:14px 0 0;padding:0}
-.files li{display:flex;align-items:center;gap:11px;padding:10px 13px;border:1px solid var(--line);border-radius:var(--r-sm);margin-bottom:7px;background:var(--card);font-size:13.5px}
-.files .fname{font-family:var(--mono);font-size:12px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr}
-.files .meta{font-family:var(--mono);font-size:11.5px;color:var(--muted);flex:none}
-html[lang="ar"] .files .meta{font-family:var(--ar);font-size:12.5px}
-.tag{font-family:var(--mono);font-size:9.5px;letter-spacing:.07em;text-transform:uppercase;padding:3px 7px;border-radius:4px;flex:none}
-html[lang="ar"] .tag{font-family:var(--ar);letter-spacing:0;text-transform:none;font-size:11px}
-.tag.ok{background:var(--seal-wash);color:var(--seal)}
-.tag.bad{background:var(--flag-wash);color:var(--flag)}
-.x{border:none;background:none;color:var(--faint);cursor:pointer;font-size:17px;line-height:1;padding:2px 6px;border-radius:4px;flex:none}
-.x:hover{background:var(--flag-wash);color:var(--flag)}
-.x:focus-visible{outline:2px solid var(--flag);outline-offset:1px}
 
 /* ---------------- settings ---------------- */
 .setgroup{border-top:1px solid var(--line-2);padding-top:16px;margin-top:16px}
@@ -428,12 +408,8 @@ html[lang="ar"] .mgrid .fld select{font-family:var(--ar)}
       <span class="step-num">01</span><h2 data-t="s1"></h2>
       <span class="hint" data-t="s1hint"></span>
     </div>
-    <div id="drop" tabindex="0" role="button">
-      <div class="big" data-t="dropBig"></div>
-      <div class="small" data-t="dropSmall"></div>
-    </div>
+    <div id="drop"></div>
     <input type="file" id="picker" accept=".xlsx,.xls" multiple>
-    <ul class="files" id="filelist"></ul>
 
     <details class="manual" id="manual">
       <summary><span data-t="mfTitle"></span><span class="sub2" data-t="mfHint"></span></summary>
@@ -668,6 +644,9 @@ html[lang="ar"] .mgrid .fld select{font-family:var(--ar)}
 </div>
 
 
+<link rel="stylesheet" href="../upload.css">
+<script src="../sheet-reader.js"></script>
+<script src="../upload.js"></script>
 <script src="../db.js"></script>
 <script src="js/app.js"></script>
 <script src="js/tracker.js"></script>

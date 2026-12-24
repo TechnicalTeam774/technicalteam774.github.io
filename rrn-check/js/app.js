@@ -54,6 +54,7 @@ const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec
 const MF=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const pretty=d=>{if(!d)return '';const p=String(d).split('-');return p.length<3?d:p[2]+' '+MN[+p[1]-1]+' '+p[0];};
 function why(e){
+ if(e&&e.code&&UP.t().e[e.code])return UP.why(e);
  var n=(e&&e.name)||'', m=(e&&e.message)||String(e||'');
  if(typeof XLSX==='undefined')
   return 'The spreadsheet engine is not loaded. Reload the page.';
@@ -70,14 +71,28 @@ function why(e){
  if(/zip|corrupt|unsupported|Cannot find file/i.test(m))
   return 'This is not a readable spreadsheet. If a system exported it, open it in Excel and Save As .xlsx.';
  return (n?n+': ':'')+m;}
-function readFail(file,e,lbl,fallback){
- try{console.error('read failed:',file&&file.name,e);}catch(_){}
- if(lbl)lbl.textContent=fallback;
- alert('Could not read '+(file&&file.name?file.name:'the file')+'\n\n'+why(e));}
-async function read(f){const b=await f.arrayBuffer();const wb=XLSX.read(b,{type:'array',cellDates:true});
- const ws=wb.Sheets[wb.SheetNames[0]];
- const hdr=(XLSX.utils.sheet_to_json(ws,{header:1,defval:''})[0]||[]).map(x=>String(x).trim()).filter(Boolean);
- return {hdr,rows:XLSX.utils.sheet_to_json(ws,{defval:''})};}
+/** first sheet → {hdr, rows}: one object per row. slot: the upload box that shows the rows and the % */
+async function read(f,slot){
+ const d=await (slot||READER).read(f,{as:/\.csv$/i.test(f.name)?'text':'aoa',first:true}),t=d.sheets[0];
+ if(!t)return {hdr:[],rows:[]};
+ const rows=d.type==='csv'&&/\.csv$/i.test(f.name)?csvObjects(t.rows):await READER.objects(t,'');
+ return {hdr:rows.length?Object.keys(rows[0]).map(x=>x.trim()).filter(x=>x&&!/^__EMPTY/.test(x)):(t.head||t.rows[0]||[]).map(x=>String(x==null?'':x).trim()).filter(Boolean),rows};}
+const NUM=/^\s*(-?(0|[1-9]\d*|[1-9]\d{0,2}(,\d{3})+)(\.\d+)?|\((0|[1-9]\d*|[1-9]\d{0,2}(,\d{3})+)(\.\d+)?\))\s*$/;
+/** a .csv is read as text: codes keep their zeros, plain amounts become numbers. Slash dates are day first;
+    a column that can only be month first (12/17/2026) is turned into 2026-12-17 */
+function csvObjects(l){
+ const keys=[],used={};let w=0;for(const r of l)if(r.length>w)w=r.length;
+ for(let i=0;i<w;i++){const h=(l[0]||[])[i]||'__EMPTY';let k=h,n=1;while(used[k])k=h+'_'+n++;used[k]=1;keys.push(k);}
+ const D=/^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/,mdy=keys.map((k,i)=>{let us=false;for(let r=1;r<l.length;r++){const m=D.exec(l[r][i]||'');if(!m)continue;if(+m[1]>12)return false;if(+m[2]>12)us=true;}return us;});
+ const out=[];
+ for(let r=1;r<l.length;r++){const row=l[r];if(!row.some(v=>v!==''&&v!=null))continue;
+  const o={};for(let i=0;i<w;i++){let v=row[i]==null?'':row[i];
+   const dm=D.exec(v);
+   if(dm){if(mdy[i]||+dm[2]>12)v=v.replace(D,(x,m,d,y)=>y+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0'));}
+   else if(NUM.test(v)&&v.replace(/\D/g,'').length<16)v=v.trim()[0]==='('?-Number(v.replace(/[(),\s]/g,'')):Number(v.replace(/[,\s]/g,''));
+   o[keys[i]]=v;}
+  out.push(o);}
+ return out;}
 function idb(mode,store,fn){return new Promise((res,rej)=>{const r=indexedDB.open('rrncheck',3);
  r.onupgradeneeded=e=>{const d=e.target.result;
   if(!d.objectStoreNames.contains('s'))d.createObjectStore('s');
@@ -241,22 +256,23 @@ async function addMS(files,onlyTool){
   if(!t.length){alert(list.length?('Found '+list.length+' spreadsheet file(s), but none has "Tool" in the name.'):'No spreadsheet files were found in that folder.');return;}
   list=t;}
  if(!list.length){alert('No spreadsheet files were found. Drop the folders themselves, or pick the files directly.');return;}
- const bar=$('bar'),lbl=$('subA'),orig=lbl.textContent;bar.style.display='block';
+ const slot=SLOT.A,bar=$('bar'),lbl=$('subA'),orig=lbl.textContent;bar.style.display='block';slot.queue(list);
  let i=0,added=0,skipped=0,noRawN=0;const failed=[],addedNames=[];
  for(const file of list){
   lbl.textContent='Reading '+file.name+'  \u00b7  '+(i+1)+' of '+list.length;
-  if(DB[ch].files[file.name]){skipped++;}
-  else{try{const {hdr,rows}=await read(file);
+  if(!slot.waiting(file)){i++;continue;}
+  if(DB[ch].files[file.name]){skipped++;slot.drop(file);}
+  else{try{const {hdr,rows}=await read(file,slot);
     const ix=compact(rows);
     let noRaw=false;
     try{await putRaw(ch,file.name,rows);}
     catch(e){console.warn('raw not kept for',file.name,e);noRaw=true;noRawN++;}
     await putIx(ch,file.name,ix);
     DB[ch].files[file.name]=fmeta(ix,hdr,rows.length,noRaw);
-    added++;addedNames.push(file.name);}catch(e){console.error(file.name,e);failed.push(file.name+' — '+why(e));}}
+    added++;addedNames.push(file.name);}catch(e){if(e.code==='cancelled'){i++;continue;}console.error(file.name,e);slot.drop(file);failed.push(file.name+' — '+why(e));}}
   i++;bar.firstElementChild.style.width=(i/list.length*100)+'%';
   await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));}
- lbl.textContent='Indexing \u2026';
+ slot.paint([]);lbl.textContent='Indexing \u2026';
  await new Promise(r=>setTimeout(r,20));
  index(ch); paintA(); paintTabs(); if(FL[ch])run();
  const total=Object.keys(DB[ch].files).length;
@@ -270,7 +286,8 @@ async function addMS(files,onlyTool){
  setTimeout(()=>{bar.style.display='none';bar.firstElementChild.style.width='0';},350);}
 async function addFlags(file){
  const lbl=$('ctB'); lbl.textContent='Reading …';
- let d;try{d=await read(file);}catch(e){readFail(file,e,lbl,CH[ch].name);return;}
+ let d;try{d=await read(file,SLOT.B);}catch(e){lbl.textContent=CH[ch].name;if(e.code!=='cancelled')console.error('read failed:',file.name,e);return;}
+ SLOT.B.paint([]);
  const keys=d.rows.length?Object.keys(d.rows[0]):[];
  const M=keys.length?mapCols(keys,FL_SPEC):{};
  /* One export can carry both channels. Send each row to the side it belongs to,
@@ -313,7 +330,8 @@ async function addFlags(file){
  if(window.RV)RV.flagsAdded();}                                     /* keep every flag; a re-upload adds only new ones */
 async function addTX(file){
  const lbl=$('ctC'); lbl.textContent='Reading \u2026';
- let d;try{d=await read(file);}catch(e){readFail(file,e,lbl,CH[ch].name);return;}
+ let d;try{d=await read(file,SLOT.C);}catch(e){lbl.textContent=CH[ch].name;if(e.code!=='cancelled')console.error('read failed:',file.name,e);return;}
+ SLOT.C.paint([]);
  const M=d.rows.length?mapCols(Object.keys(d.rows[0]),TX_SPEC):{};
  TX[ch]={name:file.name,hdr:d.hdr,rows:d.rows,
   parsed:d.rows.map(r=>({rrn:M.rrn?dig(r[M.rrn]):'',tx:M.tx?norm(r[M.tx]):'',
@@ -572,17 +590,14 @@ function setTheme(t){
 $('bTheme').onclick=()=>setTheme(document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark');
 (function(){let t=null;try{t=localStorage.getItem('rrntheme');}catch(_){}
  setTheme(t|| (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'));})();
-function wire(z,i,fn,multi){const Z=$(z),I=$(i);
- Z.onclick=()=>I.click();Z.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();I.click();}};
- I.onchange=e=>{if(e.target.files.length)fn(multi?e.target.files:e.target.files[0]);I.value='';};
- ['dragover','dragenter'].forEach(ev=>Z.addEventListener(ev,e=>{e.preventDefault();Z.classList.add('on');}));
- ['dragleave','drop'].forEach(ev=>Z.addEventListener(ev,e=>{e.preventDefault();Z.classList.remove('on');}));
- Z.addEventListener('drop',async e=>{
-  if(!multi){const f=e.dataTransfer.files;if(f.length)fn(f[0]);return;}
-  const {files,hadDir}=await filesFromDrop(e.dataTransfer);
-  if(files.length)fn(files,hadDir);
-  else alert('Nothing was found in what you dropped.');});}
-wire('zA','iA',addMS,true);wire('zB','iB',addFlags,false);wire('zC','iC',addTX,false);
+const SLOT={};
+function wire(k,fn,o){SLOT[k]=UP.slot($('z'+k),Object.assign({input:$('i'+k),onFiles:l=>fn(k==='A'?l:l[0])},o));}
+/* what was dropped can only be opened during the drop itself */
+let FOLDERS=null;window.addEventListener('drop',e=>{if(e.dataTransfer)FOLDERS=filesFromDrop(e.dataTransfer);},true);
+wire('A',addMS,{title:'Add statement files or folders',sub:'Drop folders here, or choose files.',cta:'Choose files',onDrop:async()=>{
+ const {files,hadDir}=await FOLDERS;if(files.length)addMS(files,hadDir);else alert('Nothing was found in what you dropped.');}});
+wire('B',addFlags,{title:'Add a flags file',sub:'One file for both channels works too.'});
+wire('C',addTX,{title:'Add a transactions file',sub:'The export with the RRNs.'});
 $('bFixDl').onclick=()=>$('bFix').click();
 $('bBackup').onclick=backup;
 $('bRestore').onclick=()=>$('iR').click();

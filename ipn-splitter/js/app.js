@@ -24,16 +24,13 @@ en:{
 
   s1:"Load settlement files",
   s1hint:"Up to 15 files · nothing leaves this computer",
-  dropBig:"Drop instant-settlement files here",
-  dropSmall:"or click to choose · .xlsx exports containing a Request Info sheet",
-  fileRead:"read", fileSkipped:"skipped",
+  dropBig:"Instant settlement files",
+  dropSmall:".xlsx exports containing a Request Info sheet",
   fileMids:(p)=>`${p.n} ${p.n===1?"MID":"MIDs"} · ${p.total}`,
   errNoRequestInfo:"no Request Info sheet",
   errNoRows:"the Request Info sheet has no rows",
-  errUnreadable:"could not be read",
   errDuplicate:"already loaded — a second copy would pay twice",
   errTooMany:(p)=>`over the ${p.n}-file limit`,
-  removeFile:(p)=>`Remove ${p.name}`,
 
   s2:"Set the transfer rules",
   gBank:"What goes into the bank file",
@@ -183,16 +180,13 @@ ar:{
 
   s1:"ارفع ملفات التسوية",
   s1hint:"لحد ١٥ ملف · مفيش حاجة بتخرج من الجهاز",
-  dropBig:"اسحب ملفات التسوية الفورية هنا",
-  dropSmall:"أو دوس للاختيار · ملفات ‎.xlsx‎ فيها شيت Request Info",
-  fileRead:"اتقرا", fileSkipped:"اتخطى",
+  dropBig:"ملفات التسوية الفورية",
+  dropSmall:"ملفات ‎.xlsx‎ فيها شيت Request Info",
   fileMids:(p)=>`${p.n} MID · ${p.total}`,
   errNoRequestInfo:"مفيش شيت Request Info",
   errNoRows:"شيت Request Info مفيهوش أي سطور",
-  errUnreadable:"مش قادر يقرا الملف",
   errDuplicate:"الملف ده مرفوع قبل كده — النسخة التانية هتدفع مرتين",
   errTooMany:(p)=>`فوق حد الـ ${p.n} ملف`,
-  removeFile:(p)=>`شيل ${p.name}`,
 
   s2:"اضبط قواعد التحويل",
   gBank:"اللي بيتكتب في ملف البنك",
@@ -638,13 +632,9 @@ const state = { files:[], manual:[], bank:[], bd:[], checks:[], totals:[0,0,0], 
                 ledger:{batches:[]}, batch:null, repeats:[] };
 
 /* ============ reading a workbook ============ */
-function findSheet(wb,name){
-  const hit = wb.SheetNames.find(n=>n.trim().toLowerCase()===name.toLowerCase());
-  return hit ? wb.Sheets[hit] : null;
-}
-function rowsOf(ws){
-  if(!ws) return [];
-  const raw = XLSX.utils.sheet_to_json(ws,{defval:null,raw:true});
+const findSheet = (sheets,name) => sheets.find(s=>s.name.trim().toLowerCase()===name.toLowerCase());
+async function rowsOf(sheet){
+  const raw = await READER.objects(sheet,null);
   return raw.map(r=>{
     const o={};
     for(const k in r) o[normText(k).toLowerCase()] = r[k];
@@ -662,14 +652,14 @@ function pickP(row, exact, prefix){
   return 0;
 }
 
-function readWorkbook(wb, fileName){
-  const ri = findSheet(wb,"Request Info");
+async function readWorkbook(sheets, fileName){
+  const ri = findSheet(sheets,"Request Info");
   if(!ri) throw new Error("noRequestInfo");
 
   // Bank name and SWIFT lookup from this file's own IPN Transfers sheet, keyed on account number
   const swiftBy = {}, bankBy = {};
-  const ipn = findSheet(wb,"IPN Transfers");
-  if(ipn) for(const r of rowsOf(ipn)){
+  const ipn = findSheet(sheets,"IPN Transfers");
+  if(ipn) for(const r of await rowsOf(ipn)){
     const a=normKey(r["beneficiaryaccount/ibannumber"]);
     const w=walletDigits(r["beneficiarywalletnumber"]);
     const s=normText(r["beneficiarybankswiftcode"]);
@@ -683,8 +673,8 @@ function readWorkbook(wb, fileName){
 
   // transaction-level control total per MID, for the cross-check
   const trxBy = {}, trxCount = {}, trxIds = {};
-  const bdSheet = findSheet(wb,"Breakdown");
-  if(bdSheet) for(const r of rowsOf(bdSheet)){
+  const bdSheet = findSheet(sheets,"Breakdown");
+  if(bdSheet) for(const r of await rowsOf(bdSheet)){
     const m=normText(r["merchant id"]); if(!m) continue;
     trxBy[m]=(trxBy[m]||0)+P.from(r["transferred amount"]);
     trxCount[m]=(trxCount[m]||0)+1;
@@ -693,7 +683,7 @@ function readWorkbook(wb, fileName){
   }
 
   const out=[];
-  for(const r of rowsOf(ri)){
+  for(const r of await rowsOf(ri)){
     const mid = normText(r["mid"]);
     const acctRaw = normText(r["account number"]);
     if(!mid && !acctRaw) continue;
@@ -1523,56 +1513,46 @@ function downloadBd(){
 
 /* ============ file intake ============ */
 const MAX_FILES=15;
-async function addFiles(list){
+let fileSeq=0, reading=Promise.resolve();
+const slot=UP.slot(el("drop"),{
+  title:()=>t("dropBig"), sub:()=>t("dropSmall"), input:el("picker"), listId:"filelist",
+  onFiles:addFiles,
+  onRemove:id=>{ state.files=state.files.filter(f=>f.id!==id); renderFiles(); rebuild(); }
+});
+/* One batch after the other: a second copy dropped while the first is still being read must be caught. */
+function addFiles(list){
   const incoming=[...list].filter(f=>/\.xlsx?$/i.test(f.name));
+  if(!incoming.length) return;
+  slot.queue(incoming);
+  return reading=reading.then(()=>readBatch(incoming));
+}
+async function readBatch(incoming){
+  const keep=(f,x)=>state.files.push({id:++fileSeq,name:f.name,size:f.size,file:f,rows:[],...x});
   for(const f of incoming){
-    if(state.files.length>=MAX_FILES){
-      state.files.push({name:f.name,ok:false,errKey:"errTooMany",errParams:{n:MAX_FILES},rows:[]});
-      continue;
-    }
-    if(state.files.some(x=>x.name===f.name&&x.size===f.size)){
-      state.files.push({name:f.name,size:f.size,ok:false,errKey:"errDuplicate",rows:[]});
-      continue;
-    }
+    if(!slot.waiting(f)) continue;
+    let bad = state.files.length>=MAX_FILES ? {ok:false,size:null,errKey:"errTooMany",errParams:{n:MAX_FILES}}
+      : state.files.some(x=>x.name===f.name&&x.size===f.size) ? {ok:false,errKey:"errDuplicate"} : null;
+    if(bad){ slot.drop(f); keep(f,bad); continue; }
     try{
-      const buf=await f.arrayBuffer();
-      const wb=XLSX.read(buf,{type:"array"});
-      state.files.push({name:f.name,size:f.size,ok:true,rows:readWorkbook(wb,f.name)});
+      const {sheets}=await slot.read(f,{as:"aoan"});
+      keep(f,{ok:true,rows:await readWorkbook(sheets,f.name)});
     }catch(e){
-      const key = e.message==="noRequestInfo" ? "errNoRequestInfo"
-                : e.message==="noRows"        ? "errNoRows" : "errUnreadable";
-      state.files.push({name:f.name,size:f.size,ok:false,errKey:key,rows:[]});
+      slot.drop(f);
+      if(e.code==="cancelled") continue;
+      keep(f,{ok:false,...(e.message==="noRequestInfo" ? {errKey:"errNoRequestInfo"}
+        : e.message==="noRows" ? {errKey:"errNoRows"} : {error:e})});
     }
   }
   renderFiles(); rebuild();
-  if(incoming.length && window.Tracker) Tracker.onUpload();
+  if(window.Tracker) Tracker.onUpload();
 }
 function renderFiles(){
-  const ul=el("filelist");
-  ul.innerHTML=state.files.map((f,i)=>{
-    const total=f.ok?f.rows.reduce((s,r)=>s+r.amountP,0):0;
-    const meta=f.ok ? t("fileMids",{n:f.rows.length,total:P.fmt(total)}) : t(f.errKey,f.errParams);
-    return `<li><span class="tag ${f.ok?"ok":"bad"}">${esc(t(f.ok?"fileRead":"fileSkipped"))}</span>
-      <span class="fname" title="${esc(f.name)}">${esc(f.name)}</span>
-      <span class="meta">${esc(meta)}</span>
-      <button class="x" data-i="${i}" aria-label="${esc(t("removeFile",{name:f.name}))}">&times;</button></li>`;
-  }).join("");
-  ul.querySelectorAll(".x").forEach(b=>b.onclick=()=>{
-    state.files.splice(+b.dataset.i,1); renderFiles(); rebuild();
-  });
+  slot.paint(state.files.map(f=>({id:f.id,name:f.name,size:f.size,file:f.file,
+    err:f.ok ? "" : f.errKey ? t(f.errKey,f.errParams) : UP.why(f.error),
+    note:f.ok ? t("fileMids",{n:f.rows.length,total:P.fmt(f.rows.reduce((s,r)=>s+r.amountP,0))}) : ""})));
 }
 
 /* ============ wiring ============ */
-const drop=el("drop"), picker=el("picker");
-drop.onclick=()=>picker.click();
-drop.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); picker.click(); } };
-picker.onchange=e=>{ addFiles(e.target.files); picker.value=""; };
-["dragenter","dragover"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add("hot");}));
-["dragleave","drop"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove("hot");}));
-drop.addEventListener("drop",e=>addFiles(e.dataTransfer.files));
-document.addEventListener("dragover",e=>e.preventDefault());
-document.addEventListener("drop",e=>e.preventDefault());
-
 ["cap","wcap","wswift","grouping","splitmode","routing","banklist","reason","tdate","batch"].forEach(id=>{
   el(id).addEventListener("change",rebuild);
 });

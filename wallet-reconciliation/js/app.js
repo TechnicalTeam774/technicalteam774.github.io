@@ -57,7 +57,7 @@
     });
     applyConf();
     $('foot-prov').innerHTML = P().label + ' · join key <code>AMS.Original_Trancation = Report.System Reference</code>';
-    renderRail();
+    renderFiles();
     run();
     if(typeof renderLog === 'function') renderLog();
     if(opts.quiet) return;
@@ -78,31 +78,39 @@
   function busy(on){ $('prog').className='bar-progress'+(on?' on':''); }
 
   /* ---------- intake ---------- */
+  var slot = UP.slot($('drop'), {
+    title: 'AMS and Transaction reports', input: $('picker'), listId: 'files',
+    sub: 'Any number of days at once, plus the bank statement and the reconciliation sheet.',
+    onFiles: addFiles,
+    onRemove: function(id){ docs = docs.filter(function(d){ return d.id !== id; }); renderFiles(); run(); }
+  });
   function addFiles(list){
-    var arr = Array.prototype.slice.call(list);
+    var arr = Array.prototype.slice.call(list), bad = [];
     if(!arr.length) return;
-    busy(true); setStatus('Reading ' + arr.length + ' file(s)…');
-    var pending = arr.length, bad = [];
-    function done(){ if(--pending === 0) finish(bad); }
-
-    arr.forEach(function(file){
-      ingest(file).then(done).catch(function(e){
-        bad.push(file.name + ' — ' + (e.message || 'could not be read')); done();
+    busy(true); setStatus('Reading ' + plural(arr.length, 'file') + '…');
+    slot.queue(arr);
+    Promise.all(arr.map(function(file){
+      return ingest(file).catch(function(e){
+        slot.drop(file);
+        if(e.code !== 'cancelled') bad.push(file.name + ' — ' + UP.why(e));
       });
-    });
+    })).then(function(){ finish(bad); });
   }
 
-  /* read one file, optionally forcing what it should be treated as */
+  /* Read one file, optionally forcing what it should be treated as.
+     The first rows say what it is; a reconciliation sheet is then added up while it is read, not kept. */
   function ingest(file, forced){
-    if(/\.xlsx$/i.test(file.name)){
-      return file.arrayBuffer().then(function(buf){ return addWorkbook(file, new Uint8Array(buf), forced); });
-    }
-    return file.text().then(function(text){
-      var rows = parseCSV(text);
-      if(rows.length < 2) throw new Error('the file has no data rows');
-      var kind = forced || detectShape(rows);
-      if(!kind) throw new Error(describeUnknown(rows));
-      return storeRows(file, kind, rows, true);
+    var csv = !/\.xlsx?$/i.test(file.name);
+    return READER.read(file, { as: 'wallet', first: true, max: 80 }).then(function(peek){
+      var top = peek.sheets[0].rows;
+      if(top.length < 2) throw new Error('the file has no data rows');
+      var kind = forced || detectShape(top);
+      if(!kind) throw new Error(describeUnknown(top));
+      if(!csv && (kind === 'ams' || kind === 'tr'))
+        throw new Error('the AMS and transaction reports must be the .csv files as exported, not .xlsx');
+      var opts = { as: 'wallet', first: true }, acc = null;
+      if(kind === 'rec'){ acc = recAccumulator(); opts.onRows = function(rows){ rows.forEach(acc.push); }; }
+      return slot.read(file, opts).then(function(got){ storeRows(file, kind, got.sheets[0].rows, acc, got.rows); });
     });
   }
 
@@ -156,60 +164,30 @@
 
   /* build the parsed document first; only swap it in once it parses cleanly,
      so a wrong role choice never loses the file */
-  function storeRows(file, kind, rows, isText){
-    var base = { id: ++seq, name: file.name, size: file.size, file: file }, doc;
+  function storeRows(file, kind, rows, acc, count){
+    var doc = { id: ++seq, name: file.name, size: file.size, file: file, count: count, role: kind, day: '' };
     if(kind === 'ams' || kind === 'tr'){
-      if(!isText) throw new Error('the AMS and transaction reports must be the .csv files as exported');
-      var rep = readReport(rows);
-      if(!rep.data.length) throw new Error('no transactions could be read');
-      doc = Object.assign(base, { role: kind, day: rep.day, rep: rep });
+      doc.rep = readReport(rows);
+      if(!doc.rep.data.length) throw new Error('no transactions could be read');
+      doc.day = doc.rep.day;
     } else if(kind === 'bank'){
-      var bank = readBankStatement(rows, bankOptions());
-      doc = Object.assign(base, { role: 'bank', rows: rows, bank: bank, day: '' });
+      doc.rows = rows;
+      doc.bank = readBankStatement(rows, bankOptions());
     } else {
-      var acc = recAccumulator();
-      rows.forEach(acc.push);
-      var rec = acc.finish();
-      if(!rec.days.length) throw new Error('no transaction dates could be read from the sheet');
-      doc = Object.assign(base, { role: 'rec', rec: rec, day: rec.days[0], days: rec.days });
+      doc.rec = acc.finish();
+      doc.days = doc.rec.days;
+      if(!doc.days.length) throw new Error('no transaction dates could be read from the sheet');
+      doc.day = doc.days[0];
     }
     docs = docs.filter(function(d){ return d.name !== file.name; });
     docs.push(doc);
-  }
-
-  /* work out whether a workbook is the bank statement or the reconciliation sheet */
-  function addWorkbook(file, bytes, forced){
-    return readSheet(bytes, { maxRows: 80 }).then(function(peek){
-      var kind = forced || detectShape(peek.rows);
-      if(!kind) throw new Error(describeUnknown(peek.rows));
-      if(kind === 'ams' || kind === 'tr')
-        throw new Error('the AMS and transaction reports must be the .csv files as exported, not .xlsx');
-      if(kind === 'bank'){
-        return readSheet(bytes).then(function(full){
-          var bank = readBankStatement(full.rows, bankOptions());
-          var doc = { id: ++seq, name: file.name, size: file.size, role: 'bank',
-                      rows: full.rows, bank: bank, day: '', file: file };
-          docs = docs.filter(function(d){ return d.name !== file.name; });
-          docs.push(doc);
-        });
-      }
-      var acc = recAccumulator();
-      return readSheet(bytes, { onRow: acc.push }).then(function(){
-        var rec = acc.finish();
-        if(!rec.days.length) throw new Error('no transaction dates could be read from the sheet');
-        var doc = { id: ++seq, name: file.name, size: file.size, role: 'rec',
-                    rec: rec, day: rec.days[0], days: rec.days, file: file };
-        docs = docs.filter(function(d){ return d.name !== file.name; });
-        docs.push(doc);
-      });
-    });
   }
 
   function bankOptions(){
     return { keyword: $('f-key').value.trim(), dateBasis: $('f-basis').value };
   }
   function finish(bad){
-    busy(false); renderRail();
+    busy(false); renderFiles();
     var guess = detectProvider();
     if(guess && guess !== provider){
       setProvider(guess, { keepDocs: true, quiet: true });
@@ -233,56 +211,24 @@
     return hit;
   }
 
-  var drop = $('drop');
-  drop.addEventListener('click', function(){ $('picker').click(); });
-  ['dragenter','dragover'].forEach(function(e){
-    drop.addEventListener(e, function(ev){ ev.preventDefault(); drop.classList.add('over'); }); });
-  ['dragleave','drop'].forEach(function(e){
-    drop.addEventListener(e, function(){ drop.classList.remove('over'); }); });
-  drop.addEventListener('drop', function(ev){ ev.preventDefault(); addFiles(ev.dataTransfer.files); });
-  document.addEventListener('dragover', function(e){ e.preventDefault(); });
-  document.addEventListener('drop', function(e){ e.preventDefault(); });
-  $('picker').addEventListener('change', function(e){ addFiles(e.target.files); e.target.value=''; });
-
-  function renderRail(){
-    var rail = $('rail');
-    if(!docs.length){ rail.style.display='none'; drop.classList.remove('compact');
-      drop.querySelector('h2').textContent='Drop the AMS and Transaction reports here'; return; }
-    rail.style.display=''; drop.classList.add('compact');
-    drop.querySelector('h2').textContent='Drop more reports here';
+  var ROLES = [['ams','AMS report'],['tr','Transaction report'],['bank','Bank statement'],['rec','Reconciliation sheet']];
+  function renderFiles(){
+    var range = function(days, day){ return days.length > 1 ? days[0] + ' to ' + days[days.length-1] : day; };
     docs.sort(function(a,b){ return a.day<b.day?-1:a.day>b.day?1:(a.role<b.role?-1:1); });
-    var ROLES = [['ams','AMS report'],['tr','Transaction report'],['bank','Bank statement'],['rec','Reconciliation sheet']];
-    rail.innerHTML = docs.map(function(d){
-      var span;
-      if(d.role==='bank') span = d.bank.matched + ' matching lines';
-      else if(d.role==='rec') span = d.days.length>1 ? d.days[0]+' → '+d.days[d.days.length-1] : d.day;
-      else span = d.rep.days.length>1 ? d.rep.days[0]+' → '+d.rep.days[d.rep.days.length-1] : d.day;
-      var opts = ROLES.map(function(r){
-        return '<option value="'+r[0]+'"'+(r[0]===d.role?' selected':'')+'>'+r[1]+'</option>'; }).join('');
-      return '<span class="chip"><select class="role-pick" data-role="'+d.id+'" title="Change what this file is">'+opts+'</select>'+
-        '<span class="dy">'+esc(span)+'</span>'+
-        '<span class="nm" title="'+esc(d.name)+'">'+esc(d.name)+'</span>'+
-        '<button class="x" data-rm="'+d.id+'" title="Remove this file">×</button></span>';
-    }).join('') + '<button class="add" id="add-more">Add files</button>';
-    $('add-more').addEventListener('click', function(){ $('picker').click(); });
-    Array.prototype.forEach.call(rail.querySelectorAll('[data-rm]'), function(b){
-      b.addEventListener('click', function(){
-        docs = docs.filter(function(d){ return d.id !== +b.dataset.rm; });
-        renderRail(); run();
-      });
-    });
-    Array.prototype.forEach.call(rail.querySelectorAll('[data-role]'), function(sel){
-      sel.addEventListener('change', function(){
-        var d = docs.filter(function(x){ return x.id === +sel.dataset.role; })[0];
-        if(!d || !d.file) return;
-        busy(true); setStatus('Re-reading ' + d.name + '…');
-        ingest(d.file, sel.value).then(function(){
-          busy(false); setStatus(''); renderRail(); run();
-        }).catch(function(e){
-          busy(false); renderRail();
-          setStatus(d.name + ' — ' + (e.message || 'could not be read as that'), true);
-        });
-      });
+    slot.paint(docs.map(function(d){
+      return { id: d.id, name: d.name, size: d.size, file: d.file, rows: d.count,
+        note: d.role === 'bank' ? plural(d.bank.matched, 'matching line') : range(d.role === 'rec' ? d.days : d.rep.days, d.day),
+        pick: { label: 'What this file is: ' + d.name, value: d.role, options: ROLES, onPick: function(role){ reread(d, role); } } };
+    }));
+  }
+  function reread(d, role){
+    busy(true); setStatus('Re-reading ' + d.name + '…');
+    ingest(d.file, role).then(function(){
+      busy(false); setStatus(''); renderFiles(); run();
+    }).catch(function(e){
+      slot.drop(d.file); busy(false); renderFiles();
+      if(e.code === 'cancelled') setStatus('');
+      else setStatus(d.name + ' — ' + UP.why(e), true);
     });
   }
 

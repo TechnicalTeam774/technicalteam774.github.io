@@ -136,7 +136,7 @@ const R3 = { ri: ['MID-28452-972', 'SNG Hosting', 4, 4514.21, 4371.29, 43.71, 20
 
       // remove and upload the same file again → nothing new
       const before = G.calls.length;
-      await page.click('#filelist .x'); await page.setInputFiles('#picker', f1);
+      await page.click('#filelist .up-x'); await page.setInputFiles('#picker', f1);
       await page.waitForTimeout(700);
       check('same file again: no call to the sheet at all', G.calls.length === before, G.calls.slice(before));
       check('tracker still has 4 rows', G.rows.length === 4);

@@ -188,4 +188,4 @@
   }
 
   root.KEEP = { can: can, fill: fill, colName: colName };
-})(window);
+})(typeof window !== 'undefined' ? window : self);   /* also runs off the page, in sheet-reader.js */

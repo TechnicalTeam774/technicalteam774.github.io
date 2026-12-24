@@ -35,10 +35,11 @@
     return null;
   }
 
+  var SLOT = null;
   /** a Kashier flags file → new flags in the database, split by channel */
   async function addFile(file) {
     if (!on()) { KFO.toast('Open NBE Reconciliation from the portal to keep flags for the team.', 'bad'); return; }
-    var d = await NBE.readFile(file), rows = (d.sheets[0] && d.sheets[0].rows) || [], h = headerAt(rows);
+    var d = await NBE.readFile(file, SLOT), rows = (d.sheets[0] && d.sheets[0].rows) || [], h = headerAt(rows);
     if (!h) { KFO.toast(file.name + ': no Card number, Authorization code, Amount and Date columns found.', 'bad'); return; }
     var m = h.m, mdy = NBE.colIsMdy(rows, h.hi + 1, m.date), out = { online: [], pos: [] }, bad = 0, seen = {};
     for (var r = h.hi + 1; r < rows.length; r++) {
@@ -120,7 +121,7 @@
     var list = (FL.list[ch] || []).slice().sort(function (a, b) { return a.fdate < b.fdate ? 1 : -1; });
     var cnt = function (s) { return list.filter(function (f) { return s.indexOf(f.status) >= 0; }).length; };
     box.innerHTML = '<div class="k-card"><div class="k-card-b">' +
-      '<div class="k-row" style="gap:10px;flex-wrap:wrap;align-items:center"><label class="k-btn k-btn-primary" style="cursor:pointer">Add Kashier flags file<input type="file" id="flFile" accept=".xlsx,.xls,.csv" hidden></label>' +
+      '<label id="flDrop"><input type="file" id="flFile" accept=".xlsx,.xls,.csv" aria-label="Kashier flags file"></label><div class="k-row" style="gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px">' +
       '<button class="k-btn" type="button" id="flCheck"' + (FL.busy ? ' disabled' : '') + '>Check ' + NBE.CH[ch].name + ' flags again</button><span class="k-spacer"></span><span class="k-sm k-faint">Settled only when card (first 6 + last 4), auth code, amount and date all match.</span></div>' +
       (FL.msg ? '<div class="k-note" style="margin-top:12px">' + esc2(FL.msg) + '</div>' : '') +
       (on() ? '' : '<div class="k-note warn" style="margin-top:12px">Open NBE Reconciliation from the portal to keep and check flags.</div>') + '</div></div>' +
@@ -131,7 +132,8 @@
         return '<tr><td class="k-num">' + esc2(NBE.dd(f.fdate)) + '</td><td class="k-num">' + esc2(r.card || '') + '</td><td class="k-num">' + esc2(r.auth || '') + '</td><td class="k-num" style="text-align:end">' + (f.amount == null ? '' : KFO.money(Number(f.amount))) + (r.refund ? ' <span class="k-chip">refund</span>' : '') +
           '</td><td>' + esc2(f.merchant || '') + '</td><td><span class="k-dot ' + s[1] + '"></span> ' + esc2(s[0]) + '</td><td>' + esc2(res.sdate ? NBE.dd(res.sdate) : '') + '</td></tr>';
       }).join('') + '</tbody></table>' : '<div class="k-empty">No flags yet. Add the Kashier flags file for NBE.</div>') + '</div></div>';
-    document.getElementById('flFile').addEventListener('change', function (e) { var f = e.target.files[0]; if (f) addFile(f).catch(function (er) { KFO.toast(er.message || String(er), 'bad'); }); e.target.value = ''; });
+    SLOT = UP.slot(document.getElementById('flDrop'), { key: 'flags', title: 'Add Kashier flags file', sub: 'Card number, authorization code, amount and date. POS and Online are told apart by themselves.',
+      onFiles: function (l) { addFile(l[0]).catch(function (er) { if (er.code !== 'cancelled') KFO.toast(UP.why(er), 'bad'); }).then(function () { SLOT.paint([]); }); } });
     document.getElementById('flCheck').addEventListener('click', function () { FL.msg = ''; check(); });
   }
   window.NF = { paint: paint, check: check, addFile: addFile, key4: key4, headerAt: headerAt };

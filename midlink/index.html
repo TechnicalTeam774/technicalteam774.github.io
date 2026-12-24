@@ -9,9 +9,13 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23123A2E'/%3E%3Cpath d='M9 21V11l4 5 4-5v10' stroke='%2354D6A6' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='23' cy='14' r='3.2' stroke='%2354D6A6' stroke-width='2.4' fill='none'/%3E%3Cpath d='M23 17.2V21' stroke='%2354D6A6' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="../sheet.js"></script>
+<script src="../sheet-reader.js"></script>
+<script src="../upload.js"></script>
+<link rel="stylesheet" href="../upload.css">
 
 <style>
 :root{
+  --up-surface:var(--panel);--up-line:var(--line);--up-line-2:var(--line2);--up-ink:var(--ink);--up-dim:var(--ink2);--up-go:var(--brand2);--up-go-ink:var(--hi);--up-on-go:#fff;--up-bad:var(--no);
   --bg:#F1F4F2; --panel:#FFFFFF; --panel2:#F7F9F8; --ink:#13201B; --ink2:#54635C; --ink3:#86938C;
   --line:#DBE2DE; --line2:#C3CDC8;
   --brand:#075C42; --brand2:#0C7A58; --glow:#3FC694;
@@ -73,37 +77,11 @@ p.sub{margin:0 0 24px;color:var(--ink2);font-size:14.5px;max-width:64ch}
 .hint{color:var(--ink2);font-size:13px;margin:0 0 15px;padding-inline-start:33px}
 
 /* ---------- upload: one button, the two files side by side ---------- */
-.up{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;background:var(--brand);color:#fff;border:none;
-  border-radius:var(--r);padding:15px;font-family:inherit;font-size:15.5px;font-weight:600;cursor:pointer;transition:.14s}
-.up:hover:not(:disabled){background:var(--brand2)} .up:disabled{opacity:.6;cursor:progress}
-.up svg{width:19px;height:19px;flex:none}
-.pair{display:grid;grid-template-columns:minmax(0,1fr) 30px minmax(0,1fr);align-items:stretch;margin:14px 0 16px}
-.pair .arrow{display:grid;place-items:center;color:var(--ink3)} .pair .arrow svg{width:18px;height:18px}
-[dir="ltr"] .pair .arrow svg{transform:scaleX(-1)}
-.box{border:1.5px dashed var(--line2);border-radius:var(--r);padding:16px;background:var(--panel2);cursor:pointer;transition:.15s;min-width:0}
-.box:hover,.box.over,.card.over .box{border-color:var(--brand2)}
-.box.has{border-style:solid;border-color:var(--brand2);background:var(--hiBg)}
-.box>button{all:unset;display:block;width:100%;cursor:pointer}
-.box>button:focus-visible{outline:2px solid var(--brand2);outline-offset:4px;border-radius:4px}
-.box b{display:block;font-weight:600;font-size:14.5px}
-.box small{display:block;color:var(--ink2);font-size:12.5px;line-height:1.5}
 .how{margin:0 0 14px;padding:0;list-style:none;display:grid;gap:4px;font-size:13px;color:var(--ink2)}
 .how b{color:var(--ink);font-weight:600}
 #out{display:none;margin-top:13px;scroll-margin-top:76px}
-.up.again{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line2);padding:11px;font-size:14px}
-.up.again:hover:not(:disabled){background:var(--panel2)} #out.on{display:block}
+#out.on{display:block}
 input[type=file]{display:none}
-.files{list-style:none;margin:11px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
-.files li{display:flex;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--line);
-  border-radius:8px;padding:9px 12px;font-size:13px}
-.files li .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.files li .meta{color:var(--ink3);font-size:11.5px;font-family:'IBM Plex Mono',monospace}
-.files li .big{color:var(--no);font-weight:600}
-.files li button{background:none;border:none;color:var(--ink3);cursor:pointer;font-size:18px;line-height:1;padding:0 3px}
-.files li button:hover{color:var(--no)}
-.box .files li{background:var(--panel)}
-@media (max-width:560px){.pair{grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr)}.box{padding:12px 10px}.box .files li{padding:8px;gap:6px}.box .files .meta{display:none}}
-
 .modes{display:flex;flex-direction:column;gap:8px;margin-bottom:18px}
 .mode{display:flex;gap:12px;align-items:flex-start;border:1.5px solid var(--line);border-radius:var(--r);
   padding:14px 16px;cursor:pointer;transition:.14s;background:var(--panel2)}
@@ -255,14 +233,8 @@ code{font-family:'IBM Plex Mono',monospace;background:var(--panel2);border:1px s
 <p class="sub" data-i18n="sub_run">ارفع الشيت، ينزلك بنفس الفورمات وفيه الـ MID واسم التاجر. البنك معاه الـ Transaction ID واتطابق بإيه، والـ BNPL معاه تابة Missing MID.</p>
 
 <div class="card" id="upCard">
-  <button class="up" id="upBtn" type="button">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
-    <span id="upTxt">Upload الملفات</span></button>
-  <div class="pair">
-    <div class="box" id="boxSrc"><button type="button"><b data-i18n="b1">ملف كاشير</b><small data-i18n="b1d">تصدير المعاملات اللي فيه الـ MID</small></button><ul class="files" id="listA"></ul></div>
-    <div class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></div>
-    <div class="box" id="boxFill"><button type="button"><b data-i18n="b2">الشيت اللي هيتملي</b><small data-i18n="b2d">شركة تقسيط أو بنك أو محفظة</small></button><ul class="files" id="listB"></ul></div>
-  </div>
+  <button id="upBtn" type="button"></button>
+  <div class="up-slots up-pair" style="margin-bottom:16px"><div id="boxSrc"></div><div id="boxFill"></div></div>
   <input type="file" id="fileAll" multiple accept=".xlsx,.xls,.csv">
   <input type="file" id="fileA" multiple accept=".xlsx,.xls,.csv">
   <input type="file" id="fileB" multiple accept=".xlsx,.xls,.csv">

@@ -20,6 +20,11 @@ The values live in `kit.css` as `--k-*` tokens. Pages use the token names, never
 - Radius: panels 12, controls 8, day cells 3. Panels have a border and no drop shadow; only menus and toasts float.
 - Gaps in steps of 4: 20 between panels on a computer, 16 on a phone.
 
+**Adding files**
+- Every tool adds files through `upload.js` (`UP.slot` for one kind of file, `UP.sorter` for one button that sends each file to its place) and reads them with `sheet-reader.js` (`READER.read`), never with SheetJS or `sheet.js` on the page itself: a large file would freeze it.
+- A tool with its own palette maps the `--up-*` names of `upload.css` to its own in `:root`.
+- What went wrong is said on the file's line or the tool's status line in words the person can act on (`UP.why`), never in an alert.
+
 **Home page**
 - Order: what needs work now, every tool once with its last 14 days, then today's figures and the log.
 - A day cell is filled when work was recorded that day. Opening a tool does not count. Outlined cells are Friday and Saturday.
