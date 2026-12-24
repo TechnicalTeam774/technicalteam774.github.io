@@ -39,13 +39,17 @@ const TX_SPEC={rrn:['rrn','reference number','reference_number'],tx:['transactio
 const _iso=new Map();
 function isoC(v){const k=typeof v==='object'?String(v):v;
  if(_iso.has(k))return _iso.get(k);const r=iso(v);if(_iso.size<60000)_iso.set(k,r);return r;}
+/* Excel date cells and dates like 17-Dec-2026 are midnight on this computer's clock. Cairo is ahead of
+   UTC, so toISOString() gave the day before. The half minute covers SheetJS, which lands seconds short. */
+function localDay(d){if(isNaN(d))return '';const x=new Date(d.getTime()+3e4),p=n=>String(n).padStart(2,'0');
+ return x.getFullYear()+'-'+p(x.getMonth()+1)+'-'+p(x.getDate());}
 function iso(v){if(v==null||v==='')return '';
  if(typeof v==='number'){const d=new Date(Date.UTC(1899,11,30)+v*864e5);return isNaN(d)?'':d.toISOString().slice(0,10);}
- if(v instanceof Date)return isNaN(v)?'':v.toISOString().slice(0,10);
+ if(v instanceof Date)return localDay(v);
  const s=String(v).trim();let m=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/);
  if(m)return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');
  m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[0];
- const d=new Date(s);return isNaN(d)?'':d.toISOString().slice(0,10);}
+ return localDay(new Date(s));}
 const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const MF=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const pretty=d=>{if(!d)return '';const p=String(d).split('-');return p.length<3?d:p[2]+' '+MN[+p[1]-1]+' '+p[0];};
