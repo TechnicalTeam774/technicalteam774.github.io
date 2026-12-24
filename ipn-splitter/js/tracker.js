@@ -289,9 +289,10 @@ function render(){
   btn.disabled = busy || !left;
   btn.textContent = busy ? L("بيبعت…","Sending…") : left ? L(`ابعت للتراكر (${left})`,`Send to tracker (${left})`) : L("ابعت للتراكر","Send to tracker");
   el("tr-sheet").textContent = cfg.sheetId ? `${cfg.tab}` : L("مفيش شيت متحدد","No sheet set");
-  el("tr-comment").placeholder = isWeekend(tDate()) ? "Weekend" : L("فاضي (اكتب للأعياد)","empty (type for holidays)");
-  const line = lastMsg ? lastMsg : (n && !left ? {kind:"ok", text:L("سطور الرفعة دي كلها في التراكر.","All rows of this upload are in the tracker.")} : null);
-  box.className="tr-status"+(line?" "+line.kind:"");
+  el("tr-comment").placeholder = isWeekend(tDate()) ? "Weekend" : L("للأعياد","for holidays");
+  const line = state.resend.length ? {kind:"info", text:L("إعادة التحويل مش بتضيف سطر في التراكر، لأن الطلب متسجل قبل كده.","A resend adds no tracker row: the request is already there.")}
+    : lastMsg ? lastMsg : (n && !left ? {kind:"ok", text:L("سطور الرفعة دي كلها في التراكر.","All rows of this upload are in the tracker.")} : null);
+  box.className="card tr-status"+(line?" "+line.kind:"");
   box.textContent=line?line.text:"";
 }
 function openCfg(){
@@ -329,6 +330,6 @@ function init(){
   loadTeamLink();
 }
 
-window.Tracker={onUpload, render, send, _rowKey:rowKey};
+window.Tracker={onUpload, render, send, left:()=>logRows().length?pending().length:0, clear(){ lastMsg=null; }, _rowKey:rowKey};
 init();
 })();

@@ -8,9 +8,20 @@
 const I18N = {
 en:{
   dir:"ltr", other:"العربية", otherLabel:"AR",
-  eyebrow:"Kashier · Financial Operations",
-  title:"IPN Splitter",
-  lede:"Turns instant-settlement exports into the bank upload file and the Finance breakdown. Every amount is kept under the per-record limit, every bank name is matched to the list the bank accepts, and the totals are proved before anything downloads.",
+  rsOpen:"Resend a transfer", mfOpen:"Enter by hand", newBatch:"New batch", newBatchSure:(p)=>`${p.n} not sent to the tracker. Clear anyway?`,
+  rsOnly:"Resend only. Nothing else is in this file:", rsMore:"Add another", rsStop:"Cancel the resend", rsQ:"Amount, name, MID or account",
+  rsWhy:"Why is it going again?", rsRejected:"Rejected", rsReturned:"Returned", rsAdd:"Resend this transfer only", rsBack:"Back",
+  rsNeedWhy:"Choose Rejected or Returned", rsNoAccount:"An account number is needed",
+  rsNone:"No match. If it went out before today's update, upload its file first, then search here.", rsEmpty:"No saved transfers yet. Upload the file it was in, then pick it here.",
+  rsHere:"in the loaded file", rsAgain:(p)=>`already resent ${p.when} · ${p.why}`,
+  rsMarks:"Its batch is not marked transferred yet. Continuing marks that batch transferred, so the others in it can't go out twice.",
+  rsTwice:(p)=>`This one was already resent on ${p.when} (${p.why}). Continue only if that resend came back too.`,
+  
+  mResend:(p)=>`${p.name} · ${p.acct} · ${p.total} goes out again: ${p.why}. Original date ${p.when}.`,
+  mResentBefore:(p)=>`${p.name} · ${p.total} was already resent on ${p.when} (${p.why}). Make sure that one came back before sending it again.`,
+  btnResend:"Resend one", curT:"This batch", close:"Close", notes:(p)=>`${p.n} ${p.n===1?"note":"notes"}`, trxN:(p)=>`${p.n} ${p.n===1?"transaction":"transactions"}`,
+  vDone:"Marked transferred", mDone:"This batch is marked transferred. Press New batch to start the next one.", colBatch:"Batch",
+  title:"Instant settlement",
   themeLight:"Light", themeDark:"Dark",
 
   tIn:"Settlement input", tBank:"Bank upload file", tBd:"Finance breakdown",
@@ -22,8 +33,6 @@ en:{
   vPick:"Blocked — choose the bank name below",
   vBlock:"Blocked — clear the checks below",
 
-  s1:"Load settlement files",
-  s1hint:"Up to 15 files · nothing leaves this computer",
   dropBig:"Instant settlement files",
   dropSmall:".xlsx exports containing a Request Info sheet",
   fileMids:(p)=>`${p.n} ${p.n===1?"MID":"MIDs"} · ${p.total}`,
@@ -33,44 +42,32 @@ en:{
   errTooMany:(p)=>`over the ${p.n}-file limit`,
 
   s2:"Set the transfer rules",
-  gBank:"What goes into the bank file",
-  gName:"How the files are named",
   fCap:"Largest amount in one record",
-  fCapNote:"The bank's ceiling for a single instant transfer. Anything above it is split across several records for the same account.",
   fSplit:"How to split an amount above the limit",
   fSplitEqual:"Into equal records",
   fSplitFill:"Fill to the limit, then the rest",
-  fSplitNote:"Equal uses the fewest records that fit under the limit and divides the total evenly between them.",
   fRouting:"How the bank is identified",
   fRoutingBank:"By bank name — column E",
   fRoutingSwift:"By SWIFT code — column F",
   fRoutingBoth:"Both columns",
-  fRoutingNote:"The other column is left empty. This applies to every row in the file.",
   fBankList:"Include the hidden bank list and dropdown, as the template has it",
   fReason:"Reason written on every row",
-  fReasonNote:"Goes into column H beside each transfer.",
   fGroup:"When one account has several MIDs",
   fGroupAccount:"Pay it as one transfer",
   fGroupMid:"Pay each MID separately",
-  fGroupNote:"The bank cares about the account, so a single transfer is the usual choice.",
   fBatch:"Batch number",
-  fBatchNote:"Appears in the bank file name.",
   fDate:"Transfer date",
-  fDateNote:"The date written into both file names.",
   egSplit:(p)=>`${p.total} → ${p.n} × ${p.each}`,
   egSplitFill:(p)=>`${p.total} → ${p.parts}`,
   egSplitNone:"Nothing loaded is above the limit",
 
-  s3:"Read the checks",
-  s3hint:"Blockers must be cleared before upload",
-  checksEmpty:"Checks appear once a file is loaded.",
+  
   lvBlock:"Blocker", lvPick:"Choose", lvWarn:"Review", lvInfo:"Note", lvPass:"Tied",
   pickPlaceholder:"— select the bank —",
 
-  s4:"Bank upload file", s4hint:"Click a beneficiary name to correct it",
-  s5:"Finance breakdown", s5t:"Totals per MID",
-  s6:"Daily request log", s6hint:"One row per request, ready to paste",
-  s6t:"Requests logged today",
+  s4:"Bank upload file", 
+  s5:"Finance breakdown", 
+  s6:"Tracker rows", 
   logCols:(p)=>`${p.n} ${p.n===1?"row":"rows"} · columns A–K`,
   dlBank:"Download bank file", dlBd:"Download breakdown",
   copyLog:"Copy rows for the log",
@@ -89,32 +86,20 @@ en:{
   hDate:"Date", hAgent:"Agent",
   empty:"empty", partOf:(p)=>`${p.i} of ${p.n}`, wasLabel:(p)=>`was: ${p.raw}`,
 
-  fRead:"<b>How it reads your files.</b> Each file's <code>Request Info</code> sheet supplies the MID, store name, transferred amount and bank details. The bank name and SWIFT code are read from the same file's <code>IPN Transfers</code> sheet, matched on account number. The <code>Breakdown</code> sheet, when present, is used to re-add the transactions and confirm they agree with the requested amount.",
-  fMoney:"<b>How the money is handled.</b> Every amount is converted to whole piastres before any addition or splitting, so the records in the bank file always add back to the settlement total to the piastre. Columns C and D stay empty for bank-account payouts.",
-  fLayout:"<b>The bank file layout.</b> The sheet is named <code>Instant Bulk Payment</code> and carries nine columns ending in <code>Banks</code>, Calibri 11, account numbers, bank names and SWIFT codes formatted as Text and the amount as <code>#,##0.00</code> — matching the template the bank issues. The beneficiary name comes from <code>Account Holder Name</code>; click it in the table to change it to whatever the bank has registered.",
-  fRouteDoc:"<b>Naming the bank.</b> Column E only accepts the 36 spellings on the bank's own dropdown, so the name from your export is resolved to the matching entry before it is written — <code>emirates national bank of dubai</code> becomes <code>Emirates NBD Egypt</code>, not a tidied version of itself. A translated name is marked <b>was:</b> in the table so you can see what changed. A bank that cannot be resolved stops the download and asks you to pick from the list rather than guessing.",
-  fWalletDoc:"<b>Wallet payouts.</b> A row whose payout method says wallet is written the way the settlement export writes it: the beneficiary name in column A, the mobile number in <code>BeneficiaryWalletNumber</code> as text so the leading zero survives, the SWIFT code in column F, and the account, card and bank-name columns left empty. The code is read from the file when it carries one and otherwise taken from the transfer rules. Wallet rows never merge with a bank-account row, and they are split against their own ceiling.",
-  fStops:"<b>What stops the file.</b> A beneficiary written two ways across files is treated as one person once case and punctuation are set aside, so <code>Mohamed ALY</code> and <code>Mohamed Aly</code> pass and the variants are listed for you; genuinely different names on one account still stop the file. The same amount reaching the same account twice is flagged, since that is what a request counted twice looks like. Breakdown totals are allowed to drift by about a piastre per transaction, which is the rounding on the per-transaction fees rather than a real gap.",
-  fManualDoc:"<b>Entering a transfer by hand.</b> A typed transfer becomes a row of exactly the shape a settlement file produces, so it goes through the same bank-name matching, the same ceiling and splitting, the same control totals and the same ledger. It appears in both output files and in the daily log. Because there is no Breakdown sheet behind it, the fee cross-checks stay quiet for that row, and its ledger entry is keyed on the destination, the amount and the transfer date — so the same transfer typed twice on one day is caught like a repeated file.",
-  fLedger:"<b>The transfer ledger.</b> Every upload is recorded as soon as the files are read, keyed on the <code>Transaction Id</code> in each Breakdown sheet, so a repeat is caught whether it arrives as the same file twice, as one transaction folded into a later settlement, or as a file someone renamed. What happens next depends on what you decided last time: transactions already marked transferred stop the download outright, an undecided upload asks you to settle it first, and one marked not transferred is only a note. The ledger lives in this browser and in the ledger file — keep that file on a shared drive and the whole team checks against one history.",
-  fLog:"<b>The daily request log.</b> The log keeps one line per request rather than per beneficiary, so a MID that appears in three files stays three lines — matching how the tracking sheet records the day. Copying puts the rows on the clipboard tab-separated, with plain decimals and no thousand separators, so a spreadsheet reads them as numbers. Check the date format against your sheet before the first paste.",
-  fPrivacy:"<b>Where your data goes.</b> Nowhere. The files are read in this browser tab and the outputs are written in it too. Nothing is uploaded, and the tool works with no internet connection.",
 
   mHolderConflict:(p)=>`Account ${p.acct} is listed under more than one holder name: ${p.names}. Confirm the correct beneficiary before uploading.`,
   mHolderSpelling:(p)=>`Account ${p.acct} is spelled ${p.n} ways across the files (${p.names}). Same beneficiary, so "${p.used}" is the one written — click it in the table to change it.`,
   mMidTwoAccounts:(p)=>`${p.mid} points to more than one account number: ${p.accts}. Confirm which account is current.`,
   mDuplicateAmount:(p)=>`${p.amount} appears twice for account ${p.acct} — ${p.midA} from ${p.srcA} and ${p.midB} from ${p.srcB}. If that is one request counted twice, drop a file before you upload.`,
   fWCap:"Largest amount in one wallet record",
-  fWCapNote:"Mobile wallets usually carry a much lower ceiling than bank accounts. Set the figure your bank applies; it is used only for wallet rows.",
   fWName:"Put the beneficiary name on wallet rows too",
-  hWallet2:"Wallet",
+  
   mNoWallet:(p)=>`${p.mid} — ${p.store} is a wallet payout but carries no wallet number in ${p.src}.`,
   mBadWallet:(p)=>`${p.mid} — ${p.store} has "${p.wallet}" as a wallet number. An Egyptian mobile wallet is 11 digits starting 010, 011, 012 or 015. Check it before uploading.`,
   mWalletZero:(p)=>`${p.mid} — ${p.store}: the wallet number reads ${p.raw} in the file, which has lost its leading zero to a numeric cell. It is written as ${p.fixed}.`,
-  s7:"Transfer ledger", s7hint:"Every upload is recorded the moment it is read",
-  s7t:"What has been uploaded before",
+  s7:"Transfers log", 
   ledgerEmpty:"Nothing recorded yet. The first upload starts the ledger.",
-  ledgerCount:(p)=>`${p.n} ${p.n===1?"upload":"uploads"} · ${p.tx} transactions`,
+  
   stPending:"Not decided", stTransferred:"Transferred", stNot:"Not transferred",
   btnTransferred:"Mark transferred", btnNot:"Mark not transferred", btnForget:"Remove",
   thisUpload:"this upload",
@@ -122,18 +107,15 @@ en:{
   ledgerSaveFile:"Save ledger file", ledgerLoadFile:"Load ledger file",
   ledgerImported:(p)=>`Merged — ${p.added} new, ${p.kept} already known`,
   ledgerImportBad:"That file is not a ledger export",
-  ledgerNote:"Browser storage keeps this on one machine and one browser. Save the ledger file and keep it on a shared drive so the whole team checks against the same history.",
+  ledgerNote:"Rows leave this list after 14 days. Paid transfers stay known, so they can't go out twice.",
   mSamePaid:(p)=>`This is the same settlement you already marked transferred on ${p.when} — all ${p.n} transactions, ${p.total}. Sending it again would pay every one of them a second time.`,
-  mSamePending:(p)=>`This exact settlement was already uploaded on ${p.when} (${p.files}) and never decided. Settle that entry in the ledger below before you send this one.`,
+  mSamePending:(p)=>`This exact settlement was already uploaded on ${p.when} (${p.files}) and never decided. Settle that entry in the Transfers log before you send this one.`,
   mTxTwiceNow:(p)=>`${p.n} ${p.n===1?"transaction appears":"transactions appear"} in more than one of the files loaded right now (${p.files}), so the amount is being counted twice in this upload. Remove one of the files. Examples: ${p.first}${p.more?` and ${p.more} more`:""}.`,
   mRepeatPaid:(p)=>`${p.n} of these transactions were already marked transferred on ${p.when} (${p.files}, ${p.total}). Sending this file would pay them a second time. Examples: ${p.first}${p.more?` and ${p.more} more`:""}.`,
-  mRepeatPending:(p)=>`${p.n} of these transactions were already uploaded on ${p.when} (${p.files}) and that upload has not been decided yet. Settle it in the ledger below before you send this one. Examples: ${p.first}${p.more?` and ${p.more} more`:""}.`,
+  mRepeatPending:(p)=>`${p.n} of these transactions were already uploaded on ${p.when} (${p.files}) and that upload has not been decided yet. Settle it in the Transfers log before you send this one. Examples: ${p.first}${p.more?` and ${p.more} more`:""}.`,
   mRepeatNot:(p)=>`${p.n} of these transactions appear in an earlier upload from ${p.when} (${p.files}) that was marked not transferred. Re-sending them is fine if that is what you intend. Examples: ${p.first}${p.more?` and ${p.more} more`:""}.`,
   mNoStorage:()=>`This browser will not keep the ledger between sessions, so nothing is remembered after you close the tab. Save the ledger file and load it back each time.`,
   fWSwift:"SWIFT code for wallet transfers",
-  fWSwiftNote:"Used when the settlement file does not carry one. A wallet row is routed by this code and column E is left empty.",
-  mfTitle:"Or enter a transfer by hand",
-  mfHint:"For a payout with no settlement file — it joins the same checks, the same totals and the same ledger",
   mfKind:"Paying to", mfKindAccount:"Bank account", mfKindWallet:"Mobile wallet",
   mfName:"Beneficiary name", mfDest:"Account or wallet number", mfBank:"Bank",
   mfMid:"MID (for the breakdown)", mfStore:"Store name (optional)",
@@ -164,9 +146,20 @@ en:{
 },
 ar:{
   dir:"rtl", other:"English", otherLabel:"EN",
-  eyebrow:"كاشير · العمليات المالية",
-  title:"أداة تقسيم التحويلات الفورية",
-  lede:"بتحوّل ملفات التسوية الفورية لملف الرفع على البنك وملف التوزيع بتاع الفاينانس. كل مبلغ بيتقسّم بحيث ميعدّيش الحد الأقصى للسجل الواحد، وكل اسم بنك بيتظبط على الاسم اللي البنك بيقبله، والإجماليات بتتراجع قبل أي تنزيل.",
+  rsOpen:"إعادة تحويلة", mfOpen:"تحويلة يدوي", newBatch:"باتش جديد", newBatchSure:(p)=>`${p.n} سطر متبعتش للتراكر. امسح برضو؟`,
+  rsOnly:"إعادة تحويل بس، ومفيش حاجة تانية في الملف:", rsMore:"ضيف كمان واحدة", rsStop:"الغي الإعادة", rsQ:"المبلغ أو الاسم أو الـ MID أو الحساب",
+  rsWhy:"هتتحول تاني ليه؟", rsRejected:"Rejected (اترفضت)", rsReturned:"Returned (رجعت)", rsAdd:"حوّل دي بس تاني", rsBack:"رجوع",
+  rsNeedWhy:"اختار Rejected أو Returned", rsNoAccount:"رقم الحساب لازم يتكتب",
+  rsNone:"مفيش نتيجة. لو اتحولت قبل تحديث النهاردة، ارفع ملفها الأول وبعدين دوّر هنا.", rsEmpty:"مفيش تحويلات محفوظة لسه. ارفع الملف اللي كانت فيه، وبعدين اختارها من هنا.",
+  rsHere:"في الملف المرفوع", rsAgain:(p)=>`اتحولت تاني قبل كده ${p.when} · ${p.why}`,
+  rsMarks:"الباتش بتاعها لسه مش متعلّم إنه اتحوّل. لو كملت هيتعلّم Transferred، عشان باقي التحويلات اللي فيه ماتخرجش مرتين.",
+  rsTwice:(p)=>`التحويلة دي اتعادت قبل كده يوم ${p.when} (${p.why}). كمّل بس لو الإعادة دي كمان رجعت.`,
+  
+  mResend:(p)=>`${p.name} · ${p.acct} · ${p.total} هتخرج تاني: ${p.why}. التاريخ الأصلي ${p.when}.`,
+  mResentBefore:(p)=>`${p.name} · ${p.total} اتعادت قبل كده يوم ${p.when} (${p.why}). اتأكد إنها رجعت قبل ما تحولها تاني.`,
+  btnResend:"إعادة واحدة", curT:"الباتش ده", close:"إغلاق", notes:(p)=>`ملحوظات: ${p.n}`, trxN:(p)=>`عدد العمليات: ${p.n}`,
+  vDone:"متعلّم إنه اتحوّل", mDone:"الباتش ده متعلّم إنه اتحوّل. دوس باتش جديد عشان تبدأ اللي بعده.", colBatch:"الباتش",
+  title:"Instant settlement",
   themeLight:"فاتح", themeDark:"داكن",
 
   tIn:"إجمالي ملفات التسوية", tBank:"ملف الرفع على البنك", tBd:"ملف التوزيع",
@@ -178,8 +171,6 @@ ar:{
   vPick:"متوقّف — اختار اسم البنك تحت",
   vBlock:"متوقّف — راجع الملاحظات تحت",
 
-  s1:"ارفع ملفات التسوية",
-  s1hint:"لحد ١٥ ملف · مفيش حاجة بتخرج من الجهاز",
   dropBig:"ملفات التسوية الفورية",
   dropSmall:"ملفات ‎.xlsx‎ فيها شيت Request Info",
   fileMids:(p)=>`${p.n} MID · ${p.total}`,
@@ -189,44 +180,32 @@ ar:{
   errTooMany:(p)=>`فوق حد الـ ${p.n} ملف`,
 
   s2:"اضبط قواعد التحويل",
-  gBank:"اللي بيتكتب في ملف البنك",
-  gName:"أسماء الملفات",
   fCap:"أكبر مبلغ في السجل الواحد",
-  fCapNote:"الحد الأقصى للتحويلة الفورية الواحدة. أي مبلغ أعلى منه بيتقسّم على أكتر من سجل لنفس الحساب.",
   fSplit:"طريقة تقسيم المبلغ اللي فوق الحد",
   fSplitEqual:"سجلات متساوية",
   fSplitFill:"املا للحد الأقصى والباقي في سجل",
-  fSplitNote:"المتساوية بتستخدم أقل عدد سجلات يقل عن الحد وبتوزّع الإجمالي بينهم بالتساوي.",
   fRouting:"طريقة تحديد البنك",
   fRoutingBank:"باسم البنك — عمود E",
   fRoutingSwift:"بكود السويفت — عمود F",
   fRoutingBoth:"العمودين",
-  fRoutingNote:"العمود التاني بيفضل فاضي. الاختيار ده بيتطبّق على كل سطور الملف.",
   fBankList:"احتفظ بقايمة البنوك المخفية والقايمة المنسدلة زي التمبلت",
   fReason:"سبب التحويل في كل سطر",
-  fReasonNote:"بيتكتب في عمود H جنب كل تحويلة.",
   fGroup:"لو الحساب الواحد عليه أكتر من MID",
   fGroupAccount:"حوّلهم تحويلة واحدة",
   fGroupMid:"حوّل كل MID لوحده",
-  fGroupNote:"البنك بيتعامل مع الحساب، فالتحويلة الواحدة هي المعتاد.",
   fBatch:"رقم الباتش",
-  fBatchNote:"بيظهر في اسم ملف البنك.",
   fDate:"تاريخ التحويل",
-  fDateNote:"التاريخ اللي بيتكتب في اسم الملفين.",
   egSplit:(p)=>`${p.total} ← ${p.n} × ${p.each}`,
   egSplitFill:(p)=>`${p.total} ← ${p.parts}`,
   egSplitNone:"مفيش مبلغ مرفوع فوق الحد",
 
-  s3:"راجع الملاحظات",
-  s3hint:"لازم تتصفّى الملاحظات الحمرا قبل الرفع",
-  checksEmpty:"الملاحظات بتظهر بعد ما ترفع ملف.",
+  
   lvBlock:"إيقاف", lvPick:"اختار", lvWarn:"مراجعة", lvInfo:"ملحوظة", lvPass:"مطابق",
   pickPlaceholder:"— اختار البنك —",
 
-  s4:"ملف الرفع على البنك", s4hint:"دوس على اسم المستفيد عشان تعدّله",
-  s5:"ملف التوزيع", s5t:"الإجمالي لكل MID",
-  s6:"سجل طلبات اليوم", s6hint:"سطر لكل طلب، جاهز للّصق",
-  s6t:"الطلبات المسجّلة النهاردة",
+  s4:"ملف الرفع على البنك", 
+  s5:"ملف التوزيع", 
+  s6:"سطور التراكر", 
   logCols:(p)=>`${p.n} سطر · أعمدة A–K`,
   dlBank:"نزّل ملف البنك", dlBd:"نزّل ملف التوزيع",
   copyLog:"انسخ سطور السجل",
@@ -245,32 +224,20 @@ ar:{
   hDate:"التاريخ", hAgent:"المسؤول",
   empty:"فاضي", partOf:(p)=>`${p.i} من ${p.n}`, wasLabel:(p)=>`كان: ${p.raw}`,
 
-  fRead:"<b>إزاي بتقرا ملفاتك.</b> شيت <code>Request Info</code> في كل ملف بيدّي الـ MID واسم المتجر والمبلغ المحوّل وبيانات البنك. اسم البنك وكود السويفت بيتقروا من شيت <code>IPN Transfers</code> في نفس الملف بالمطابقة على رقم الحساب. وشيت <code>Breakdown</code> لو موجود بيتجمّع عشان يتأكد إن العمليات بتطابق المبلغ المطلوب.",
-  fMoney:"<b>إزاي بتتعامل مع الفلوس.</b> كل مبلغ بيتحوّل لقروش صحيحة قبل أي جمع أو تقسيم، فمجموع السجلات في ملف البنك بيرجع لإجمالي التسوية بالقرش. عمودي C و D بيفضلوا فاضيين للتحويل على حساب بنكي.",
-  fLayout:"<b>شكل ملف البنك.</b> اسم الشيت <code>Instant Bulk Payment</code> وفيه تسع أعمدة آخرهم <code>Banks</code>، خط Calibri 11، أرقام الحسابات وأسماء البنوك وأكواد السويفت منسّقة كنص والمبلغ بصيغة <code>#,##0.00</code> — مطابق للتمبلت اللي البنك بيصدره. اسم المستفيد بييجي من <code>Account Holder Name</code>؛ دوس عليه في الجدول عشان تغيّره للاسم المسجّل عند البنك.",
-  fRouteDoc:"<b>اسم البنك.</b> عمود E بيقبل ٣٦ اسم بس من القايمة المنسدلة بتاعت البنك، فاسم البنك اللي في ملفك بيتحوّل للاسم المطابق قبل ما يتكتب — <code>emirates national bank of dubai</code> بتبقى <code>Emirates NBD Egypt</code>، مش نسخة مظبوطة الحروف من نفس الاسم. أي اسم اتغيّر بيتعلّم عليه <b>كان:</b> في الجدول عشان تشوف اللي حصل. ولو فيه بنك مش في القايمة، التنزيل بيتوقف وبتتطلب منك تختار بنفسك بدل التخمين.",
-  fWalletDoc:"<b>تحويلات المحافظ.</b> السطر اللي طريقة صرفه محفظة بيتكتب زي ما ملف التسوية بيكتبه بالظبط: اسم المستفيد في عمود A، ورقم الموبايل في <code>BeneficiaryWalletNumber</code> كنص عشان الصفر اللي في الأول ميضيعش، وكود السويفت في عمود F، وأعمدة الحساب والكارت واسم البنك بتفضل فاضية. والكود بيتقرا من الملف لو موجود، وغير كده بيتاخد من قواعد التحويل. وسطور المحافظ عمرها ما بتتجمع مع سطر حساب بنكي، وبتتقسم على الحد الخاص بيها.",
-  fStops:"<b>إيه اللي بيوقّف الملف.</b> المستفيد المكتوب بطريقتين في ملفات مختلفة بيتحسب شخص واحد بعد تجاهل الحروف الكبيرة والعلامات، فـ <code>Mohamed ALY</code> و <code>Mohamed Aly</code> بيعدّوا والاختلافات بتتعرض لك؛ لكن الأسماء المختلفة فعلاً على نفس الحساب لسه بتوقّف الملف. ونفس المبلغ لنفس الحساب مرتين بيتعلّم عليه، لأن ده شكل الطلب المحسوب مرتين. وفروقات شيت Breakdown مسموح لها بحوالي قرش لكل عملية، وده تقريب رسوم العمليات مش فرق حقيقي.",
-  fManualDoc:"<b>كتابة تحويلة بإيدك.</b> التحويلة اللي بتكتبها بتتحوّل لسطر بنفس شكل اللي بيطلع من ملف التسوية بالظبط، فبتعدّي على نفس مطابقة اسم البنك ونفس الحد الأقصى والتقسيم ونفس مراجعة الإجماليات ونفس السجل. وبتظهر في الملفين وفي سجل اليوم. وبما إن مفيش شيت Breakdown وراها، مراجعات الرسوم بتسكت للسطر ده، وسطرها في السجل بيتحدد بالوجهة والمبلغ وتاريخ التحويل — فنفس التحويلة لو اتكتبت مرتين في يوم واحد بتتمسك زي الملف المكرر.",
-  fLedger:"<b>سجل التحويلات.</b> كل رفعة بتتسجّل أول ما الملفات تتقرا، بالـ <code>Transaction Id</code> اللي في شيت Breakdown، فالتكرار بيتمسك سواء نفس الملف اترفع مرتين، أو عملية واحدة دخلت في تسوية بعدين، أو ملف حد غيّر اسمه. واللي بيحصل بعد كده بيعتمد على اللي قررته المرة اللي فاتت: العمليات المتعلّم عليها إنها اتحوّلت بتوقف التنزيل خالص، والرفعة اللي لسه متحددتش بتطلب منك تقفلها الأول، واللي متعلّم عليها متحوّلتش دي ملحوظة بس. والسجل موجود في البراوزر وفي ملف السجل — حط الملف ده على درايف مشترك والتيم كله هيراجع على تاريخ واحد.",
-  fLog:"<b>سجل الطلبات اليومي.</b> السجل بيسيب سطر لكل طلب مش لكل مستفيد، فالـ MID اللي في تلات ملفات بيفضل تلات سطور — زي ما شيت المتابعة بيسجّل اليوم. النسخ بيحط السطور في الحافظة مفصولة بـ Tab، بأرقام عشرية بسيطة من غير فواصل آلاف، عشان الشيت يقراها أرقام. راجع شكل التاريخ مع الشيت بتاعك قبل أول لصق.",
-  fPrivacy:"<b>الداتا بتروح فين.</b> مش بتروح أي مكان. الملفات بتتقرا في التاب ده والمخرجات بتتكتب فيه، مفيش أي حاجة بتترفع، والأداة شغّالة من غير إنترنت.",
 
   mHolderConflict:(p)=>`الحساب ${p.acct} مسجّل تحت أكتر من اسم مستفيد: ${p.names}. أكّد المستفيد الصح قبل الرفع.`,
   mHolderSpelling:(p)=>`الحساب ${p.acct} مكتوب بـ ${p.n} طرق مختلفة في الملفات (${p.names}). نفس المستفيد، فـ "${p.used}" هو اللي هيتكتب — دوس عليه في الجدول لو عايز تغيّره.`,
   mMidTwoAccounts:(p)=>`${p.mid} مربوط بأكتر من رقم حساب: ${p.accts}. أكّد الحساب الصح.`,
   mDuplicateAmount:(p)=>`${p.amount} اتكرر مرتين لنفس الحساب ${p.acct} — ${p.midA} من ${p.srcA} و ${p.midB} من ${p.srcB}. لو ده طلب واحد متحسب مرتين، شيل ملف قبل الرفع.`,
   fWCap:"أكبر مبلغ في سجل المحفظة",
-  fWCapNote:"المحافظ عادة حدها الأقصى أقل بكتير من الحسابات البنكية. حط الرقم اللي البنك بيطبقه؛ بيتستخدم مع سطور المحافظ بس.",
   fWName:"اكتب اسم المستفيد في سطور المحافظ كمان",
-  hWallet2:"محفظة",
+  
   mNoWallet:(p)=>`${p.mid} — ${p.store} تحويل محفظة بس مفيش رقم محفظة في ${p.src}.`,
   mBadWallet:(p)=>`${p.mid} — ${p.store} رقم المحفظة "${p.wallet}". رقم المحفظة المصري ١١ رقم بيبدأ بـ 010 أو 011 أو 012 أو 015. راجعه قبل الرفع.`,
   mWalletZero:(p)=>`${p.mid} — ${p.store}: رقم المحفظة مكتوب ${p.raw} في الملف، يعني الصفر اللي في الأول ضاع بسبب إن الخانة رقمية. هيتكتب ${p.fixed}.`,
-  s7:"سجل التحويلات", s7hint:"كل رفعة بتتسجّل أول ما تتقرا",
-  s7t:"اللي اترفع قبل كده",
+  s7:"سجل التحويلات", 
   ledgerEmpty:"مفيش حاجة متسجّلة لسه. أول رفعة هتبدأ السجل.",
-  ledgerCount:(p)=>`${p.n} رفعة · ${p.tx} عملية`,
+  
   stPending:"لسه متحددش", stTransferred:"اتحوّلت", stNot:"متحوّلتش",
   btnTransferred:"علّمها اتحوّلت", btnNot:"علّمها متحوّلتش", btnForget:"احذف",
   thisUpload:"الرفعة دي",
@@ -278,7 +245,7 @@ ar:{
   ledgerSaveFile:"احفظ ملف السجل", ledgerLoadFile:"حمّل ملف السجل",
   ledgerImported:(p)=>`اتدمج — ${p.added} جديد، ${p.kept} كان معروف`,
   ledgerImportBad:"الملف ده مش ملف سجل",
-  ledgerNote:"تخزين البراوزر بيحتفظ بالسجل على جهاز واحد وبراوزر واحد وممكن يتمسح. احفظ ملف السجل وحطه على درايف مشترك عشان التيم كله يراجع على نفس التاريخ.",
+  ledgerNote:"السطر بيختفي من هنا بعد أسبوعين. اللي اتحوّل بيفضل معروف عشان مايخرجش مرتين.",
   mSamePaid:(p)=>`دي نفس التسوية اللي علّمت عليها إنها اتحوّلت يوم ${p.when} — كل الـ ${p.n} عملية، ${p.total}. لو بعتّها تاني هتتحوّل لكل واحد فيهم مرة تانية.`,
   mSamePending:(p)=>`التسوية دي بالظبط اترفعت قبل كده يوم ${p.when} (${p.files}) ومتحددتش. اقفل السطر ده في السجل تحت قبل ما تبعت دي.`,
   mTxTwiceNow:(p)=>`${p.n} عملية موجودة في أكتر من ملف من اللي مرفوعين دلوقتي (${p.files})، يعني المبلغ بيتحسب مرتين في الرفعة دي. شيل واحد من الملفات. أمثلة: ${p.first}${p.more?` و ${p.more} غيرهم`:""}.`,
@@ -287,9 +254,6 @@ ar:{
   mRepeatNot:(p)=>`${p.n} من العمليات دي موجودة في رفعة أقدم يوم ${p.when} (${p.files}) متعلّم عليها إنها متحوّلتش. عادي تبعتها تاني لو ده اللي انت عايزه. أمثلة: ${p.first}${p.more?` و ${p.more} غيرهم`:""}.`,
   mNoStorage:()=>`البراوزر ده مش هيحتفظ بالسجل بعد ما تقفل التاب. احفظ ملف السجل وحمّله تاني كل مرة.`,
   fWSwift:"كود السويفت لتحويلات المحافظ",
-  fWSwiftNote:"بيتستخدم لما ملف التسوية ميكونش فيه كود. سطر المحفظة بيتوجّه بالكود ده وعمود E بيفضل فاضي.",
-  mfTitle:"أو اكتب تحويلة بإيدك",
-  mfHint:"للتحويلة اللي مش ليها ملف تسوية — بتعدّي على نفس المراجعات ونفس الإجماليات ونفس السجل",
   mfKind:"التحويل إلى", mfKindAccount:"حساب بنكي", mfKindWallet:"محفظة موبايل",
   mfName:"اسم المستفيد", mfDest:"رقم الحساب أو المحفظة", mfBank:"البنك",
   mfMid:"رقم الـ MID (لملف التوزيع)", mfStore:"اسم المتجر (اختياري)",
@@ -417,7 +381,7 @@ function ledgerRecord(){
   // transactions are all present in the current one was such a step: drop it.
   const idSet=new Set(ids);
   state.ledger.batches = state.ledger.batches.filter(b =>
-    !(b.session===SESSION && b.status==="pending" && b.ids.length<ids.length
+    !(b.session===SESSION && b.status==="pending" && !b.no && b.ids.length<ids.length
       && b.ids.every(id=>idSet.has(id))));
 
   const batch={
@@ -429,6 +393,7 @@ function ledgerRecord(){
     touched:new Date().toISOString(),
     marked:null
   };
+  if(state.resend.length) batch.resend=[...new Set(state.resend.map(r=>r.why))].join(", ");
   state.ledger.batches.push(batch);
   ledgerSave();
   return batch;
@@ -460,11 +425,13 @@ function setStatus(key,status){
   if(!b) return;
   b.status=status;
   b.marked=new Date().toISOString();
+  if(status==="transferred") state.done.add(key); else state.done.delete(key);
   ledgerSave();
   rebuild();
 }
 function forgetBatch(key){
   state.ledger.batches=state.ledger.batches.filter(b=>b.key!==key);
+  Resend.forget(key);
   ledgerSave();
   rebuild();
 }
@@ -628,7 +595,7 @@ function splitAmount(totalP, capP, mode){
 }
 
 /* ============ state ============ */
-const state = { files:[], manual:[], bank:[], bd:[], checks:[], totals:[0,0,0], nameOverrides:{}, bankPicks:{},
+const state = { files:[], manual:[], resend:[], done:new Set(), typedNo:null, given:{}, tab:"ledger", dateTouched:false, bank:[], bd:[], checks:[], totals:[0,0,0], nameOverrides:{}, bankPicks:{},
                 ledger:{batches:[]}, batch:null, repeats:[] };
 
 /* ============ reading a workbook ============ */
@@ -722,6 +689,8 @@ async function readWorkbook(sheets, fileName){
 
 /* Uploaded files plus anything typed by hand, in one list. */
 function allSources(){
+  // A resend goes out alone: whatever else is loaded waits until it is finished or cancelled.
+  if(state.resend.length) return [Resend.file()];
   const list=state.files.filter(f=>f.ok);
   const m=(typeof manualFile==="function") ? manualFile() : null;
   return m ? list.concat([m]) : list;
@@ -768,7 +737,7 @@ function rebuild(){
   const seenAmt=new Map();
   for(const r of rows){
     const dest = r.isWallet ? "W|"+r.wallet : r.acct;
-    if(!dest || r.amountP<=0) continue;
+    if(!dest || r.amountP<=0 || r.root) continue;
     const k=dest+"|"+r.amountP;
     if(seenAmt.has(k)){
       const f=seenAmt.get(k);
@@ -804,7 +773,7 @@ function rebuild(){
     }else if(needBank && !r.bankName) checks.push(["block","mNoBank",who]);
     if(r.amountP<0) checks.push(["block","mNegative",{...who,amount:P.fmt(r.amountP)}]);
     if(r.amountP===0) checks.push(["warn","mZero",who]);
-    if(r.payout && r.payout.toLowerCase()!=="bankaccount" && !r.isWallet)
+    if(r.payout && !/^bank\s*account$/i.test(r.payout) && !r.isWallet)
       checks.push(["warn","mPayout",{...who,payout:r.payout}]);
     // The Breakdown sheet deducts the per-transaction fees but not the flat ACH fee,
     // which is charged once per request, so that fee is removed before comparing.
@@ -831,12 +800,16 @@ function rebuild(){
   const groups=new Map();
   for(const r of live){
     const base = r.isWallet ? "W|"+r.wallet : r.acct;
-    const key = group==="account" ? base : base+"||"+r.mid;
+    // Each resent transfer stays its own record.
+    const key = r.root ? base+"||"+r.root : group==="account" ? base : base+"||"+r.mid;
     if(!groups.has(key)) groups.set(key,{acct:r.acct,holder:r.holder,acctRaw:r.acctRaw,swift:r.swift,
       isWallet:r.isWallet,wallet:r.wallet,walletSwift:r.walletSwift,
-      bankName:r.bankName,bankCanon:r.bankCanon,bankHow:r.bankHow,totalP:0,mids:new Set(),srcs:new Set()});
+      bankName:r.bankName,bankCanon:r.bankCanon,bankHow:r.bankHow,totalP:0,mids:new Set(),srcs:new Set(),
+      root:r.root||"",tx:new Set(),byMid:new Map()});
     const g=groups.get(key);
     g.totalP+=r.amountP; g.mids.add(r.mid); g.srcs.add(r.source);
+    for(const id of (r.tx||r.trxIds||[])) g.tx.add(id);
+    const m=g.byMid.get(r.mid)||{mid:r.mid,store:r.store,amountP:0}; m.amountP+=r.amountP; g.byMid.set(r.mid,m);
   }
   const bank=[];
   for(const g of groups.values()){
@@ -854,7 +827,8 @@ function rebuild(){
       bankName:  g.isWallet ? "" : (needBank ? g.bankCanon : ""),
       bankRaw:   g.bankName, bankHow:g.bankHow,
       amountP:amt,
-      part:i+1, parts:parts.length, totalP:g.totalP, mids:[...g.mids], srcs:[...g.srcs]
+      part:i+1, parts:parts.length, root:g.root, tx:[...g.tx], byMid:[...g.byMid.values()],
+      swiftRaw:g.isWallet?g.walletSwift:g.swift, totalP:g.totalP, mids:[...g.mids], srcs:[...g.srcs]
     }));
     const label = g.isWallet ? g.wallet : g.acctRaw;
     const who2 = g.isWallet ? (shownName||g.wallet) : shownName;
@@ -901,6 +875,8 @@ function rebuild(){
   // --- the ledger: record this upload, then hold it against everything seen before
   const batch = ledgerRecord();
   state.batch = batch;
+  if(batch) Resend.keep(batch, state.bank);
+  for(const r of state.resend) checks.push(...Resend.checks(r));
   const repeats = batch ? ledgerCheck(batch.key) : [];
   state.repeats = repeats;
 
@@ -918,7 +894,10 @@ function rebuild(){
                   first:h.shared.slice(0,3).join(", "), more:Math.max(0,h.shared.length-3),
                   total:P.fmt(b.totalP||0)};
     params.self = !!h.self;
-    if(b.status==="transferred")
+    if(h.self && b.status==="transferred" && state.done.has(b.key))
+      // Marked a moment ago, in this window: finished, not a mistake.
+      checks.unshift(["pass","mDone",{}]);
+    else if(b.status==="transferred")
       // Money has already gone out against these transactions. This one stops the file.
       checks.unshift(["block", h.self ? "mSamePaid" : "mRepeatPaid", params]);
     else if(b.status==="not")
@@ -928,7 +907,7 @@ function rebuild(){
   }
   if(repeats.length){
     // The pass line is no longer the whole story once a repeat is on the table.
-    const i=checks.findIndex(c=>c[0]==="pass");
+    const i=checks.findIndex(c=>c[0]==="pass" && c[1]!=="mDone");
     if(i>=0 && repeats.some(h=>h.batch.status==="transferred")) checks.splice(i,1);
     state.checks=checks;
   }
@@ -1076,7 +1055,8 @@ function applyLang(lang){
   d.setAttribute("lang",lang);
   d.setAttribute("dir",t("dir"));
   document.querySelectorAll("[data-t]").forEach(n=>{ n.textContent = t(n.dataset.t); });
-  document.querySelectorAll("[data-th]").forEach(n=>{ n.innerHTML = t(n.dataset.th); });
+  document.querySelectorAll("[data-ta]").forEach(n=>{ n.setAttribute("aria-label",t(n.dataset.ta)); });
+  document.querySelectorAll("[data-tp]").forEach(n=>{ n.placeholder=t(n.dataset.tp); n.setAttribute("aria-label",t(n.dataset.tp)); });
   fillBankPicker();
   el("langLabel").textContent = t("otherLabel");
   el("langFull").textContent  = t("other");
@@ -1103,10 +1083,15 @@ function render(){
   const needsPick=state.checks.some(c=>c[0]==="pick");
   const proof=el("proof"), verdict=el("verdict");
   proof.className="proof"+(okFiles.length?"":" idle");
+  const done=!!state.batch && state.batch.status==="transferred" && state.done.has(state.batch.key);
   if(!okFiles.length) verdict.textContent=t("vIdle");
   else if(needsPick){ proof.classList.add("out"); verdict.textContent=t("vPick"); }
   else if(hasBlock){ proof.classList.add("out"); verdict.textContent=t("vBlock"); }
-  else{ proof.classList.add("tied"); verdict.textContent=t("vTied"); }
+  else{ proof.classList.add("tied"); verdict.textContent=t(done?"vDone":"vTied"); }
+
+  syncNo();
+  renderCurrent(okFiles.length);
+  Resend.bar();
 
   renderChecks();
   renderBank();
@@ -1115,19 +1100,36 @@ function render(){
   renderLedger();
   renderSplitExample();
 
-  const ready=state.bank.length>0 && !hasBlock;
+  const ready=state.bank.length>0 && !hasBlock && !done;
   el("dl-bank").disabled=!ready;
   el("dl-bd").disabled=!ready;
   el("fn-bank").textContent=ready?bankFileName():"—";
   el("fn-bd").textContent=ready?bdFileName():"—";
 }
 
+/* The batch on screen: its status, and the two buttons that decide it. */
+function renderCurrent(any){
+  const b=state.batch, st=b?b.status:"";
+  el("cur-st").className="st "+(b?st:"not");
+  el("cur-st").textContent=b?t({pending:"stPending",transferred:"stTransferred",not:"stNot"}[st]||"stPending"):"—";
+  el("cur-info").textContent=b?`${P.fmt(b.totalP)} · ${t("trxN",{n:b.n})}`:"—";
+  el("cur-yes").disabled=!b||st==="transferred";
+  el("cur-no").disabled=!b||st==="not";
+  el("new-batch").hidden=!any&&!state.files.length;
+  resetNewBatch();
+}
+const PANES=["bank","bd","log","ledger"];
+function showTab(id){
+  state.tab=id;
+  for(const p of PANES){ el("pane-"+p).hidden=p!==id; el("tab-"+p).setAttribute("aria-selected",String(p===id)); el("tab-"+p).tabIndex=p===id?0:-1; }
+}
+
 function renderChecks(){
   const c=el("checks");
-  if(!state.checks.length){ c.innerHTML=`<div class="card empty">${esc(t("checksEmpty"))}</div>`; return; }
+  if(!state.checks.length){ c.innerHTML=""; return; }
   const order={block:0,pick:0,warn:1,pass:2,info:3};
   const label={block:"lvBlock",pick:"lvPick",warn:"lvWarn",info:"lvInfo",pass:"lvPass"};
-  c.innerHTML=[...state.checks].sort((a,b)=>order[a[0]]-order[b[0]]).map(([lvl,key,params])=>{
+  const line=([lvl,key,params])=>{
     const text=esc(t(key,params));
     if(lvl==="pick"){
       const opts=BANK_LIST.map(b=>`<option value="${esc(b)}">${esc(b)}</option>`).join("");
@@ -1135,7 +1137,13 @@ function renderChecks(){
         <select class="bankpick" data-key="${esc(params.pickKey)}"><option value="">${esc(t("pickPlaceholder"))}</option>${opts}</select></span></div>`;
     }
     return `<div class="chk ${lvl}"><span class="bar"></span><b>${esc(t(label[lvl]))}</b><span>${text}</span></div>`;
-  }).join("");
+  };
+  // What needs a person stays open; the rest folds into one line.
+  const sorted=[...state.checks].sort((a,b)=>order[a[0]]-order[b[0]]);
+  const quiet=c=>(c[0]==="info"||c[0]==="pass")&&c[1]!=="mResend"&&c[1]!=="mDone", was=c.querySelector("details.notes"), open=!!was&&was.open;
+  const notes=sorted.filter(quiet);
+  c.innerHTML=sorted.filter(x=>!quiet(x)).map(line).join("")
+    +(notes.length?`<details class="notes"${open?" open":""}><summary>${esc(t("notes",{n:notes.length}))}</summary>${notes.map(line).join("")}</details>`:"");
   c.querySelectorAll(".bankpick").forEach(sel=>sel.onchange=()=>{
     if(sel.value) state.bankPicks[sel.dataset.key]=sel.value;
     else delete state.bankPicks[sel.dataset.key];
@@ -1145,6 +1153,7 @@ function renderChecks(){
 
 function renderBank(){
   const pb=el("prev-bank");
+  el("c-bank").textContent=state.bank.length||"";
   if(!state.bank.length){ pb.innerHTML=`<div class="empty">${esc(t("noRecords"))}</div>`; return; }
   const reason=esc(el("reason").value), blank=esc(t("empty"));
   const heads=["hName","hAcct","hCard","hWallet","hBank","hSwift","hAmount","hReason","hBanks"];
@@ -1182,6 +1191,7 @@ function renderBank(){
 
 function renderBd(){
   const pd=el("prev-bd");
+  el("c-bd").textContent=state.bd.length||"";
   if(!state.bd.length){ pd.innerHTML=`<div class="empty">${esc(t("noRecords"))}</div>`; return; }
   pd.innerHTML=`<div class="tbl-wrap grid-ltr"><table><thead><tr>
       <th style="width:22%">${esc(t("hMid"))}</th><th>${esc(t("hStore"))}</th>
@@ -1214,7 +1224,8 @@ const LOG_KEYS=["hMid","hStore","hCount","hGross","hSettled","hExtra","hTransfer
 const LOG_HEADERS_EN=["MID","Store Name","Count of TRX","Amount","Settled amount","Extra fee",
                       "Transfer fee","Vat","Transferred amount","Date","Agent"];
 
-const logRows = () => allSources().flatMap(f=>f.rows);
+/* A resend is the same request, already logged once: it adds no row. */
+const logRows = () => allSources().flatMap(f=>f.rows).filter(r=>!r.root);
 function logDate(){
   const v=el("tdate").value;
   const d=v?new Date(v+"T00:00:00"):new Date();
@@ -1257,6 +1268,7 @@ function renderLog(){
   if(window.Tracker) Tracker.render();
   const rows=logRows(), box=el("prev-log");
   el("copy-log").disabled = rows.length===0;
+  el("c-log").textContent=rows.length||"";
   el("fn-log").textContent = rows.length ? t("logCols",{n:rows.length}) : "—";
   if(!rows.length){ box.innerHTML=`<div class="empty">${esc(t("noRequests"))}</div>`; return; }
   const date=esc(logDate()), agent=esc(el("agent").value.trim());
@@ -1278,17 +1290,25 @@ function renderLog(){
         <td></td><td></td></tr></tfoot></table></div>`;
 }
 
-/* ============ the ledger table ============ */
+/* ============ the ledger table ============
+   A row leaves the list two weeks after it was recorded or decided. The ledger itself
+   keeps its transaction ids, so an old payment uploaded again is still stopped, and
+   the row it clashes with comes back on screen.                                      */
+const SHOW_DAYS=14;
+function ledgerShown(){
+  const from=Date.now()-SHOW_DAYS*864e5, hit=new Set((state.repeats||[]).map(h=>h.batch.key));
+  if(state.batch) hit.add(state.batch.key);
+  return state.ledger.batches.filter(b=>hit.has(b.key) || !(Date.parse(b.marked||b.seen)<from));
+}
 function renderLedger(){
-  const box=el("prev-ledger"), rows=[...state.ledger.batches].reverse();
-  const txTotal=state.ledger.batches.reduce((n,b)=>n+(b.n||0),0);
-  el("fn-ledger").textContent = rows.length ? t("ledgerCount",{n:rows.length,tx:txTotal}) : "—";
+  const box=el("prev-ledger"), rows=ledgerShown().reverse();
+  el("c-ledger").textContent = rows.length||"";
   if(!rows.length){ box.innerHTML=`<div class="empty">${esc(t("ledgerEmpty"))}</div>`; return; }
 
   const stLabel={pending:"stPending",transferred:"stTransferred",not:"stNot"};
   const hereKey=state.batch&&state.batch.key;
   box.innerHTML=`<div class="tbl-wrap"><table><thead><tr>
-      <th>${esc(t("colWhen"))}</th><th>${esc(t("colFiles"))}</th>
+      <th>${esc(t("colWhen"))}</th><th>${esc(t("colBatch"))}</th><th>${esc(t("colFiles"))}</th>
       <th style="text-align:right">${esc(t("colTx"))}</th>
       <th style="text-align:right">${esc(t("colAmount"))}</th>
       <th>${esc(t("colStatus"))}</th><th></th></tr></thead><tbody>`
@@ -1298,6 +1318,7 @@ function renderLedger(){
         const files=(b.files||[]).join(", ");
         return `<tr class="${here?"here":""}">
           <td class="m">${esc(when)}${here?`<span class="hererow">${esc(t("thisUpload"))}</span>`:""}</td>
+          <td class="m">${b.no?"B"+b.no:"—"}</td>
           <td><span class="fl" title="${esc(files)}">${esc(files)}</span></td>
           <td class="num">${b.n||0}</td>
           <td class="num">${P.fmt(b.totalP||0)}</td>
@@ -1305,6 +1326,7 @@ function renderLedger(){
           <td><div class="acts">
             <button class="act go"  data-k="${esc(b.key)}" data-s="transferred" ${b.status==="transferred"?"disabled":""}>${esc(t("btnTransferred"))}</button>
             <button class="act no"  data-k="${esc(b.key)}" data-s="not"         ${b.status==="not"?"disabled":""}>${esc(t("btnNot"))}</button>
+            <button class="act" data-k="${esc(b.key)}" data-s="resend">${esc(t("btnResend"))}</button>
             <button class="act del" data-k="${esc(b.key)}" data-s="forget">${esc(t("btnForget"))}</button>
           </div></td></tr>`;
       }).join("")
@@ -1312,7 +1334,7 @@ function renderLedger(){
 
   box.querySelectorAll(".act").forEach(btn=>btn.onclick=()=>{
     const k=btn.dataset.k, act=btn.dataset.s;
-    if(act==="forget") forgetBatch(k); else setStatus(k,act);
+    if(act==="forget") forgetBatch(k); else if(act==="resend") Resend.open(k); else setStatus(k,act);
   });
 }
 
@@ -1325,9 +1347,40 @@ function dateTag(){
   const mo=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getMonth()];
   return `${String(d.getDate()).padStart(2,"0")}_${mo}_${d.getFullYear()}`;
 }
+/* ---- the batch number counts by itself ----
+   A number is taken when the bank file is downloaded, and stays with that upload.
+   The next upload of the same transfer date gets the next number; a new date starts
+   at 1. Typing a number overrides it, and the count goes on from there.            */
+const NO_MAX=99;
+const noKey = () => state.batch ? state.batch.key : allSources().map(f=>f.id||f.name).join("|");
+const taken = () => state.batch || state.given[noKey()];
+function autoNo(){
+  const day=el("tdate").value, mine=taken();
+  if(mine && mine.no && mine.day===day) return mine.no;
+  if(state.typedNo && state.typedNo.day===day) return state.typedNo.n;
+  const used=state.ledger.batches.concat(Object.values(state.given)).filter(b=>b.no && b.day===day).map(b=>b.no);
+  return Math.min(NO_MAX, Math.max(0,...used)+1);
+}
+function syncNo(){
+  const box=el("batch");
+  if(document.activeElement===box && box.value==="") return;      // being retyped
+  const n=String(autoNo()); if(box.value!==n) box.value=n;
+}
+function typeNo(){
+  const n=parseInt(el("batch").value,10);
+  if(!(n>=1)) return;
+  const day=el("tdate").value, no=Math.min(NO_MAX,n), mine=taken();
+  if(mine && mine.no && mine.day===day){ mine.no=no; ledgerSave(); } else state.typedNo={day,n:no};
+  render();
+}
+function takeNo(){
+  const no=autoNo(), day=el("tdate").value;
+  if(state.batch) Object.assign(state.batch,{no,day}); else state.given[noKey()]={no,day};
+  state.typedNo=null; ledgerSave(); render();
+}
 function bankFileName(){
-  const n=Math.max(1,Math.min(20,parseInt(el("batch").value,10)||1));
-  return `B${n}_IPN_${dateTag()}_Batch_${WORDS[n]}.xlsx`;
+  const n=autoNo();
+  return `B${n}_IPN_${dateTag()}_Batch_${WORDS[n]||n}.xlsx`;
 }
 function bdFileName(){
   const stores=[...new Set(state.bd.map(r=>r.store).filter(Boolean))];
@@ -1487,7 +1540,25 @@ function saveBytes(bytes,name){
   a.href=url; a.download=name; document.body.appendChild(a); a.click();
   a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-function downloadBank(){ saveBytes(buildBankWorkbook(state.bank,el("reason").value), bankFileName()); }
+function downloadBank(){
+  saveBytes(buildBankWorkbook(state.bank,el("reason").value), bankFileName());
+  takeNo();
+  if(state.resend.length && window.KFO && KFO.log)
+    KFO.log("Resend", state.resend.map(r=>`${r.why} · ${r.name} · ${P.fmt(r.amountP)}`).join(" | "));
+}
+
+/* ============ starting the next batch ============ */
+let newSure=false;
+function resetNewBatch(){ newSure=false; el("new-batch").textContent=t("newBatch"); }
+function startNewBatch(){
+  // After a resend, files that were waiting come back.
+  if(state.resend.length && state.files.length){ state.resend=[]; state.typedNo=null; rebuild(); return; }
+  const left=window.Tracker ? Tracker.left() : 0;
+  if(left && !newSure){ newSure=true; el("new-batch").textContent=t("newBatchSure",{n:left}); return; }
+  Object.assign(state,{files:[],manual:[],resend:[],nameOverrides:{},typedNo:null});
+  if(window.Tracker) Tracker.clear();
+  renderFiles(); renderManual(); showTab("ledger"); rebuild();
+}
 
 /* ============ writing the breakdown ============ */
 function sheetFrom(cells,widths){
@@ -1523,6 +1594,8 @@ const slot=UP.slot(el("drop"),{
 function addFiles(list){
   const incoming=[...list].filter(f=>/\.xlsx?$/i.test(f.name));
   if(!incoming.length) return;
+  // Left open overnight: a fresh start uses today's date unless one was chosen.
+  if(!state.dateTouched && !allSources().length) setToday();
   slot.queue(incoming);
   return reading=reading.then(()=>readBatch(incoming));
 }
@@ -1543,7 +1616,7 @@ async function readBatch(incoming){
         : e.message==="noRows" ? {errKey:"errNoRows"} : {error:e})});
     }
   }
-  renderFiles(); rebuild();
+  renderFiles(); showTab("bank"); rebuild();
   if(window.Tracker) Tracker.onUpload();
 }
 function renderFiles(){
@@ -1553,13 +1626,32 @@ function renderFiles(){
 }
 
 /* ============ wiring ============ */
-["cap","wcap","wswift","grouping","splitmode","routing","banklist","reason","tdate","batch"].forEach(id=>{
+["cap","wcap","wswift","grouping","splitmode","routing","banklist","reason","tdate"].forEach(id=>{
   el(id).addEventListener("change",rebuild);
 });
 ["cap","wcap"].forEach(id=>el(id).addEventListener("blur",e=>{
   const p=P.from(e.target.value); e.target.value=p?P.fmt(p):"3,000,000.00"; rebuild();
 }));
 el("reason").addEventListener("input",render);
+el("tdate").addEventListener("change",()=>{ state.dateTouched=true; });
+el("batch").addEventListener("input",typeNo);
+el("batch").addEventListener("blur",render);
+el("cur-yes").onclick=()=>state.batch&&setStatus(state.batch.key,"transferred");
+el("cur-no").onclick=()=>state.batch&&setStatus(state.batch.key,"not");
+el("new-batch").onclick=startNewBatch;
+el("m-open").onclick=()=>{ const m=el("manual"); m.hidden=!m.hidden; el("m-open").setAttribute("aria-expanded",String(!m.hidden)); if(!m.hidden) el("m-name").focus(); };
+PANES.forEach(p=>{
+  el("tab-"+p).onclick=()=>showTab(p);
+  el("tab-"+p).addEventListener("keydown",e=>{
+    const step={ArrowRight:1,ArrowLeft:-1}[e.key]; if(!step) return;
+    const dir=document.documentElement.dir==="rtl"?-step:step, n=PANES[(PANES.indexOf(p)+dir+PANES.length)%PANES.length];
+    showTab(n); el("tab-"+n).focus();
+  });
+});
+/* A dialog closes with its ×, Esc, the phone's back button, or a press outside it. */
+function wireDialog(d,x){ x.onclick=()=>d.close(); d.addEventListener("click",e=>{ if(e.target===d) d.close(); }); }
+el("rulesBtn").onclick=()=>el("rules").showModal();
+wireDialog(el("rules"),el("rules-x"));
 ["agent","datefmt","loghdr"].forEach(id=>{
   el(id).addEventListener("change",renderLog);
   el(id).addEventListener("input",renderLog);
@@ -1587,12 +1679,15 @@ el("ledger-file").onchange=async e=>{
 el("themeBtn").onclick=()=>applyTheme(currentTheme()==="dark"?"light":"dark");
 el("langBtn").onclick=()=>applyLang(LANG==="en"?"ar":"en");
 
-(function init(){
-  state.ledger=ledgerLoad();
+function setToday(){
   const d=new Date();
   el("tdate").value=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+}
+/* Called by js/resend.js once it is there. */
+function start(){
+  state.ledger=ledgerLoad();
+  setToday(); showTab("ledger");
   const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
   applyTheme(prefersDark?"dark":"light");
   applyLang("en");
-})();
-
+}
