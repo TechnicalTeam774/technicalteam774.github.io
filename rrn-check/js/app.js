@@ -1,7 +1,6 @@
 
 const $=i=>document.getElementById(i);
 const CH={pos:{name:'POS',accent:'var(--pos)'},ecom:{name:'E-Commerce',accent:'var(--ecom)'}};
-let FST={bad:true,ok:true,unk:true};
 let ch='pos', DB={pos:{files:{}},ecom:{files:{}}}, IX={pos:null,ecom:null}, FL={pos:null,ecom:null}, TX={pos:null,ecom:null}, RES=[], CORR=[];
 /* each channel's last result, so POS and Online are always shown apart and side by side */
 let RESC={pos:null,ecom:null};
@@ -324,7 +323,7 @@ async function addFlags(file){
  if(FL[other]&&(IX[other]||index(other)).count)await run(other);else{RESC[other]=null;}
  await run(ch);
  chStrip();
- if(window.RV)RV.flagsAdded();}                                     /* keep every flag; a re-upload adds only new ones */                                     /* keep every flag; a re-upload adds only new ones */
+ if(window.RV)RV.flagsAdded();}                                     /* keep every flag; a re-upload adds only new ones */
 async function addTX(file){
  const lbl=$('ctC'); lbl.textContent='Reading \u2026';
  let d;try{d=await read(file,SLOT.C);}catch(e){lbl.textContent=CH[ch].name;if(e.code!=='cancelled')console.error('read failed:',file.name,e);return;}
@@ -343,7 +342,7 @@ function paintC(){
  kpis('kC',[['Transactions',plain(X.parsed.length)],['With an RRN',plain(wr)],
   ['Distinct RRNs',plain(new Set(X.parsed.filter(r=>r.rrn).map(r=>r.rrn)).size)],
   ['Merchants',plain(new Set(X.parsed.map(r=>r.mid).filter(Boolean)).size)]]);
- $('lC').innerHTML='<div class="flist"><div class="frow"><span class="nm">'+esc(X.name)+'</span><span class="mt num">'+plain(X.rows.length)+'</span><button class="x" id="xc" title="Remove">&times;</button></div></div>';
+ $('lC').innerHTML='<div class="flist"><div class="frow2"><span class="nm">'+esc(X.name)+'</span><span class="mt num">'+plain(X.rows.length)+'</span><button class="x" id="xc" title="Remove">&times;</button></div></div>';
  $('xc').onclick=()=>{TX[ch]=null;CORR=[];paintC();};}
 function fixFlags(){
  const F=FL[ch],X=TX[ch];
@@ -369,7 +368,7 @@ function drawFix(){
  const cls={diff:'bad',same:'ok',none:'unk'};
  $('ftb').innerHTML=show.length?show.slice(0,400).map(r=>
   '<tr><td class="num">'+esc(r.rrn)+'</td>'+
-  '<td><span class="pill '+cls[r.st]+'"><i></i>'+lab[r.st]+'</span></td>'+
+  '<td><span class="stat '+cls[r.st]+'"><i></i>'+lab[r.st]+'</span></td>'+
   '<td class="num '+(r.st==='diff'?'was':'')+'">'+esc(r.ftx)+'</td><td class="num">'+esc(r.fmid)+'</td><td>'+esc(r.fstore)+'</td>'+
   '<td class="arrow">&rarr;</td>'+
   '<td class="num '+(r.st==='diff'?'now':'')+'">'+esc(r.ctx)+'</td><td class="num">'+esc(r.cmid)+'</td><td>'+esc(r.cstore)+'</td>'+
@@ -420,119 +419,13 @@ async function run(c){
   return{...f,st:hit?'ok':(solid.has(f.date)?'bad':'unk'),how,authOk:!!authOk,byRRN:!!(hit&&how[0]==='RRN'),
    sdate:hit?hit[8]:'',bdate:hit?hit[10]:'',batch:hit?hit[5]:'',term:hit?hit[6]:'',
    net:hit?hit[9]:null,sauth:hit?hit[4]:'',srrn:hit?hit[11]:''};});
+ const same=!!(RESC[c]&&RESC[c].F===F&&RES===RESC[c].rows);   /* new statements, same flags: keep the filters in use */
  RESC[c]={F:F,rows:out,stale:false};
  if(c!==ch){chStrip();return;}
  RES=out;
- const ms=[...new Set(RES.map(r=>r.date&&r.date.slice(0,7)).filter(Boolean))].sort();
- $('mfilt').innerHTML='<option value="all">All months</option>'+ms.map(m=>'<option value="'+esc(m)+'">'+MF[+m.slice(5,7)-1]+' '+m.slice(0,4)+'</option>').join('');
- const mers=[...new Set(RES.map(r=>r.store).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
- $('merch').innerHTML='<option value="all">All merchants ('+plain(mers.length)+')</option>'+
-  mers.map(m=>'<option value="'+esc(m)+'">'+esc(m)+'</option>').join('');
- FST={bad:true,ok:true,unk:true};$('minAmt').value='';$('how').value='all';$('merch').value='all';$('seenf').value='all';
- gaps();draw();$('res').hidden=false;paintTabs();toggleSrc(false);chStrip();
+ openResults(same);
+ paintTabs();if(!same)toggleSrc(false);
  if(window.RV)RV.results(ch);}
-/* POS and Online, side by side: what this flags file says for each, new rows apart */
-function tally(rows){
- const t={n:0,a:0,nw:0,ok:[0,0],bad:[0,0],unk:[0,0],nwok:0,nwbad:0,nwunk:0};
- for(const r of rows){t.n++;t.a+=r.a||0;t[r.st][0]++;t[r.st][1]+=r.a||0;
-  if(r.seen===null){t.nw++;t['nw'+r.st]++;}}
- return t;}
-function chStrip(){
- const el=$('chsum');if(!el)return;
- const any=FL.pos||FL.ecom;if(!any){el.innerHTML='';return;}
- el.innerHTML=['pos','ecom'].map(c=>{
-  const F=FL[c],R=RESC[c],on=c===ch?' on':'';
-  const head='<div class="chh"><b>'+(c==='pos'?'POS \u00b7 acc 120':'Online \u00b7 acc 73')+'</b>'+(on?'<span class="chon">showing</span>':'<span class="chgo">open</span>')+'</div>';
-  if(!F)return '<button type="button" class="chc'+on+'" data-ch="'+c+'">'+head+'<div class="chz">No '+CH[c].name+' rows in this flags file.</div></button>';
-  if(!R||R.F!==F)return '<button type="button" class="chc'+on+'" data-ch="'+c+'">'+head+'<div class="chz">'+plain(F.parsed.length)+' rows \u00b7 '+((IX[c]||{}).count?'open this tab to check them':'no '+CH[c].name+' statements loaded yet')+'</div></button>';
-  const t=tally(R.rows),known=R.rows.some(r=>r.seen!==undefined);
-  return '<button type="button" class="chc'+on+'" data-ch="'+c+'">'+head+
-   '<div class="chr"><span>Rows in file</span><b class="num">'+plain(t.n)+'</b></div>'+
-   (known?'<div class="chr"><span>New this upload</span><b class="num">'+plain(t.nw)+'</b></div>':'')+
-   '<div class="chr bad"><span>Still owed</span><b class="num">'+plain(t.bad[0])+' \u00b7 EGP '+money(t.bad[1])+'</b></div>'+
-   '<div class="chr ok"><span>Already settled</span><b class="num">'+plain(t.ok[0])+' \u00b7 EGP '+money(t.ok[1])+'</b></div>'+
-   '<div class="chr unk"><span>Can\u2019t judge yet</span><b class="num">'+plain(t.unk[0])+' \u00b7 EGP '+money(t.unk[1])+'</b></div>'+
-   (known&&t.nw?'<div class="chn">New: '+plain(t.nwok)+' settled \u00b7 '+plain(t.nwbad)+' owed \u00b7 '+plain(t.nwunk)+' can\u2019t judge</div>':'')+
-   (R.stale?'<div class="chn">Statements changed. Open this tab to refresh.</div>':'')+
-   '</button>';}).join('');
- el.querySelectorAll('.chc').forEach(b=>b.addEventListener('click',()=>{
-  if(b.dataset.ch===ch)return;
-  const t=document.querySelector('.tab[data-ch="'+b.dataset.ch+'"]');if(t)t.click();}));}
-const seenTxt=r=>r.seen===undefined?'':(r.seen===null?'New':'Seen '+pretty(r.seen.first)+(r.seen.prev?' \u00b7 was '+r.seen.prev:''));
-/* the tab's last result, without reading every statement again */
-function showSaved(){
- RES=RESC[ch].rows;
- const ms=[...new Set(RES.map(r=>r.date&&r.date.slice(0,7)).filter(Boolean))].sort();
- $('mfilt').innerHTML='<option value="all">All months</option>'+ms.map(m=>'<option value="'+esc(m)+'">'+MF[+m.slice(5,7)-1]+' '+m.slice(0,4)+'</option>').join('');
- const mers=[...new Set(RES.map(r=>r.store).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
- $('merch').innerHTML='<option value="all">All merchants ('+plain(mers.length)+')</option>'+
-  mers.map(m=>'<option value="'+esc(m)+'">'+esc(m)+'</option>').join('');
- FST={bad:true,ok:true,unk:true};$('minAmt').value='';$('how').value='all';$('merch').value='all';$('seenf').value='all';
- gaps();draw();$('res').hidden=false;chStrip();}
-function gaps(){
- const need={};
- for(const r of RES)if(r.st==='unk'&&r.date)need[r.date]=(need[r.date]||0)+(r.a||0);
- const ks=Object.keys(need).sort();
- if(!ks.length){$('gap').innerHTML='';return;}
- const tot=ks.reduce((s,k)=>s+need[k],0),SHOW=8,rest=ks.length-SHOW;
- const chip=k=>'<span class="chip">'+pretty(k)+' <b class="num">'+money(need[k])+'</b></span>';
- $('gap').innerHTML='<div class="alert"><h3>'+plain(ks.length)+' date'+(ks.length>1?'s':'')+' cannot be checked yet</h3>'+
-  '<p>No merchant statement is loaded for '+(ks.length>1?'these dates':'this date')+', so EGP '+money(tot)+
-  ' is still undecided. Add the statement files for '+(ks.length>1?'them':'it')+' and the result updates on its own.</p>'+
-  '<div class="chips">'+ks.slice(0,SHOW).map(chip).join('')+'</div>'+
-  (rest>0?'<div class="chips hid" id="gapmore">'+ks.slice(SHOW).map(chip).join('')+'</div>'+
-    '<button class="morebtn" id="gaptog" type="button">Show the other '+plain(rest)+'</button>':'')+
-  '</div>';
- const t=$('gaptog');
- if(t)t.onclick=()=>{const m=$('gapmore'),h=m.classList.toggle('hid');
-  t.textContent=h?('Show the other '+plain(rest)):'Show fewer';};}
-function draw(){
- const mf=$('mfilt').value,q=$('q').value.trim().toLowerCase();
- const mv=$('merch').value,hw=$('how').value;
- const minA=parseFloat($('minAmt').value),sf=$('seenf').value;
- const base=mf==='all'?RES:RES.filter(r=>r.date&&r.date.slice(0,7)===mf);
- const sum=c=>{const x=base.filter(r=>r.st===c);return[x.length,x.reduce((s,r)=>s+(r.a||0),0)];};
- const [on,oa]=sum('ok'),[bn,ba]=sum('bad'),[un,ua]=sum('unk');
- const byr=base.filter(r=>r.st==='ok'&&r.byRRN).length;
- $('bands').innerHTML=
-  '<div class="vc owed"><h3>Still owed to us</h3>'+
-   '<div class="amt num">EGP '+money(ba)+'</div><div class="cnt num">'+plain(bn)+' flag'+(bn===1?'':'s')+'</div>'+
-   '<p class="note">Not in any statement you have loaded. This is the list to send to the bank.</p></div>'+
-  '<div class="vc settled"><h3>Already settled</h3>'+
-   '<div class="amt num">EGP '+money(oa)+'</div><div class="cnt num">'+plain(on)+' flag'+(on===1?'':'s')+'</div>'+
-   '<p class="note">'+plain(byr)+' of these matched on RRN, which never repeats. Keep them out of your submission.</p></div>'+
-  '<div class="vc open"><h3>Can’t judge yet</h3>'+
-   '<div class="amt num">EGP '+money(ua)+'</div><div class="cnt num">'+plain(un)+' flag'+(un===1?'':'s')+'</div>'+
-   '<p class="note">No statement is loaded for those dates. Add them and these resolve themselves.</p></div>';
- $('nBad').textContent=plain(bn);$('nOk').textContent=plain(on);$('nUnk').textContent=plain(un);
- document.querySelectorAll('.pill').forEach(p=>p.classList.toggle('on',!!FST[p.dataset.st]));
-
- const show=base.filter(r=>{
-  if(!FST[r.st])return false;
-  if(mv!=='all'&&r.store!==mv)return false;
-  if(hw!=='all'){
-   if(hw==='none'){if(r.how.length)return false;}
-   else if(r.how[0]!==hw)return false;}
-  if(!isNaN(minA)&&(r.a||0)<minA)return false;
-  if(sf==='new'&&r.seen!==null)return false;
-  if(sf==='seen'&&!r.seen)return false;
-  if(q&&![r.mid,r.store,r.mi,r.tx,r.card,String(r.a),r.auth,r.rrn].join(' ').toLowerCase().includes(q))return false;
-  return true;});
- const lab={ok:'Settled',bad:'Owed',unk:'Unknown'};
- $('tb').innerHTML=show.length?show.slice(0,400).map(r=>
-  '<tr><td><span class="stat '+r.st+'"><i></i>'+lab[r.st]+'</span></td>'+
-  '<td class="sn">'+(r.seen===null?'<span class="ev new">New</span>':r.seen?'<span class="s0">'+esc(seenTxt(r))+'</span>':'')+'</td>'+
-  '<td class="how">'+(r.how.length?r.how.map(h=>'<span class="ev '+(h==='RRN'?'rrn':'')+'">'+esc(h)+'</span>').join(''):'<span class="ev">no match</span>')+'</td>'+
-  '<td class="num">'+esc(r.rrn)+'</td><td class="nm2">'+esc(r.store)+'</td><td class="num">'+esc(r.mid)+'</td><td class="num">'+esc(r.tx)+'</td>'+
-  '<td class="num">'+pretty(r.date)+'</td><td class="r num">'+(r.a==null?'':money(r.a))+'</td>'+
-  '<td class="num">'+esc(r.card)+'</td><td class="num">'+esc(r.auth)+(r.st==='ok'&&!r.authOk&&r.sauth?'<div class="s">bank: '+esc(r.sauth)+'</div>':'')+'</td>'+
-  '<td class="num">'+(r.sdate?pretty(r.sdate)+(r.bdate&&r.bdate!==r.sdate?'<div class="s">batch '+pretty(r.bdate)+'</div>':''):'')+'</td>'+
-  '<td class="num">'+esc(r.batch)+'</td><td class="num">'+esc(r.term)+'</td><td class="r num">'+(r.net?money(r.net):'')+'</td></tr>').join('')
-  :'<tr><td colspan="15"><div class="empty">No flag matches these filters. Clear them to see everything again.</div></td></tr>';
- $('foot').textContent=show.length>400
-  ? 'Showing the first 400 of '+plain(show.length)+'. Download the result for the full list.'
-  : (show.length?plain(show.length)+' of '+plain(RES.length)+' flag'+(RES.length===1?'':'s')+' shown.':'');}
- $('lead').hidden=true;
 $('bDump').onclick=async()=>{
  const fs=Object.keys(DB[ch].files);
  if(!fs.length){alert('No '+CH[ch].name+' statements loaded yet. Add the files first.');return;}
@@ -596,21 +489,7 @@ $('bFix').onclick=()=>{
  XLSX.writeFile(wb,'Flag corrections '+CH[ch].name+' '+new Date().toISOString().slice(0,10)+'.xlsx');
  }catch(e){console.error(e);alert('Could not build the file. '+(e&&e.message?e.message:''));}};
 $('ffilt').onchange=drawFix;$('fq').oninput=drawFix;
-$('mfilt').onchange=draw;$('q').oninput=draw;$('merch').onchange=draw;
-$('how').onchange=draw;$('minAmt').oninput=draw;$('seenf').onchange=draw;
-document.querySelectorAll('.pill').forEach(p=>p.onclick=()=>{
- FST[p.dataset.st]=!FST[p.dataset.st];
- if(!FST.bad&&!FST.ok&&!FST.unk)FST={bad:true,ok:true,unk:true};
- draw();});
-$('bClear').onclick=()=>{
- FST={bad:true,ok:true,unk:true};
- $('mfilt').value='all';$('merch').value='all';$('how').value='all';
- $('minAmt').value='';$('q').value='';$('seenf').value='all';draw();};
-const fbar=$('fbar');
-if(window.IntersectionObserver&&fbar){
- const sent=document.createElement('div');fbar.parentNode.insertBefore(sent,fbar);
- new IntersectionObserver(([e])=>fbar.classList.toggle('stuck',!e.isIntersecting),{threshold:1})
-  .observe(sent);}
+wireResults();
 /* switch the screen to a channel without checking again (the caller checks) */
 function setTab(c){
  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.ch===c));

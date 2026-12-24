@@ -13,12 +13,12 @@
   var MAX = 300, busy = false;
 
   var box = document.createElement('section');
-  box.className = 'srcbar open'; box.id = 'msq';
+  box.className = 'srcbar open'; box.id = 'msq'; box.hidden = true;   /* opened by "Search statements" in the header (results-rrn.js) */
   box.innerHTML =
     '<div class="srchead" style="cursor:default"><h2>Search the merchant statements</h2>' +
     '<div class="srcsum">Is this transaction in the bank\'s statement? Fill any box — every filled box must match.</div></div>' +
     '<div class="srcbody" style="display:block">' +
-    '<div class="frow">' +
+    '<div class="sqrow">' +
     '<input type="text" id="sqCard" inputmode="numeric" autocomplete="off" placeholder="Card · first 6, last 4 or both" aria-label="Card number" style="flex:1;min-width:170px">' +
     '<input type="text" id="sqAuth" inputmode="numeric" autocomplete="off" placeholder="Auth code" aria-label="Auth code" style="width:120px">' +
     '<input type="text" id="sqRrn" inputmode="numeric" autocomplete="off" placeholder="RRN" aria-label="RRN" style="width:150px">' +
@@ -32,7 +32,7 @@
     '<div id="sqOut"></div></div>';
   var main = document.querySelector('main');
   main.insertBefore(box, main.firstChild);
-  box.style.marginTop = '22px';
+  box.style.margin = '0 0 12px';
 
   /** the boxes → what to look for; null + a reason when a box can't be read */
   function want() {

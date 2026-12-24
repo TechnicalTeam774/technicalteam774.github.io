@@ -19,7 +19,7 @@
   --owed:#A82F28;    --owedbg:#FAEAE8;
   --settled:#15724F; --settledbg:#E6F2EC;
   --open:#8A6514;    --openbg:#FBF2DE;
-  --focus:#0C7A58;
+  --focus:#0C7A58; --go:#0C7A58; --go2:#075C42; --ongo:#FFFFFF; --soft:#E3F1EB; --rail:#0A2F24;
   --r:6px;
   --up-surface:var(--card);--up-line:var(--rule);--up-line-2:color-mix(in srgb,var(--rule) 70%,var(--ink2));--up-ink:var(--ink);--up-dim:var(--ink2);--up-go:var(--focus);--up-go-ink:var(--settled);--up-on-go:var(--card);--up-bad:var(--owed);
 }
@@ -30,7 +30,7 @@
   --owed:#F08A8A;    --owedbg:#2F1619;
   --settled:#53C98F; --settledbg:#12291F;
   --open:#E0AC4B;    --openbg:#2B2410;
-  --focus:#3FC694;
+  --focus:#3FC694; --go:#3FC694; --go2:#5AD3A6; --ongo:#04170F; --soft:#133028; --rail:#0A2019;
 }}
 :root[data-theme=dark]{
   --paper:#0D1512; --card:#141E1A; --sunk:#19251F;
@@ -39,7 +39,7 @@
   --owed:#F08A8A;    --owedbg:#2F1619;
   --settled:#53C98F; --settledbg:#12291F;
   --open:#E0AC4B;    --openbg:#2B2410;
-  --focus:#3FC694;
+  --focus:#3FC694; --go:#3FC694; --go2:#5AD3A6; --ongo:#04170F; --soft:#133028; --rail:#0A2019;
   color-scheme:dark;
 }
 
@@ -57,9 +57,7 @@ body{
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 /* ---------------------------------------------------------- header */
-header{background:var(--ink);color:#EEF3F8}
-:root[data-theme=dark] header{background:#0A1016}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]) header{background:#0A1016}}
+header{background:var(--rail);color:#EEF3F8}
 .hin{max-width:1480px;margin:0 auto;padding:13px 26px;
   display:flex;align-items:center;gap:22px;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:11px;margin-right:auto}
@@ -84,60 +82,6 @@ header{background:var(--ink);color:#EEF3F8}
 .hbtn:hover{border-color:rgba(255,255,255,.4);color:#fff}
 
 main{max-width:1480px;margin:0 auto;padding:0 26px 60px}
-.lead{max-width:62ch;margin:26px 0 0;font-size:13.5px;color:var(--mute);line-height:1.6}
-.lead b{color:var(--ink);font-weight:600}
-
-/* ---------------------------------------------------------- verdict */
-.verdict{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;
-  background:var(--rule);border:1px solid var(--rule);border-radius:var(--r);
-  overflow:hidden;margin:26px 0 0}
-.vc{background:var(--card);padding:16px 20px 17px;position:relative}
-.vc::before{content:"";position:absolute;inset:0 0 auto 0;height:3px}
-.vc.owed::before{background:var(--owed)}
-.vc.settled::before{background:var(--settled)}
-.vc.open::before{background:var(--open)}
-.vc h3{margin:0;font-size:12.5px;font-weight:600;color:var(--ink2);letter-spacing:0}
-.vc .amt{font-size:27px;font-weight:600;letter-spacing:-.02em;line-height:1.15;margin:9px 0 2px}
-.vc.owed .amt{color:var(--owed)}
-.vc.settled .amt{color:var(--settled)}
-.vc.open .amt{color:var(--open)}
-.vc .cnt{font-size:12.5px;color:var(--mute)}
-.vc .note{font-size:11.5px;color:var(--faint);margin-top:8px;line-height:1.45;max-width:46ch}
-@media(max-width:860px){.verdict{grid-template-columns:1fr}}
-
-/* ---------------------------------------------------------- notice */
-.alert{background:var(--openbg);border:1px solid var(--rule);border-left:3px solid var(--open);
-  border-radius:var(--r);padding:14px 17px;margin-top:16px}
-.alert h3{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--ink)}
-.alert p{margin:0;font-size:12.5px;color:var(--mute);max-width:78ch}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
-.chips.hid{display:none}
-.morebtn{background:transparent;border:0;color:var(--ink);font:inherit;font-size:12px;
-  font-weight:600;cursor:pointer;margin-top:9px;padding:3px 0;text-decoration:underline;
-  text-underline-offset:3px;text-decoration-thickness:1px}
-.chip{background:var(--card);border:1px solid var(--rule);border-radius:20px;
-  padding:3px 11px;font-size:11.5px;color:var(--ink2)}
-.chip b{font-weight:600;margin-left:5px}
-
-/* ---------------------------------------------------------- filters */
-.filters{position:sticky;top:0;z-index:30;background:var(--paper);
-  border-bottom:1px solid var(--rule);margin-top:24px;padding:11px 0 12px}
-.filters.stuck{box-shadow:0 6px 16px -10px rgba(16,30,46,.4)}
-.frow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.frow+.frow{margin-top:8px}
-
-.pills{display:flex;gap:6px;margin-right:4px}
-.pill{background:var(--card);border:1px solid var(--rule);border-radius:var(--r);
-  padding:6px 12px;font:inherit;font-size:12.5px;color:var(--ink2);cursor:pointer;
-  display:flex;align-items:center;gap:8px;transition:border-color .12s}
-.pill i{width:8px;height:8px;border-radius:2px;flex:none;display:block}
-.pill.owed i{background:var(--owed)} .pill.settled i{background:var(--settled)} .pill.open i{background:var(--open)}
-.pill b{font-weight:600;font-variant-numeric:tabular-nums}
-.pill:hover{border-color:var(--faint)}
-.pill.on{color:var(--ink);font-weight:500}
-.pill.owed.on{background:var(--owedbg);border-color:var(--owed)}
-.pill.settled.on{background:var(--settledbg);border-color:var(--settled)}
-.pill.open.on{background:var(--openbg);border-color:var(--open)}
 
 select,input[type=search],input[type=number],input[type=text]{
   background:var(--card);border:1px solid var(--rule);border-radius:var(--r);
@@ -151,8 +95,8 @@ input::placeholder{color:var(--faint)}
   color:var(--ink);font:inherit;font-size:12.5px;font-weight:500;padding:6px 13px;
   min-height:32px;cursor:pointer;transition:border-color .12s}
 .btn:hover{border-color:var(--faint)}
-.btn.pri{background:var(--ink);border-color:var(--ink);color:var(--paper);font-weight:600}
-.btn.pri:hover{opacity:.9}
+.btn.pri{background:var(--go);border-color:var(--go);color:var(--ongo);font-weight:600}
+.btn.pri:hover{background:var(--go2);border-color:var(--go2)}
 .btn.quiet{border-color:transparent;color:var(--mute);padding:6px 8px}
 .btn.quiet:hover{color:var(--ink);border-color:var(--rule)}
 .btn:disabled{opacity:.5;cursor:default}
@@ -244,28 +188,8 @@ input[type=file]{display:none}
 .secth .sub{font-size:12.5px;color:var(--mute)}
 .ctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}
 
-/* POS and Online side by side: each card is one channel, its own statements */
-.chsum{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:22px 0 0}
-.chsum:empty{display:none}
-.chc{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--rule);border-radius:var(--r);
-  padding:12px 15px;font:inherit;color:var(--ink);cursor:pointer;min-width:0}
-.chc.on{border-color:var(--ink2);box-shadow:inset 0 3px 0 var(--ink2)}
-.chh{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px}
-.chh b{font-size:13.5px;font-weight:600}
-.chon,.chgo{font-size:11px;color:var(--faint)}
-.chgo{text-decoration:underline;text-underline-offset:3px}
-.chr{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;padding:2px 0;color:var(--ink2)}
-.chr b{font-weight:600;color:var(--ink);text-align:right;overflow-wrap:anywhere}
-.chr.bad b{color:var(--owed)} .chr.ok b{color:var(--settled)} .chr.unk b{color:var(--open)}
-.chn,.chz{font-size:11.5px;color:var(--mute);margin-top:6px;line-height:1.45}
-@media(max-width:600px){.chsum{grid-template-columns:1fr}}
-.ev.new{border-color:var(--focus);color:var(--focus);font-weight:600}
-td.sn{white-space:nowrap}
-td.sn .s0{font-size:11px;color:var(--faint)}
-.split{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--mute);
-  border:1px solid var(--rule);border-radius:20px;padding:2px 10px;margin-left:8px}
-.split b{color:var(--ink);font-weight:600}
 </style>
+<link rel="stylesheet" href="css/results.css">
 </head><body>
 
 <header><div class="hin">
@@ -289,6 +213,8 @@ td.sn .s0{font-size:11px;color:var(--faint)}
     <button class="tab pos on" data-ch="pos" role="tab">POS <span class="d" id="dPos"></span></button>
     <button class="tab ecom" data-ch="ecom" role="tab">E-Commerce <span class="d" id="dEcom"></span></button>
   </div>
+  <button class="hbtn" id="bFiles" type="button">Add files</button>
+  <button class="hbtn" id="bSearch" type="button" aria-expanded="false" aria-controls="msq">Search statements</button>
   <button class="hbtn" id="bTheme" type="button">Dark</button>
 </div></header>
 
@@ -296,46 +222,64 @@ td.sn .s0{font-size:11px;color:var(--faint)}
 
 <div id="res" hidden>
   <div class="chsum" id="chsum"></div>
-  <div class="verdict" id="bands"></div>
+  <div class="tiles" id="bands" role="group" aria-label="Status"></div>
   <div id="gap"></div>
 
+  <div class="card">
   <div class="filters" id="fbar">
-    <div class="frow">
-      <div class="pills">
-        <button class="pill owed on" data-st="bad" type="button"><i></i>Still owed <b id="nBad">0</b></button>
-        <button class="pill settled on" data-st="ok" type="button"><i></i>Settled <b id="nOk">0</b></button>
-        <button class="pill open on" data-st="unk" type="button"><i></i>Can't judge <b id="nUnk">0</b></button>
-      </div>
-      <select id="mfilt" aria-label="Month"><option value="all">All months</option></select>
+    <div class="f1">
+      <input type="search" id="q" placeholder="Search RRN, merchant, card, transaction ID or amount" aria-label="Search the flags">
+      <button class="btn only-s" id="bFilters" type="button" aria-expanded="false" aria-controls="f2">Filters</button>
+      <button class="btn pri" id="dlShown" type="button" title="Only the rows shown, with the same columns as your flags file">Download shown rows</button>
+      <button class="btn" id="dl" type="button" title="Every flag with its result, a summary and a tab per status">Full report</button>
+    </div>
+    <div class="f2" id="f2">
+      <select id="mfilt" aria-label="Flag date"><option value="all">All dates</option></select>
+      <span class="dates" id="dates" hidden><input type="date" id="dFrom" aria-label="From date"><span>to</span><input type="date" id="dTo" aria-label="To date"></span>
       <select id="merch" aria-label="Merchant"><option value="all">All merchants</option></select>
+      <select id="age" aria-label="Days since the flag date">
+        <option value="all">Any age</option>
+        <option value="3">Older than 3 days</option>
+        <option value="7">Older than 7 days</option>
+        <option value="14">Older than 14 days</option>
+        <option value="30">Older than 30 days</option>
+      </select>
       <select id="how" aria-label="Matched on">
         <option value="all">Matched any way</option>
         <option value="RRN">On RRN</option>
         <option value="merchant no.">On merchant number</option>
         <option value="merchant name">On merchant name</option>
         <option value="none">Not matched</option>
+        <option value="auth">Auth code differs</option>
       </select>
       <select id="seenf" aria-label="New or seen before">
         <option value="all">New and seen before</option>
         <option value="new">New this upload only</option>
         <option value="seen">Seen before only</option>
       </select>
-      <input type="number" id="minAmt" min="0" step="1" placeholder="Min EGP" aria-label="Minimum amount">
-      <button class="btn quiet" id="bClear" type="button">Clear filters</button>
+      <span class="amts"><input type="number" id="minAmt" min="0" step="any" placeholder="Min EGP" aria-label="Minimum amount"><span>to</span><input type="number" id="maxAmt" min="0" step="any" placeholder="Max EGP" aria-label="Maximum amount"></span>
+      <select id="msort" class="only-s" aria-label="Sort">
+        <option value="">File order</option>
+        <option value="a:-1">Largest amount first</option>
+        <option value="date:1">Oldest first</option>
+        <option value="date:-1">Newest first</option>
+        <option value="st:1">Owed first</option>
+        <option value="store:1">Merchant A to Z</option>
+      </select>
     </div>
-    <div class="frow">
-      <input type="search" id="q" placeholder="Search RRN, merchant, card, transaction ID or amount">
-      <span class="spacer"></span>
-      <button class="btn pri" id="dl" type="button">Download result</button>
-    </div>
+    <div class="f3"><div class="active" id="active" aria-live="polite"></div>
+      <button class="btn quiet" id="bClear" type="button" hidden>Clear all</button></div>
   </div>
 
-  <div class="tw"><table><thead><tr>
-    <th>Status</th><th>Flag</th><th>Matched on</th><th>RRN</th><th>Merchant</th><th>Merchant no.</th>
-    <th>Transaction ID</th><th>Flag date</th><th class="r">Amount</th><th>Card</th><th>Auth</th>
-    <th>Settled on</th><th>Batch</th><th>Terminal</th><th class="r">Settled net</th>
+  <div class="tw rows"><table><thead><tr>
+    <th data-s="st"><button type="button">Status</button></th><th data-s="store"><button type="button">Merchant</button></th>
+    <th class="r" data-s="a"><button type="button">Amount</button></th><th data-s="date"><button type="button">Flag date</button></th>
+    <th data-s="rrn"><button type="button">RRN</button></th><th data-s="tx"><button type="button">Transaction ID</button></th><th>Card</th>
+    <th data-s="how"><button type="button">Matched on</button></th><th data-s="sdate"><button type="button">Settled on</button></th><th>Batch</th>
+    <th class="r" data-s="net"><button type="button">Settled net</button></th>
   </tr></thead><tbody id="tb"></tbody></table></div>
-  <p class="foot" id="foot"></p>
+  <div class="tfoot"><button class="btn" id="more" type="button" hidden>Show more</button><p class="foot" id="foot"></p></div>
+  </div>
 </div>
 
 <div id="fixwrap" hidden>
@@ -360,8 +304,6 @@ td.sn .s0{font-size:11px;color:var(--faint)}
   </tr></thead><tbody id="ftb"></tbody></table></div>
   <p class="foot" id="ffoot"></p>
 </div>
-
-<p class="lead" id="lead">Load the bank's merchant statements once — a whole folder at a time. Then drop in a flags file, and this page separates what the bank <b>still owes you</b> from what it has <b>already settled</b>.</p>
 
 <div class="srcbar open" id="srcbar">
   <div class="srchead" id="srchead" tabindex="0" role="button" aria-expanded="true">
@@ -418,5 +360,5 @@ td.sn .s0{font-size:11px;color:var(--faint)}
 </main>
 
 
-<script src="../db.js"></script><script src="../vault.js"></script><script src="../sheet-reader.js"></script><script src="../upload.js" data-lang="en"></script><script src="js/app.js"></script><script src="js/vault-rrn.js"></script><script src="js/drive-rrn.js"></script><script src="js/search-rrn.js"></script><a href="../tools/" id="suiteNav" title="كل أدوات العمليات المالية" style="position:fixed;left:14px;bottom:14px;z-index:2147483000;display:inline-flex;align-items:center;gap:7px;background:#17222E;color:#fff;text-decoration:none;font:500 12px/1 'IBM Plex Sans',system-ui,sans-serif;padding:9px 13px;border-radius:999px;box-shadow:0 3px 14px -5px rgba(0,0,0,.55);opacity:.84"><svg width="11" height="11" viewBox="0 0 12 12" fill="#fff" aria-hidden="true"><rect width="5" height="5" rx="1"/><rect x="7" width="5" height="5" rx="1"/><rect y="7" width="5" height="5" rx="1"/><rect x="7" y="7" width="5" height="5" rx="1"/></svg>كل الأدوات</a>
+<script src="../db.js"></script><script src="../vault.js"></script><script src="../sheet-reader.js"></script><script src="../upload.js" data-lang="en"></script><script src="js/results-rrn.js"></script><script src="js/app.js"></script><script src="js/vault-rrn.js"></script><script src="js/drive-rrn.js"></script><script src="js/search-rrn.js"></script><a href="../tools/" id="suiteNav" title="كل أدوات العمليات المالية" style="position:fixed;left:14px;bottom:14px;z-index:2147483000;display:inline-flex;align-items:center;gap:7px;background:#17222E;color:#fff;text-decoration:none;font:500 12px/1 'IBM Plex Sans',system-ui,sans-serif;padding:9px 13px;border-radius:999px;box-shadow:0 3px 14px -5px rgba(0,0,0,.55);opacity:.84"><svg width="11" height="11" viewBox="0 0 12 12" fill="#fff" aria-hidden="true"><rect width="5" height="5" rx="1"/><rect x="7" width="5" height="5" rx="1"/><rect y="7" width="5" height="5" rx="1"/><rect x="7" y="7" width="5" height="5" rx="1"/></svg>كل الأدوات</a>
 </body></html>
