@@ -125,11 +125,12 @@ async function grab(f){
 async function eachSheet(file,cb,onProg){
   if(isCSV(file)){
     const rows=[]; await streamCSV(file,r=>rows.push(r),onProg);
-    cb('CSV',rows); return;
+    cb('CSV',rows,{r:0,c:0}); return;
   }
   /* dense mode roughly halves parse time on 100k-row exports */
   const wb=XLSX.read(await grab(file),{type:'array',cellDates:true,dense:true});
-  wb.SheetNames.forEach(sn=>cb(sn,XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,defval:null,blankrows:true})));
+  wb.SheetNames.forEach(sn=>{ const ws=wb.Sheets[sn], ref=ws&&ws['!ref'];
+    cb(sn,ref?XLSX.utils.sheet_to_json(ws,{header:1,defval:null,blankrows:true}):[],ref?XLSX.utils.decode_range(ref).s:{r:0,c:0}); });
 }
 /* portal side never needs the rows kept — stream straight into the index */
 async function eachPortalRow(file,cb,onProg){
@@ -153,9 +154,8 @@ function findHeader(rows){
 }
 
 /* ---------- index ---------- */
-const AUTHRX=/^(authorization\s*id|auth\s*code|authorisation\s*id|approval\s*code|rrn|retrieval\s*reference(\s*number)?)$/i;
 async function buildIndex(files,opts,onProg){
-  const idMap=new Map(), nmMap=new Map(), amtMap=new Map(), authMap=new Map(), midMap=new Map();
+  const idMap=new Map(), nmMap=new Map(), amtMap=new Map(), midMap=new Map(), storeOf=new Map(), bank=MBANK.index();
   let rows=0, dMin=null, dMax=null;
   /* a phone or a national id identifies a person, not a transaction — the same
      person shops at many merchants, so these keys are indexed but ranked last */
@@ -174,7 +174,7 @@ async function buildIndex(files,opts,onProg){
         C={mid:ix('Merchant ID'),store:ix('Store Name'),tx:ix('Transaction ID'),date:ix('Date'),
            amt:ix('amount'),amt2:ix('Original Amount'),
            flat:['Gateway Transaction Reference','Transaction ID','Merchant Order Id','Origin Id','Account ID'].map(ix).filter(i=>i>=0),
-           auth:head.map((x,i)=>AUTHRX.test(x)?i:-1).filter(i=>i>=0),
+           bank:MBANK.columns(head),
            json:[],names:[ix('Card Holder Name'),ix('Customer Name')].filter(i=>i>=0)};
         head.forEach((x,i)=>{ if(/details$/i.test(x)||/^metadata$/i.test(x)) C.json.push(i); });
         return;
@@ -186,6 +186,8 @@ async function buildIndex(files,opts,onProg){
       /* provider statements often print the merchant as "KR OUD - 223103241":
          that number is the MID's digits plus a trailing account digit. index the
          digit form of every MID so those labels resolve without guessing. */
+      if(store!=null&&store!==''&&!storeOf.has(String(mid))) storeOf.set(String(mid),store);
+      MBANK.add(bank,C.bank,row,mid,store);
       const mdg=String(mid).replace(/\D/g,'');
       if(mdg.length>=6&&!midMap.has(mdg)) midMap.set(mdg,{mid,store});
       C.flat.forEach(i=>{
@@ -219,26 +221,6 @@ async function buildIndex(files,opts,onProg){
       C.names.forEach(i=>{ if(row[i]) namePairs(row[i]).forEach(pk=>add(nmMap,pk,mid,store,txid,head[i])); });
       const a=toNum(C.amt>=0?row[C.amt]:null) ?? toNum(C.amt2>=0?row[C.amt2]:null);
       const dt=C.date>=0?toDate(row[C.date]):null;
-      /* a card auth code is only 6 digits — far too short to stand alone, but
-         auth + amount is the standard card reconciliation key and is effectively unique */
-      /* an RRN is 12 digits and globally unique — strong enough to stand alone,
-         unlike a 6-digit auth code which needs the amount beside it */
-      C.auth.forEach(i=>{
-        const d=digits(row[i]);
-        if(d.length>=10) add(idMap,d,mid,store,txid,head[i]);
-      });
-      if(a!=null) C.auth.forEach(i=>{
-        const raw=String(row[i]==null?'':row[i]).trim().toUpperCase();
-        if(raw.length<4||raw.length>12) return;
-        const cents='|'+Math.round(Math.abs(a)*100);
-        add(authMap,raw+cents,mid,store,txid,head[i]+' + المبلغ');
-        /* auth codes carry leading zeros and sometimes letters — index every form
-           the bank statement might store them in */
-        const d=digits(raw);
-        if(d&&d!==raw) add(authMap,d+cents,mid,store,txid,head[i]+' + المبلغ');
-        const st=raw.replace(/^0+/,'');
-        if(st&&st!==raw) add(authMap,st+cents,mid,store,txid,head[i]+' + المبلغ');
-      });
       if(dt){ if(!dMin||dt<dMin) dMin=dt; if(!dMax||dt>dMax) dMax=dt; }
       if(a!=null){
         const k=Math.round(Math.abs(a)*100);
@@ -248,26 +230,12 @@ async function buildIndex(files,opts,onProg){
     },p=>onProg&&onProg((fi+p)/files.length));
   }
   const clean=m=>{ let bad=0; for(const kv of m){ if(kv[1].mids.size>1){ m.delete(kv[0]); bad++; } } return bad; };
-  return {idMap,nmMap,amtMap,authMap,midMap,rows,dMin,dMax,idConf:clean(idMap),nmConf:clean(nmMap),authConf:clean(authMap)};
+  return {idMap,nmMap,amtMap,midMap,storeOf,bank,rows,dMin,dMax,idConf:clean(idMap),nmConf:clean(nmMap)};
 }
 
 /* ---------- match ---------- */
 function matchRow(cells,idx,opts){
   const hits=[];
-  /* auth code x amount, tried across every numeric pair in the row */
-  if(idx.authMap&&idx.authMap.size){
-    const auths=[], nums=[];
-    for(const v of cells){
-      if(v==null||v instanceof Date) continue;
-      const raw=String(v).trim().toUpperCase();
-      if(raw.length>=4&&raw.length<=12&&/\d/.test(raw)&&!/[\s,]/.test(raw)) auths.push(raw);
-      const n=toNum(v); if(n!=null&&Math.abs(n)>=0.01) nums.push(n);
-    }
-    for(const au of auths) for(const b of nums){
-      const e=idx.authMap.get(au+'|'+Math.round(Math.abs(b)*100));
-      if(e) hits.push({mid:[...e.mids][0],key:e.src,val:au+' · '+b,store:e.store,txid:e.txid,rank:1});
-    }
-  }
   for(const v of cells){
     if(v==null||v===''||v instanceof Date) continue;
     const s=String(v).trim();
@@ -356,27 +324,92 @@ function matchRow(cells,idx,opts){
 }
 
 /* ---------- where to write the answers ---------- */
-const SLOT=[
-  ['mid',   /^(merchant\s*id|mid)$/i,                      'MID'],
-  ['store', /^store\s*name$/i,                             'Store Name (Kashier)'],
-  ['txid',  /^(kashier\s*transaction\s*id|transaction\s*id)$/i,'Transaction ID (Kashier)'],
-  ['key',   /^match\s*key$/i,                              'Match Key'],
-  ['val',   /^matched\s*value$/i,                          'Matched Value'],
-  ['conf',  /^confidence$/i,                               'Confidence']
-];
-/* the bank/wallet statement carries its own reconciliation flag — flip it in place */
-const STATUSRX=/^(status|staus|match\s*status|reconcilation|reconciliation)$/i;
-function planCols(head){
-  const plan={}; let next=head.length;
-  plan._status=head.findIndex(h=>STATUSRX.test(String(h||'').trim()));
-  SLOT.forEach(sl=>{
-    const i=head.findIndex(h=>sl[1].test(String(h||'').trim()));
-    if(i>=0&&i!==plan._status) plan[sl[0]]={col:i,existing:true};
-    else plan[sl[0]]={col:next++,existing:false,label:sl[2]};
-  });
-  return {plan,width:next};
+/* the sheet gets two things only: the MID and the store name. A column that is
+   there for them is filled; a column holding the bank's own values is not touched. */
+const NOMID='Missing MID';
+const MIDRX=/^MID-\d+-\d+/i;
+const blank=v=>v==null||/^(missing(\s*mid)?|not\s*found|conflict|#?n\/?a|-+)?$/i.test(String(v).trim());
+function planCols(head,rows,h){
+  const body=rows.slice(h+1), at=rx=>head.map((x,i)=>rx.test(x)?i:-1).filter(i=>i>=0);
+  let width=0;
+  for(const r of rows) for(let i=(r||[]).length-1;i>=width;i--) if(r[i]!=null&&String(r[i]).trim()!==''){ width=i+1; break; }
+  const mid=at(/^(kashier\s*)?(merchant\s*id|mid)$/i).find(i=>body.every(r=>!r||blank(r[i])||MIDRX.test(String(r[i]).trim())));
+  const store=at(/^(kashier\s*)?store\s*name(\s*\(kashier\))?$/i).concat(at(/^merchant\s*name$/i))
+    .find(i=>body.every(r=>!r||blank(r[i])||(mid!==undefined&&!blank(r[mid]))));
+  const plan={status:head.findIndex(x=>STATUSRX.test(x)),add:[],width,hadMid:mid!==undefined,like:Math.max(0,head.reduce((a,x,i)=>x?i:a,0))};
+  const put=(i,label)=>{ if(i!==undefined) return i;
+    const c=width+plan.add.length; plan.add.push({col:c,label:head.some(x=>x.toLowerCase()===label.toLowerCase())?'Kashier '+label:label}); return c; };
+  plan.mid=put(mid,'MID'); plan.store=put(store,'Store Name');
+  return plan;
 }
+const STATUSRX=/^(status|staus|match\s*status|reconcilation|reconciliation)$/i;
+/* totals under the table are not transactions */
+const TOTALRX=/^\s*(grand\s*|sub\s*)?total\b|^\s*(ال)?[إا]جمال/i;
+const hasText=(r,P)=>r.some((v,i)=>i!==P.mid&&i!==P.store&&typeof v==='string'&&/[a-z\u0600-\u06FF]/i.test(v));
+const HOW={four:'كارت + كود التفويض + المبلغ + التاريخ',four1:'كارت + كود التفويض + المبلغ + التاريخ (فرق يوم)',rrn:'RRN + المبلغ'};
 
+/** one tab: every transaction row gets its result; null when the tab holds no table */
+function matchTab(file,sn,rr,org,opts){
+  if(!rr.length) return null;
+  const h=findHeader(rr), head=Array.from(rr[h]||[],v=>String(v==null?'':v).trim());
+  if(head.filter(Boolean).length<3) return null;
+  const P=planCols(head,rr,h), B=MBANK.detect(head), out=[], counts=[0,0,0,0,0];
+  let outside=0, diff=0, off=0;
+  const body=rr.slice(h+1).map(r=>r||[]), full=body.filter(r=>r.some(v=>v!=null&&String(v).trim()!==''));
+  const texty=full.length>0&&full.filter(r=>hasText(r,P)).length>=full.length*.5;
+  const lo=IDX.dMin&&MBANK.day(IDX.dMin), hi=IDX.dMax&&MBANK.day(IDX.dMax);
+  body.forEach(row=>{
+    if(!row.some(v=>v!=null&&String(v).trim()!=='')){ out.push({row,res:null}); return; }
+    let res;
+    if(B){
+      if(!MBANK.isRow(B,row)){ out.push({row,res:null}); return; }
+      const m=MBANK.match(IDX.bank,B,row);
+      res=m.how?{mid:m.mid,store:m.store,key:HOW[m.how],val:m.val,lvl:0}
+        :{mid:m.mid,store:'',key:m.mid==='CONFLICT'?'مفاتيح متعارضة':'مفيش مطابقة',val:'',lvl:3};
+      if(m.how==='four1') off++;
+    }else{
+      if(texty&&!hasText(row,P)){ out.push({row,res:null}); return; }
+      res=matchRow(row.map((v,i)=>i===P.status||i===P.mid||i===P.store?null:v),IDX,opts);
+      res.key=res.key.replace(/ \(15\)$/,'');
+      if(res.lvl===3&&row.some(v=>typeof v==='string'&&TOTALRX.test(v))){ out.push({row,res:null}); return; }
+    }
+    /* a MID that is already in the sheet stays */
+    const had=P.hadMid&&!blank(row[P.mid])?String(row[P.mid]).trim():'';
+    if(had){
+      if(res.lvl<3&&res.mid!==had) diff++;
+      res={mid:had,store:IDX.storeOf.get(had)||'',key:'مكتوب في الشيت من الأول',val:'',lvl:0};
+    }
+    counts[res.lvl]++; if(res.mid==='CONFLICT') counts[4]++;
+    if(res.lvl===3&&lo!=null){
+      let d=null; if(B) d=MBANK.day(row[B.date]); else for(const v of row){ const x=toDate(v); if(x&&x.getFullYear()>2000&&x.getFullYear()<2100){ d=MBANK.day(x); break; } }
+      if(d!=null&&(d<lo||d>hi)) outside++;
+    }
+    out.push({row,res});
+  });
+  /* wallets print their own merchant number: learn it from the rows that matched */
+  const mnCols=B||!opts.merchant?[]:head.map((x,i)=>/^(merchant\s*(number|no|code)|terminal\s*(id|number))$/i.test(x)?i:-1).filter(i=>i>=0);
+  if(mnCols.length){
+    const learn=new Map(), kv=(o,ci)=>String(o.row[ci]==null?'':o.row[ci]).trim();
+    out.forEach(o=>{ if(!o.res||o.res.lvl!==0) return;
+      mnCols.forEach(ci=>{ const k=kv(o,ci); if(!k) return;
+        let e=learn.get(k); if(!e){e={mids:new Set(),store:o.res.store};learn.set(k,e);} e.mids.add(o.res.mid); }); });
+    out.forEach(o=>{ if(!o.res||o.res.mid!=='NOT FOUND') return;
+      for(const ci of mnCols){ const k=kv(o,ci), e=k&&learn.get(k);
+        if(e&&e.mids.size===1){ counts[3]--; counts[1]++;
+          o.res={mid:[...e.mids][0],store:e.store,key:'رقم التاجر لدى البنك (مستنتج)',val:k,lvl:1}; break; } } });
+  }
+  return {file:file.name,src:file,name:sn,head,headRow:h,org,rows:out,counts,all:rr,P,bank:B,outside,diff,off};
+}
+/** which tabs of a file are the tables to fill, and which one is its old "missing" tab */
+function pickTabs(tabs){
+  const n=s=>s.head.filter(Boolean).length, got=s=>s.counts[0]+s.counts[1]+s.counts[2];
+  let use=tabs.filter(s=>s.bank||s.P.hadMid||n(s)>=5); if(!use.length) use=tabs;
+  if(use.some(got)) use=use.filter(s=>got(s)||s.P.hadMid);
+  const same=(a,b)=>{ const k=Math.min(n(a),n(b)); return k>2&&a.head.slice(0,k).join('|')===b.head.slice(0,k).join('|'); };
+  const old=use.filter(s=>/missing|ناقص/i.test(s.name)), data=use.filter(s=>!old.includes(s));
+  old.forEach(o=>{ const d=data.find(x=>same(x,o)); if(d&&!d.oldMiss) d.oldMiss=o.name; else data.push(o); });
+  return data;
+}
 
 /* ==================== i18n ==================== */
 const DICT={
@@ -385,36 +418,31 @@ en:{
  brandsub:'Kashier · Financial Operations',
  navRun:'Match', navHist:'Log',
  h_run:'MID Matching',
- sub_run:'Like XLOOKUP, except you don\'t have to tell it what to look up. It reads every cell in the provider or bank sheet, tries it against every key in the portal export, and drops the MID, store name and transaction ID into place.',
+ sub_run:'Upload the sheet and get the same sheet back, same format, with the MID and store name filled in. Rows with no MID also get a tab of their own.',
  h_hist:'Run Log',
  sub_hist:'Every match is recorded with its date and time, along with each row that came back without a MID. The log is stored in this browser on this device and is never sent anywhere.',
- c1:'Portal export', c2:'Sheet to fill', c3:'How to search',
- h1:'Transaction export from Kashier. This is the source of the MIDs. You can upload more than one. For files above 80 MB export as <b>CSV</b> — it is read as a stream instead of being loaded whole into memory.',
- h2:'A BNPL provider sheet, or a bank/wallet statement. All tabs are processed. If the file has empty <code>Merchant ID</code>, <code>Store Name</code> or <code>Kashier Transaction ID</code> columns they are filled in place, and the <code>Status</code> column is flipped to <code>MATCHED</code>.',
- h3:'Pick one. The difference: will you accept a result that pins down the <b>transaction</b>, or is pinning down the <b>merchant</b> enough.',
- drop:'Drag a file here, or click to choose',
- m1:'Exact', m1d:'Transaction keys only — loan number, gateway reference, RRN, auth code with amount.', m1t:'Zero errors across every test',
- m2:'Balanced <em>— recommended</em>', m2d:'Everything Exact does, plus: when the transaction is absent it identifies the merchant from the code inside the store name, or from a mapping learned off the rows that did resolve.', m2t:'Merchant certain · transaction not',
- m3:'Wide', m3d:'Adds guessing by amount, date and customer name. Fills more rows, but returns wrong answers.', m3t:'78% accurate on card data — manual review only',
- btnRun:'Run matching', adv:'Advanced settings',
- o1:'Set Status column to MATCHED', o2:'Save this run to the log', o3:'Light mode for very large files',
- o4:'Date tolerance ±', o4b:'days', o5:'Minimum key length',
- c_ladder:'How the rows resolved', h_ladder:'If most rows land near the bottom, the problem is the portal export, not the matching.',
- c_res:'Results',
+ b1:'Kashier\'s file', b1d:'Transactions export that has the MID',
+ b2:'Sheet to fill', b2d:'Instalment company, bank or wallet',
+ w1:'<b>National Bank:</b> all four together: card number, authorization code, amount, date.',
+ w2:'<b>Banque Misr:</b> RRN with the amount when both files have it, otherwise the same four.',
+ w3:'<b>Instalments and wallets:</b> the loan number or transaction reference, as it is in Kashier\'s export.',
+ m1:'Exact', m1d:'The transaction\'s own number only.',
+ m2:'Balanced <em>(recommended)</em>', m2d:'And when the transaction is not there, the merchant from the code in its name.',
+ m3:'Wide', m3d:'Guesses by amount, date and name. Can be wrong, check by hand.',
+ modeNote:'These choices are for instalments and wallets only. Bank sheets are never guessed.',
+ btnRun:'Run matching', adv:'What it matches on, and settings',
+ o2:'Save this run to the log', o3:'Light mode for very large files',
+ o4:'Wide mode date tolerance ±', o4b:'days', o5:'Minimum key length',
+ c_ladder:'What the rows matched on',
+ c_res:'Rows',
  qph:'Search any column — number, name, MID…', hqph:'Search the log…',
- fConf:'All confidence levels', fKey:'All keys', fMid:'All merchants', fDate:'All dates', onlyMiss:'Unmatched only',
- dlAll:'Download full file', dlMiss:'Export unmatched only', dlView:'Export current view',
+ fDate:'All dates', onlyMiss:'Missing MID only',
+ dlAll:'Download the sheet, same format',
  c_miss:'Rows that returned no MID', h_miss:'Collected across every run. You can export them as one file and send it to the provider or the technical team.',
  dlHist:'Export whole log', clrHist:'Clear log',
  foot:'MIDLink · everything is processed on your device and never leaves it',
  /* dynamic */
- kRows:'Rows', kMatched:'Matched', kCov:'Coverage', kKeys:'Keys indexed', kPortal:'Portal rows',
- kRuns:'Saved runs', kMiss:'Rows without MID', kLast:'Last run',
- L1:'Transaction pinned down', L1d:'Gateway reference · loan number · RRN · auth code with amount',
- L2:'Merchant only', L2d:'Merchant code inside the name, or a mapping learned from resolved rows',
- L3:'Guessed by name', L3d:'Needs manual confirmation',
- L4:'No match', L4d:'Not present in the portal export',
- tabOf:'of', noRows:'No rows match these filters', noRuns:'No saved runs yet',
+ noRuns:'No saved runs yet',
  runsN:'runs', missN:'rows without MID', allMatched:'Every row matched in this run',
  showing:'Showing first 200 of', exportLog:'— export the log to see them all',
  mode:'Mode', portal:'Portal', rowsW:'rows', matchedW:'matched', txW:'transaction', merW:'merchant',
@@ -425,7 +453,6 @@ en:{
  emptyLog:'The log is empty.', allMatchedAlert:'Every row matched — nothing to export.',
  errRun:'Something went wrong while processing: ',
  pIndex:'Indexing portal', pRead:'Reading ', bIndex:'Indexing portal export…', bMatch:'Matching…',
- thMID:'MID', thStore:'Merchant', thTx:'Transaction ID', thKey:'Key', thConf:'Confidence'
 }};
 /* engine strings -> English */
 const KMAP={
@@ -435,6 +462,10 @@ const KMAP={
  'المبلغ والتاريخ والاسم':'Amount + date + name',
  'اسم العميل فقط':'Customer name only',
  'مفيش مطابقة':'No match',
+ 'كارت + كود التفويض + المبلغ + التاريخ':'Card + authorization code + amount + date',
+ 'كارت + كود التفويض + المبلغ + التاريخ (فرق يوم)':'Card + authorization code + amount + date (one day apart)',
+ 'RRN + المبلغ':'RRN + amount',
+ 'مكتوب في الشيت من الأول':'Already in the sheet',
  'رقم التاجر لدى البنك (مستنتج)':'Bank merchant number (inferred)',
  'High':'High',
  'Medium — راجعه':'Medium — review',
@@ -464,6 +495,7 @@ function applyLang(l){
   });
   $('#langAr').classList.toggle('on',LANG==='ar');
   $('#langEn').classList.toggle('on',LANG==='en');
+  renderFiles();
   if(RESULT) paint();
   if($('#viewHist').classList.contains('on')) paintHist();
 }
@@ -510,12 +542,10 @@ function recordRun(){
   const now=new Date(), S=RESULT.sheets;
   const missing=[];
   S.forEach(s=>{
-    const P=s.pc.plan;
-    const idCols=s.head.map((h,i)=>({h,i}))
-      .filter(x=>x.h && !/^(match key|matched value|confidence|store name \(kashier\)|transaction id \(kashier\))$/i.test(x.h))
-      .slice(0,6);
+    const B=s.bank, idCols=(B?[B.card,B.auth,B.amt,B.date,B.rrn].filter(i=>i>=0).map(i=>({h:s.head[i],i}))
+      :s.head.map((h,i)=>({h,i})).filter(x=>x.h&&x.i!==s.P.mid&&x.i!==s.P.store)).slice(0,14);
     s.rows.forEach(o=>{
-      if(!o.res||o.res.mid!=='NOT FOUND') return;
+      if(!o.res||o.res.lvl!==3) return;
       const rec={sheet:s.name,file:s.file,cells:{}};
       idCols.forEach(x=>{ const v=o.row[x.i];
         if(v!=null&&String(v).trim()!=='') rec.cells[x.h]=v instanceof Date?v.toISOString().slice(0,10):String(v).slice(0,60); });
@@ -539,251 +569,239 @@ function recordRun(){
 
 /* ==================== file pickers ==================== */
 let portalFiles=[],provFiles=[],IDX=null,RESULT=null,activeTab=0;
-function bindDrop(dropId,inputId,arr,listId){
-  const d=$(dropId),i=$(inputId);
-  d.onclick=()=>i.click();
-  d.ondragover=e=>{e.preventDefault();d.classList.add('over')};
-  d.ondragleave=()=>d.classList.remove('over');
-  d.ondrop=e=>{e.preventDefault();d.classList.remove('over');[...e.dataTransfer.files].forEach(f=>arr.push(f));render();preload()};
-  i.onchange=e=>{[...e.target.files].forEach(f=>arr.push(f));render();preload()};
-  async function preload(){
-    for(const f of arr){
-      if(f._buf||f._err||f.size>250*1048576) continue;
-      try{ f._buf=await f.arrayBuffer(); }catch(e){ f._err=e.message||'unreadable'; }
-    }
-    render();
+const L=(ar,en)=>LANG==='en'?en:ar;
+/* one Upload button takes both files and tells them apart by their columns */
+async function firstRows(f){
+  if(isCSV(f)){ const rows=[]; parseCSVText(new TextDecoder('utf-8').decode(await f.slice(0,262144).arrayBuffer()),r=>rows.push(r),{f:'',row:[],q:false}); return [rows]; }
+  const wb=XLSX.read(await grab(f),{type:'array',sheetRows:15,dense:true});
+  return wb.SheetNames.map(n=>wb.Sheets[n]&&wb.Sheets[n]['!ref']?XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:null}):[]);
+}
+/** 'src' = Kashier's transactions export · 'mid' = has Kashier MIDs, could be either · '' = a sheet to fill */
+async function kindOf(f){
+  let best='';
+  for(const rows of await firstRows(f)) for(const r of rows.slice(0,12)){
+    const k=new Set((r||[]).map(x=>String(x==null?'':x).replace(/^\ufeff/,'').trim().toLowerCase()));
+    if(!k.has('merchant id')) continue;
+    if(k.has('transaction id')&&k.has('account id')) return 'src';
+    if(k.has('transaction id')) best='mid';
   }
-  function render(){
-    const ul=$(listId); ul.innerHTML='';
+  return best;
+}
+let sorting=0;
+/** where: 'src', 'fill' (the box that was used) or '' (the Upload button) */
+async function addFiles(list,where){
+  sorting++; renderFiles();
+  for(const f of list){
+    try{
+      if(f.size<=250*1048576) await grab(f);
+      const k=await kindOf(f);
+      const src=k==='src'||(k==='mid'&&where==='src')||(k==='mid'&&!where&&!portalFiles.length);
+      (src?portalFiles:provFiles).push(f);
+      if(!src&&where==='src') note(L('«'+f.name+'» مفيهوش عمود Merchant ID و Transaction ID، فاتحط في الشيت اللي هيتملي.','"'+f.name+'" has no Merchant ID and Transaction ID columns, so it went to the sheet to fill.'));
+    }catch(e){ console.error(e); note('«'+f.name+'»: '+whyFail(e)); }
+  }
+  sorting--; renderFiles();
+}
+function note(t){ const n=$('#upNote'); n.textContent=t; n.hidden=!t; }
+function renderFiles(){
+  [['#boxSrc','#listA',portalFiles],['#boxFill','#listB',provFiles]].forEach(([box,list,arr])=>{
+    const ul=$(list); ul.innerHTML='';
+    $(box).classList.toggle('has',arr.length>0);
     arr.forEach((f,ix)=>{
-      const mb=f.size/1048576, big=mb>80&&!isCSV(f);
-      const note=f._err?' · تعذّرت القراءة — ارفعه تاني':(big?' · حوّله CSV':'');
-      const li=document.createElement('li');
-      li.innerHTML='<span class="nm">'+esc(f.name)+'</span><span class="meta'+((big||f._err)?' big':'')+'">'+
-        (mb<1?(f.size/1024).toFixed(0)+' KB':mb.toFixed(1)+' MB')+note+'</span>';
-      const b=document.createElement('button'); b.textContent='×';
-      b.onclick=()=>{arr.splice(ix,1);render()};
+      const mb=f.size/1048576, li=document.createElement('li');
+      li.innerHTML='<span class="nm" title="'+esc(f.name)+'"><bdi>'+esc(f.name)+'</bdi></span><span class="meta" dir="ltr">'+(mb<1?(f.size/1024).toFixed(0)+' KB':mb.toFixed(1)+' MB')+'</span>';
+      const b=document.createElement('button'); b.type='button'; b.textContent='×'; b.setAttribute('aria-label',L('شيل الملف','Remove file'));
+      b.addEventListener('click',e=>{ e.stopPropagation(); arr.splice(ix,1); note(''); renderFiles(); });
       li.appendChild(b); ul.appendChild(li);
     });
-    $('#run').disabled=!(portalFiles.length&&provFiles.length);
-    if(arr.some(f=>f.size>80*1048576)) $('#optLite').checked=true;
-  }
-  return render;
+  });
+  const big=portalFiles.concat(provFiles).some(f=>f.size>80*1048576);
+  if(big) $('#optLite').checked=true;
+  $('#upBtn').disabled=sorting>0; $('#upBtn').classList.toggle('again',portalFiles.length>0&&provFiles.length>0);
+  $('#upTxt').textContent=sorting?L('بيقرا الملفات…','Reading the files…'):L('Upload الملفات','Upload files');
+  $('#run').disabled=sorting>0||!(portalFiles.length&&provFiles.length);
 }
-bindDrop('#dropA','#fileA',portalFiles,'#listA');
-bindDrop('#dropB','#fileB',provFiles,'#listB');
+(function(){
+  const pick=(btn,input,where)=>{
+    $(btn).addEventListener('click',e=>{ if(!e.target.closest('.files')) $(input).click(); });
+    $(input).addEventListener('change',e=>{ const l=[...e.target.files]; e.target.value=''; note(''); if(l.length) addFiles(l,where); });
+  };
+  pick('#upBtn','#fileAll',''); pick('#boxSrc','#fileA','src'); pick('#boxFill','#fileB','fill');
+  const drop=(el,where)=>{ const d=$(el);
+    d.addEventListener('dragover',e=>{ e.preventDefault(); e.stopPropagation(); d.classList.add('over'); });
+    d.addEventListener('dragleave',()=>d.classList.remove('over'));
+    d.addEventListener('drop',e=>{ e.preventDefault(); e.stopPropagation(); d.classList.remove('over'); note(''); addFiles([...e.dataTransfer.files],where); }); };
+  drop('#upCard',''); drop('#boxSrc','src'); drop('#boxFill','fill');
+})();
 function prog(t,p){ $('#prog').classList.add('on'); $('#progText').textContent=t; $('#progBar').style.width=(p*100).toFixed(0)+'%'; }
 
 /* ==================== run ==================== */
 $('#run').onclick=async()=>{
-  const btn=$('#run'); btn.disabled=true;
+  const btn=$('#run'); btn.disabled=true; $('#out').classList.remove('on');
   try{
     const mode=(document.querySelector('input[name=mode]:checked')||{}).value||'balanced';
     const opts={merchant:mode!=='strict',amt:mode==='wide',nameTie:mode==='wide',nameOnly:false,
                 lite:$('#optLite').checked,tol:+$('#tol').value||0,minLen:+$('#minLen').value||5};
-    btn.textContent='بيفهرس ملف البورتال…';
-    IDX=await buildIndex(portalFiles,opts,p=>prog('فهرسة البورتال',p));
-    btn.textContent='بيطابق…';
+    btn.textContent=L('بيقرا ملف كاشير…','Reading Kashier\'s file…');
+    IDX=await buildIndex(portalFiles,opts,p=>prog(L('قراءة ملف كاشير','Reading Kashier\'s file'),p));
+    if(!IDX.rows) throw new Error(L('ملف كاشير مفيهوش صفوف فيها Merchant ID.','Kashier\'s file has no rows with a Merchant ID.'));
+    btn.textContent=L('بيطابق…','Matching…');
     const sheets=[];
-    for(let fi=0;fi<provFiles.length;fi++){
-      const f=provFiles[fi];
-      await eachSheet(f,(sn,rr)=>{
-        if(!rr.length) return;
-        const h=findHeader(rr), head=(rr[h]||[]).map(v=>String(v==null?'':v).trim());
-        const pc=planCols(head), out=[], counts=[0,0,0,0,0]; let outside=0;
-        for(let r=h+1;r<rr.length;r++){
-          const row=rr[r]||[];
-          if(row.filter(v=>v!==null&&String(v).trim()!=='').length===0){ out.push({row,res:null}); continue; }
-          const probe=row.map((v,i)=>{
-            if(i===pc.plan._status) return null;
-            for(const k in pc.plan) if(pc.plan[k]&&pc.plan[k].existing&&pc.plan[k].col===i) return null;
-            return v;
-          });
-          const res=matchRow(probe,IDX,opts);
-          counts[res.lvl]++; if(res.mid==='CONFLICT') counts[4]++;
-          if(res.lvl===3&&IDX.dMin){
-            for(const v of row){ const d=toDate(v);
-              if(d&&d.getFullYear()>2000&&d.getFullYear()<2100){ if(d<IDX.dMin||d>IDX.dMax) outside++; break; } }
-          }
-          out.push({row,res});
-        }
-        const MNRX=/^(merchant\s*(number|no|code)|terminal\s*(id|number))$/i;
-        const mnCols=head.map((x,i)=>MNRX.test(x)?i:-1).filter(i=>i>=0);
-        if(opts.merchant&&mnCols.length){
-          const learn=new Map();
-          out.forEach(o=>{ if(!o.res||o.res.lvl!==0) return;
-            mnCols.forEach(ci=>{ const k=String(o.row[ci]==null?'':o.row[ci]).trim(); if(!k) return;
-              let e=learn.get(k); if(!e){e={mids:new Set(),store:o.res.store};learn.set(k,e);} e.mids.add(o.res.mid); });
-          });
-          out.forEach(o=>{ if(!o.res||o.res.mid!=='NOT FOUND') return;
-            for(const ci of mnCols){ const k=String(o.row[ci]==null?'':o.row[ci]).trim();
-              const e=k&&learn.get(k);
-              if(e&&e.mids.size===1){
-                counts[o.res.lvl]--; o.res={mid:[...e.mids][0],store:e.store,txid:'',
-                  key:'رقم التاجر لدى البنك (مستنتج)',val:k,conf:'Medium — راجعه',lvl:1};
-                counts[1]++; break;
-              } }
-          });
-        }
-        sheets.push({file:f.name,name:sn,head,headRow:h,rows:out,counts,all:rr,pc,outside});
-      },p=>prog('قراءة '+f.name,p));
+    for(const f of provFiles){
+      const tabs=[];
+      await eachSheet(f,(sn,rr,org)=>{ const t=matchTab(f,sn,rr,org,opts); if(t) tabs.push(t); },p=>prog(L('قراءة ','Reading ')+f.name,p));
+      sheets.push(...pickTabs(tabs));
     }
+    if(!sheets.length) throw new Error(L('مفيش جدول معاملات في الشيت.','No transactions table in the sheet.'));
     RESULT={sheets,opts}; activeTab=0;
     recordRun();
     paint(); $('#prog').classList.remove('on');
     $('#out').scrollIntoView({behavior:'smooth',block:'start'});
   }catch(e){ console.error(e); alert(whyFail(e)); $('#prog').classList.remove('on'); }
-  btn.disabled=false; btn.textContent='ابدأ المطابقة';
+  btn.disabled=false; btn.textContent=L('ابدأ المطابقة','Run matching');
 };
 
 /* ==================== results ==================== */
 function paint(){
   $('#out').classList.add('on');
-  const S=RESULT.sheets;
-  const tot=S.reduce((a,s)=>a+s.counts.slice(0,4).reduce((x,y)=>x+y,0),0);
-  const c=[0,1,2,3,4].map(i=>S.reduce((a,s)=>a+s.counts[i],0));
-  const matched=c[0]+c[1]+c[2];
-  $('#kpis').innerHTML=
-    '<div class="kpi"><div class="k">صفوف</div><div class="v">'+tot+'</div></div>'+
-    '<div class="kpi"><div class="k">مطابق</div><div class="v" style="color:var(--hi)">'+matched+'</div></div>'+
-    '<div class="kpi"><div class="k">التغطية</div><div class="v">'+(tot?(matched/tot*100).toFixed(1):0)+'%</div></div>'+
-    '<div class="kpi"><div class="k">مفاتيح مفهرسة</div><div class="v">'+IDX.idMap.size+'</div></div>'+
-    '<div class="kpi"><div class="k">صفوف البورتال</div><div class="v">'+IDX.rows+'</div></div>';
-  const rungs=[
-    ['المعاملة نفسها اتحددت','مرجع بوابة · رقم قرض · RRN · كود تفويض مع المبلغ',c[0],'c-high'],
-    ['التاجر بس اتحدد','كود التاجر في الاسم، أو ربط اتعلّم من صفوف اتحلّت',c[1],'c-med'],
-    ['تخمين بالاسم','يحتاج تأكيد يدوي',c[2],'c-none'],
-    ['مفيش مطابقة','مش موجود في تصدير البورتال',c[3],'c-none']];
-  $('#ladder').innerHTML=rungs.map(x=>
-    '<div class="rung '+x[3]+'"><div><div class="lbl">'+x[0]+'<small>'+x[1]+'</small></div>'+
-    '<div class="bar"><i style="width:'+(tot?x[2]/tot*100:0)+'%"></i></div></div>'+
-    '<div class="cnt">'+x[2]+'</div></div>').join('');
+  const S=RESULT.sheets, n=x=>x.toLocaleString('en-US');
+  const c=[0,1,2,3,4].map(i=>S.reduce((a,s)=>a+s.counts[i],0)), tot=c[0]+c[1]+c[2]+c[3], ok=tot-c[3];
+  const kpi=(k,v,col)=>'<div class="kpi"><div class="k">'+k+'</div><div class="v"'+(col?' style="color:var(--'+col+')"':'')+'><bdi dir="ltr">'+v+'</bdi></div></div>';
+  $('#kpis').innerHTML=kpi(L('معاملات','Transactions'),n(tot))+kpi(L('لقينا الـ MID','MID found'),n(ok),'hi')+kpi('Missing MID',n(c[3]),c[3]?'no':'')+kpi(L('التغطية','Coverage'),(tot?(ok/tot*100).toFixed(1):0)+'%');
+  /* what each row matched on, in plain words */
+  const by=new Map();
+  S.forEach(s=>s.rows.forEach(o=>{ if(!o.res) return; const e=by.get(o.res.key)||{n:0,lvl:o.res.lvl}; e.n++; by.set(o.res.key,e); }));
+  $('#ladder').innerHTML=[...by].sort((a,b)=>a[1].lvl-b[1].lvl||b[1].n-a[1].n).map(([k,e])=>
+    '<div class="rung '+['c-high','c-med','c-med','c-none'][e.lvl]+'"><div><div class="lbl"><bdi>'+esc(tk(k))+'</bdi></div>'+
+    '<div class="bar"><i style="width:'+(e.n/tot*100)+'%"></i></div></div><div class="cnt">'+n(e.n)+'</div></div>').join('');
+  $('#tabs').hidden=S.length<2;
   $('#tabs').innerHTML=S.map((s,i)=>{
-    const m=s.counts[0]+s.counts[1]+s.counts[2],t=s.counts.slice(0,4).reduce((a,b)=>a+b,0);
-    return '<button class="'+(i===activeTab?'on':'')+'" data-tab="'+i+'">'+esc(s.name)+'<span class="b">'+m+'/'+t+'</span></button>';
+    const t=s.counts[0]+s.counts[1]+s.counts[2]+s.counts[3];
+    return '<button class="'+(i===activeTab?'on':'')+'" data-tab="'+i+'">'+esc(s.name)+'<span class="b">'+(t-s.counts[3])+'/'+t+'</span></button>';
   }).join('');
   if(!$('#tabs').dataset.wired){ $('#tabs').dataset.wired='1'; $('#tabs').addEventListener('click',e=>{ const b=e.target.closest('[data-tab]'); if(b) setTab(+b.dataset.tab); }); }
   buildFilters(); paintTable();
 
-  const w=[];
-  if(IDX.idConf) w.push((LANG==='en'?'<b>'+IDX.idConf+' keys map to more than one MID</b> — dropped from the index rather than taking the first hit.':'<b>'+IDX.idConf+' مفتاح مرتبط بأكتر من MID</b> — اتشالوا من الفهرس بدل ما تتاخد أول نتيجة.'));
-  if(IDX.nmConf) w.push((LANG==='en'?'<b>'+IDX.nmConf+' names repeat across different MIDs</b> — also dropped.':'<b>'+IDX.nmConf+' اسم مكرر بميدات مختلفة</b> — اتشالوا كمان.'));
-  if(S.length>3) w.push((LANG==='en'?'<b>This file has '+S.length+' tabs</b> — if the extra tabs are duplicates of the same transactions, the total counts them more than once.':'<b>الملف فيه '+S.length+' تاب</b> — لو التابات الإضافية نسخ مكررة من نفس المعاملات، الإجمالي بيعدّها أكتر من مرة.'));
-  const outside=S.reduce((a,x)=>a+(x.outside||0),0);
-  if(outside) w.push((LANG==='en'?('<b>'+outside+' rows fall outside the portal export date range</b> ('+IDX.dMin.toISOString().slice(0,10)+' → '+IDX.dMax.toISOString().slice(0,10)+'). No key can ever match these — widen the export range.'):('<b>'+outside+' صف تاريخه خارج نطاق تصدير البورتال</b> ('+IDX.dMin.toISOString().slice(0,10)+' ← '+IDX.dMax.toISOString().slice(0,10)+'). الصفوف دي مستحيل تتطابق مهما جرّبت مفاتيح — وسّع نطاق التصدير.')));
-  if(c[4]) w.push((LANG==='en'?'<b>'+c[4]+' rows have conflicting keys</b> — the strongest key in the row pointed at more than one MID. The tool does not guess.':'<b>'+c[4]+' صف فيه مفاتيح متعارضة</b> — أقوى مفتاح في الصف طلع أكتر من MID. الأداة مبتخمّنش.'));
-  if(c[3]-c[4]>0) w.push((LANG==='en'?'<b>'+(c[3]-c[4])+' rows with no match</b> — check the export includes REFUND and Rejected rows. They have been written to today\'s log entry.':'<b>'+(c[3]-c[4])+' صف بدون مطابقة</b> — اتأكد إن التصدير شامل الـ REFUND والـ Rejected. اتسجّلوا في السجل بتاريخ النهاردة.'));
-  if(c[1]) w.push((LANG==='en'?'<b>'+c[1]+' rows resolved to a merchant only</b> — the MID is right, but the transaction itself is not in the export so Transaction ID is blank.':'<b>'+c[1]+' صف اتحدد التاجر بتاعه بس</b> — الـ MID صح، لكن المعاملة نفسها مش في التصدير فعمود Transaction ID فاضي.'));
-  if(c[2]) w.push((LANG==='en'?'<b>'+c[2]+' rows guessed by name</b> — review them manually.':'<b>'+c[2]+' صف اتخمّن بالاسم</b> — راجعهم يدوياً.'));
+  const w=[], iso=d=>stamp(d).slice(0,10), sum=k=>S.reduce((a,s)=>a+(s[k]||0),0), LACK={card:'Card Number',auth:'Authorization Code',amt:'Amount',date:'Transaction Date'};
+  S.filter(s=>s.bank&&s.bank.lacks.length).forEach(s=>w.push('<b>'+esc(s.name)+': '+L('ناقص عمود ','missing column ')+s.bank.lacks.map(k=>LACK[k]).join(' · ')+'</b> — '+
+    L('ماتش البنك محتاج الأربعة: الكارت وكود التفويض والمبلغ والتاريخ.','a bank match needs all four: card, authorization code, amount and date.')));
+  if(S.some(s=>s.bank)&&!IDX.bank.rows&&!IDX.bank.rrn.size) w.push('<b>'+L('ملف كاشير مفيهوش بيانات كروت','Kashier\'s file has no card data')+'</b> — '+
+    L('نزّل تصدير فيه Card Number و Authorization ID.','export one that has Card Number and Authorization ID.'));
+  if(sum('outside')) w.push('<b>'+n(sum('outside'))+' '+L('صف من الـ Missing تاريخه بره تصدير كاشير','missing rows are dated outside Kashier\'s export')+'</b> (<bdi dir="ltr">'+iso(IDX.dMin)+' → '+iso(IDX.dMax)+'</bdi>) — '+L('نزّل فترة أوسع وارفعها تاني.','export a wider period and upload it again.'));
+  if(sum('diff')) w.push('<b>'+n(sum('diff'))+' '+L('صف مكتوب فيه MID غير اللي في تصدير كاشير','rows already hold a MID that differs from Kashier\'s export')+'</b> — '+L('سبنا اللي مكتوب في الشيت. راجعهم.','the one in the sheet was kept. Check them.'));
+  if(sum('off')) w.push('<b>'+n(sum('off'))+' '+L('صف فرق التاريخ بينه وبين كاشير يوم واحد','rows are one day apart from Kashier')+'</b> — '+L('الكارت والكود والمبلغ متطابقين.','card, code and amount all agree.'));
+  if(c[4]) w.push('<b>'+n(c[4])+' '+L('صف نفس بياناته عند أكتر من تاجر','rows fit more than one merchant')+'</b> — '+L('اتسابوا Missing MID ومفيش تخمين.','left as Missing MID, nothing is guessed.'));
+  if(c[2]) w.push('<b>'+n(c[2])+' '+L('صف اتخمّن بالاسم','rows guessed by name')+'</b> — '+L('راجعهم.','check them.'));
+  if(new Set(S.filter(s=>!KEEP.can(s.src._buf||new ArrayBuffer(0))).map(s=>s.file)).size) w.push('<b>'+L('الملف مش xlsx','The file is not .xlsx')+'</b> — '+L('عشان الألوان والفورمات تفضل زي ما هي، احفظه من إكسل بصيغة xlsx وارفعه تاني.','to keep its colours and format, save it from Excel as .xlsx and upload it again.'));
   $('#warns').innerHTML=w.map(t=>'<div class="warn">'+t+'</div>').join('');
 }
 function buildFilters(){
-  const s=RESULT.sheets[activeTab];
-  const conf=new Set(),key=new Set(),mid=new Set();
-  s.rows.forEach(o=>{ if(!o.res) return; if(o.res.conf) conf.add(o.res.conf); key.add(o.res.key);
-    if(o.res.mid&&o.res.mid!=='NOT FOUND'&&o.res.mid!=='CONFLICT') mid.add(o.res.mid+(o.res.store?' — '+o.res.store:'')); });
-  const fill=(el,set,label)=>{ const cur=$(el).value;
-    $(el).innerHTML='<option value="">'+label+'</option>'+[...set].sort().map(v=>'<option>'+esc(v)+'</option>').join('');
-    if([...set].indexOf(cur)>=0) $(el).value=cur; };
-  fill('#fConf',conf,'كل مستويات الثقة'); fill('#fKey',key,'كل المفاتيح'); fill('#fMid',mid,'كل التجار');
+  const s=RESULT.sheets[activeTab], key=new Set(), mid=new Set();
+  s.rows.forEach(o=>{ if(!o.res) return; key.add(o.res.key);
+    if(o.res.lvl!==3) mid.add(o.res.mid+(o.res.store?' — '+o.res.store:'')); });
+  const fill=(el,set,label,show)=>{ const cur=$(el).value;
+    $(el).innerHTML='<option value="">'+label+'</option>'+[...set].sort().map(v=>'<option value="'+esc(v)+'">'+esc(show?show(v):v)+'</option>').join('');
+    if(set.has(cur)) $(el).value=cur; };
+  fill('#fKey',key,L('كل طرق الماتش','All match types'),tk); fill('#fMid',mid,L('كل التجار','All merchants'));
 }
 function rowsFiltered(){
   const s=RESULT.sheets[activeTab];
-  const q=$('#q').value.trim().toLowerCase();
-  const fc=$('#fConf').value, fk=$('#fKey').value, fm=$('#fMid').value;
+  const q=$('#q').value.trim().toLowerCase(), fk=$('#fKey').value, fm=$('#fMid').value;
   const only=$('#fMiss').classList.contains('on');
   return s.rows.filter(o=>{
     if(!o.res) return false;
     if(only&&o.res.mid!=='NOT FOUND'&&o.res.mid!=='CONFLICT') return false;
-    if(fc&&o.res.conf!==fc) return false;
     if(fk&&o.res.key!==fk) return false;
     if(fm&&(o.res.mid+(o.res.store?' — '+o.res.store:''))!==fm) return false;
     if(q){
-      const hay=o.row.map(v=>v==null?'':(v instanceof Date?v.toISOString().slice(0,10):String(v))).join(' ').toLowerCase()
-        +' '+o.res.mid.toLowerCase()+' '+String(o.res.store||'').toLowerCase()+' '+String(o.res.txid||'').toLowerCase();
+      const hay=o.row.map(fmt).join(' ').toLowerCase()+' '+o.res.mid.toLowerCase()+' '+String(o.res.store||'').toLowerCase();
       if(hay.indexOf(q)<0) return false;
     }
     return true;
   });
 }
+/* the columns worth seeing on screen: the ones the match used, then date and amount */
+function showCols(s){
+  if(s.bank) return [s.bank.card,s.bank.auth,s.bank.amt,s.bank.date].filter(i=>i>=0);
+  const P=s.P||{}, f=rx=>s.head.findIndex((h,i)=>i!==P.mid&&i!==P.store&&rx.test(h));
+  const c=[[/loan/i,/order|transaction\s*id|trx\s*id|application/i,/ref/i].map(f).find(i=>i>=0)??-1,[/(purchase|transaction|trx)\s*date/i,/date/i].map(f).find(i=>i>=0)??-1,f(/settled|net|amount|value/i)].filter(i=>i>=0);
+  return c.length>1?[...new Set(c)]:s.head.map((_,i)=>i).slice(0,3);
+}
 function paintTable(){
   if(!RESULT) return;
-  const s=RESULT.sheets[activeTab], list=rowsFiltered(), show=s.head.slice(0,3);
-  $('#fCount').textContent=list.length+' من '+s.rows.filter(o=>o.res).length;
-  $('#thead').innerHTML='<tr>'+show.map(h=>'<th>'+esc(h||'—')+'</th>').join('')+
-    '<th>MID</th><th>التاجر</th><th>Transaction ID</th><th>المفتاح</th><th>الثقة</th></tr>';
-  if(!list.length){ $('#tbody').innerHTML='<tr><td colspan="8"><div class="empty">مفيش صفوف مطابقة للفلاتر دي</div></td></tr>'; return; }
+  const s=RESULT.sheets[activeTab], list=rowsFiltered(), show=showCols(s);
+  $('#fCount').textContent=list.length+' / '+s.rows.filter(o=>o.res).length;
+  $('#thead').innerHTML='<tr>'+show.map(i=>'<th>'+esc(s.head[i]||'—')+'</th>').join('')+
+    '<th>MID</th><th>Store Name</th><th>'+L('اتطابق بإيه','Matched on')+'</th></tr>';
+  if(!list.length){ $('#tbody').innerHTML='<tr><td colspan="'+(show.length+3)+'"><div class="empty">'+L('مفيش صفوف بالفلاتر دي','No rows match these filters')+'</div></td></tr>'; return; }
   $('#tbody').innerHTML=list.slice(0,500).map(x=>{
-    const r=x.res, cls=r.conf.indexOf('High')===0?'p-high':(r.conf?'p-med':'p-none');
-    return '<tr>'+show.map((_,i)=>'<td>'+esc(fmt(x.row[i]))+'</td>').join('')+
-      '<td class="mono"><b>'+esc(r.mid)+'</b></td><td>'+esc(r.store)+'</td>'+
-      '<td class="mono" style="font-size:11.5px">'+esc(r.txid)+'</td>'+
-      '<td>'+esc(r.key)+'</td><td><span class="pill '+cls+'">'+esc(r.conf||'—')+'</span></td></tr>';
+    const r=x.res, miss=r.mid==='NOT FOUND'||r.mid==='CONFLICT';
+    return '<tr>'+show.map(i=>'<td class="mono"><bdi>'+esc(fmt(x.row[i]))+'</bdi></td>').join('')+
+      '<td class="mono"><b>'+(miss?'<span class="pill p-none">'+NOMID+'</span>':esc(r.mid))+'</b></td><td><bdi>'+esc(r.store)+'</bdi></td>'+
+      '<td>'+esc(tk(r.key))+'</td></tr>';
   }).join('');
 }
-function fmt(v){ if(v==null) return ''; if(v instanceof Date) return v.toISOString().slice(0,10); return String(v).slice(0,30); }
+function fmt(v){ if(v==null) return ''; if(v instanceof Date) return isNaN(v)?'':stamp(new Date(+v+500)).slice(0,10); return String(v).slice(0,40); }
 window.setTab=i=>{activeTab=i;
   $('#tabs').querySelectorAll('button').forEach((b,k)=>b.classList.toggle('on',k===i));
   buildFilters(); paintTable(); };
 
 /* ==================== export ==================== */
-function fill(s,rowsOnly){
-  const setStatus=$('#optStatus').checked;
-  const P=s.pc.plan;
-  const pick=rowsOnly?new Set(rowsOnly):null;
-  const aoa=[]; const hdr=(s.all[s.headRow]||[]).slice();
-  for(const k in P) if(P[k]&&P[k].existing===false) hdr[P[k].col]=P[k].label;
-  aoa.push(hdr);
-  let i=0;
-  for(let r=s.headRow+1;r<s.all.length;r++){
-    const it=s.rows[i++]; if(!it||!it.res) continue;
-    if(pick&&!pick.has(it)) continue;
-    const R=it.res, row=(s.all[r]||[]).slice();
-    row[P.mid.col]=R.mid; row[P.store.col]=R.store||'';
-    row[P.txid.col]=R.txid||''; row[P.key.col]=tk(R.key);
-    row[P.val.col]=R.val||''; row[P.conf.col]=tk(R.conf)||'';
-    if(setStatus&&P._status>=0&&R.mid!=='NOT FOUND'&&R.mid!=='CONFLICT')
-      row[P._status]=R.conf.indexOf('High')===0?'MATCHED':'NEEDS_REVIEW';
-    aoa.push(row);
-  }
-  return aoa;
+/** what goes in one row: [MID, store name], null = leave the cell as it is */
+function answer(s,o){
+  if(o.res.lvl===3) return [NOMID,NOMID];
+  const had=s.P.hadMid&&!blank(o.row[s.P.mid]), store=String(o.res.store==null?'':o.res.store).trim();
+  return [had?null:o.res.mid, had&&(!blank(o.row[s.P.store])||!store)?null:store];
 }
-function today(){ return new Date().toISOString().slice(0,10); }
-function saveBook(sheets,name){
-  const wb=XLSX.utils.book_new(), used=new Set();
-  sheets.forEach(x=>{
-    let nm=(x.name||'Sheet').replace(/[\\\/\?\*\[\]:]/g,'').slice(0,28)||'Sheet';
-    while(used.has(nm)) nm=nm.slice(0,26)+'_'+used.size;
-    used.add(nm);
-    XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(x.aoa),nm);
+/** tabs with the same columns share one "Missing MID" tab */
+function groupTabs(list,names){
+  const groups=[], used=new Set(names.map(x=>x.toLowerCase()));
+  list.forEach(s=>{ const k=s.head.join('|')+'#'+s.headRow+'#'+s.org.r+'#'+s.org.c+'#'+s.P.mid+'#'+s.P.store;
+    let g=groups.find(x=>x.k===k&&!(x.old&&s.oldMiss)); if(!g){ g={k,list:[],old:''}; groups.push(g); }
+    g.list.push(s); if(s.oldMiss) g.old=s.oldMiss; });
+  groups.forEach(g=>{ let nm=g.old||NOMID, i=2; if(!g.old) while(used.has(nm.toLowerCase())) nm=NOMID+' '+i++; used.add(nm.toLowerCase()); g.name=nm; });
+  return groups;
+}
+async function buildFile(list){
+  const f=list[0].src, buf=await grab(f), names=XLSX.read(buf,{type:'array',bookSheets:true}).SheetNames||[];
+  const groups=groupTabs(list,names);
+  if(KEEP.can(buf)) return KEEP.fill(buf,groups.map(g=>({missing:g.name,exists:!!g.old,tabs:g.list.map(s=>{
+    const at=i=>s.org.r+s.headRow+1+i, vals=new Map(), miss=new Set();
+    s.rows.forEach((o,i)=>{ if(!o.res) return; vals.set(at(i),answer(s,o)); if(o.res.lvl===3) miss.add(at(i)); });
+    return {name:s.name,headRow:s.org.r+s.headRow,midCol:s.org.c+s.P.mid,storeCol:s.org.c+s.P.store,like:s.org.c+s.P.like,
+      add:s.P.add.map(c=>({col:s.org.c+c.col,label:c.label})),vals,miss};
+  })})));
+  /* csv and old xls: values only, there is no format to keep (the page says so) */
+  const wb=isCSV(f)?XLSX.utils.book_new():XLSX.read(buf,{type:'array',cellDates:true});
+  const put=(name,aoa)=>{ const ws=XLSX.utils.aoa_to_sheet(aoa); if(wb.Sheets[name]) wb.Sheets[name]=ws; else XLSX.utils.book_append_sheet(wb,ws,name); };
+  groups.forEach(g=>{
+    let miss=null;
+    g.list.forEach(s=>{
+      const top=s.all.slice(0,s.headRow).map(r=>r||[]), head=(s.all[s.headRow]||[]).slice(); s.P.add.forEach(c=>{ head[c.col]=c.label; });
+      if(!miss) miss=top.concat([head]);
+      const body=s.rows.map(o=>{ const row=o.row.slice(); if(o.res){ const v=answer(s,o); if(v[0]!=null) row[s.P.mid]=v[0]; if(v[1]!=null) row[s.P.store]=v[1]; if(o.res.lvl===3) miss.push(row); } return row; });
+      put(isCSV(f)?'Sheet1':s.name,top.concat([head],body));
+    });
+    if(g.old||miss.length>g.list[0].headRow+1) put(g.name,miss);
   });
+  return new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx',compression:true})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+function today(){ return stamp(new Date()).slice(0,10); }
+function saveBook(sheets,name){
+  const wb=XLSX.utils.book_new();
+  sheets.forEach(x=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(x.aoa),x.name));
   XLSX.writeFile(wb,name);
 }
-$('#dl').onclick=()=>{
-  const one=RESULT.sheets.length===1&&RESULT.sheets[0].all.length>200000;
-  if(one){
-    const aoa=fill(RESULT.sheets[0]), parts=[]; let buf='';
-    aoa.forEach((row,i)=>{
-      buf+=row.map(v=>{ const s=v==null?'':(v instanceof Date?v.toISOString().slice(0,10):String(v));
-        return /[",\n]/.test(s)?'"'+s.split('"').join('""')+'"':s; }).join(',')+'\n';
-      if(i%20000===0){ parts.push(buf); buf=''; }
-    });
-    parts.push(buf);
-    const a=document.createElement('a');
-    a.href=URL.createObjectURL(new Blob(['\ufeff'].concat(parts),{type:'text/csv;charset=utf-8'}));
-    a.download='MIDLink_'+today()+'.csv'; a.click(); return;
-  }
-  saveBook(RESULT.sheets.map(s=>({name:s.name,aoa:fill(s)})),'MIDLink_matched_'+today()+'.xlsx');
-};
-$('#dlMiss').onclick=()=>{
-  const sh=RESULT.sheets.map(s=>({name:s.name,aoa:fill(s,s.rows.filter(o=>o.res&&(o.res.mid==='NOT FOUND'||o.res.mid==='CONFLICT')))}))
-    .filter(x=>x.aoa.length>1);
-  if(!sh.length){ alert(T('allMatchedAlert')||'كل الصفوف اتطابقت — مفيش حاجة تتصدّر.'); return; }
-  saveBook(sh,'MIDLink_unmatched_'+today()+'.xlsx');
-};
-$('#dlView').onclick=()=>{
-  const s=RESULT.sheets[activeTab];
-  saveBook([{name:s.name,aoa:fill(s,rowsFiltered())}],'MIDLink_view_'+today()+'.xlsx');
+$('#dl').onclick=async()=>{
+  const b=$('#dl'), t=b.textContent; b.disabled=true; b.textContent=L('بيجهّز الشيت…','Preparing the sheet…');
+  try{
+    const files=[...new Set(RESULT.sheets.map(s=>s.src))];
+    for(const f of files){
+      const blob=await buildFile(RESULT.sheets.filter(s=>s.src===f));
+      SHEET.save(blob,f.name.replace(/\.[^.]+$/,'').replace(/ - MID$/,'')+' - MID.xlsx');
+    }
+  }catch(e){ console.error(e); alert(whyFail(e)); }
+  b.disabled=false; b.textContent=t;
 };
 
 /* ==================== history view ==================== */
@@ -862,7 +880,8 @@ $('#navHist').addEventListener('click',()=>setView('hist'));
 $('#langAr').addEventListener('click',()=>applyLang('ar'));
 $('#langEn').addEventListener('click',()=>applyLang('en'));
 $('#q').addEventListener('input',()=>paintTable());
-['#fConf','#fKey','#fMid'].forEach(x=>$(x).addEventListener('change',()=>paintTable()));
+['#fKey','#fMid'].forEach(x=>$(x).addEventListener('change',()=>paintTable()));
 $('#fMiss').addEventListener('click',()=>{ $('#fMiss').classList.toggle('on'); paintTable(); });
 $('#hq').addEventListener('input',()=>paintHist());
 $('#hDate').addEventListener('change',()=>paintHist());
+(function(){ let l=''; try{ l=localStorage.getItem('midlink.lang'); }catch(e){} if(l==='en') applyLang('en'); else renderFiles(); })();

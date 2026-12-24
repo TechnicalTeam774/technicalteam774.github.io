@@ -1,10 +1,16 @@
 # MIDLink
 
-Fills Merchant ID, Store Name and Kashier Transaction ID into an instalment
-company sheet or a bank statement, by matching every cell against the keys in a
-Kashier portal export.
+Fills the MID and store name into an instalment company sheet or a bank
+statement, from a Kashier transactions export.
 
-Nothing is uploaded. Files are read inside your own browser and never leave it.
+- The download is the uploaded .xlsx itself: colours, widths, number formats,
+  formulas and other tabs are not touched (`js/keep.js` edits the file's XML).
+  Rows with no MID say `Missing MID` and are repeated in one `Missing MID` tab
+  with the same format. No other columns or tabs are added.
+- Bank sheets (`js/bank.js`): card number + authorization code + amount + date,
+  all four. RRN + amount first when both files have an RRN (Banque Misr).
+  National Bank prints the authorization code under "Trans. Batch No.".
+- Instalment and wallet sheets: loan number or transaction reference.
 
-Large exports: save them as CSV. CSV is streamed row by row instead of being
-loaded into memory all at once.
+Files are read inside the browser and never leave it. Large exports: save them
+as CSV, which is read row by row. Tests: `node tests/midlink.js`.

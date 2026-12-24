@@ -1,0 +1,97 @@
+/* MIDLink · bank statements
+   A bank row gets a MID only when one Kashier transaction agrees on all four:
+   card number (first 6 + last 4), authorization code, amount and date.
+   Where the statement carries an RRN and Kashier's export has it too (Banque
+   Misr), RRN + amount is tried first. National Bank statements have no RRN.
+   Nothing is guessed: two merchants for the same keys = no MID. */
+(function (root) {
+  'use strict';
+  var nk = function (h) { return String(h == null ? '' : h).toLowerCase().replace(/[^a-z0-9]/g, ''); };
+  var NAMES = {
+    card: ['cardnumber', 'cardno', 'cardholderno', 'cardholdernumber', 'maskedpan', 'pan', 'card'],
+    auth: ['authorizationid', 'authorizationcode', 'authorizationno', 'authorisationcode', 'authcode', 'authno', 'authid', 'auth', 'transapprovalno', 'transactionapprovalno', 'approvalcode', 'approvalno'],
+    amt: ['transactionamount', 'transamount', 'tranamount', 'trxamount', 'txnamount', 'grossamount', 'amount'],
+    date: ['transactiondate', 'transdate', 'trandate', 'trxdate', 'txndate', 'date'],
+    rrn: ['rrn', 'bankrrn', 'retrievalreferencenumber', 'retrievalreference', 'referencenumber', 'referenceno']
+  };
+  /* National Bank's statement puts the authorization code under "Trans. Batch No." */
+  var BATCH = ['transbatchno', 'transactionbatchno'];
+  function columns(head) {
+    var ks = (head || []).map(nk), m = {};
+    var first = function (list) { for (var i = 0; i < list.length; i++) { var j = ks.indexOf(list[i]); if (j >= 0) return j; } return -1; };
+    Object.keys(NAMES).forEach(function (f) { m[f] = first(NAMES[f]); });
+    if (m.auth < 0) m.auth = ks.findIndex(function (k) { return /^(auth|approval)/.test(k); });
+    if (m.card >= 0 && m.auth < 0) m.auth = first(BATCH);
+    return m;
+  }
+  /** the columns of a bank statement tab, or null when it is not one */
+  function detect(head) {
+    var m = columns(head);
+    if (m.auth < 0 && !(m.card >= 0 && m.rrn >= 0)) return null;
+    m.lacks = ['card', 'auth', 'amt', 'date'].filter(function (f) { return m[f] < 0; });
+    return m;
+  }
+
+  var card = function (v) { var d = String(v == null ? '' : v).replace(/\D/g, ''); return d.length < 4 ? null : { six: d.length >= 10 ? d.slice(0, 6) : '', four: d.slice(-4) }; };
+  var auth = function (v) { return String(v == null ? '' : v).trim().toUpperCase().replace(/^0+/, ''); };
+  var cents = function (v) {
+    if (v == null || v === '') return 0;
+    var n = typeof v === 'number' ? v : parseFloat(String(v).replace(/[^0-9.]/g, ''));
+    return isFinite(n) ? Math.round(Math.abs(n) * 100) : 0;
+  };
+  var MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  /** a calendar day as a whole number, so two days can be compared */
+  function day(v) {
+    var no = function (y, m, d) { y = +y; if (y < 100) y += 2000; return m >= 1 && m <= 12 && d >= 1 && d <= 31 ? Date.UTC(y, m - 1, d) / 864e5 : null; };
+    /* Excel days can come back a few milliseconds before midnight */
+    if (v instanceof Date) { if (isNaN(v)) return null; var t = new Date(+v + 12e4); return no(t.getFullYear(), t.getMonth() + 1, t.getDate()); }
+    if (typeof v === 'number' && v > 2e4 && v < 8e4) return Math.floor(v) - 25569;
+    var s = String(v == null ? '' : v).trim(), m;
+    if ((m = /^(\d{4})[-\/. ](\d{1,2})[-\/. ](\d{1,2})/.exec(s))) return no(m[1], +m[2], +m[3]);
+    if ((m = /^(\d{1,2})[-\/. ]+([A-Za-z]{3})[a-z]*[-\/., ]+(\d{4}|\d{2})/.exec(s))) return no(m[3], MON[m[2].toLowerCase()] || 0, +m[1]);
+    if ((m = /^(\d{1,2})[-\/. ]+(\d{1,2})[-\/. ]+(\d{4}|\d{2})/.exec(s))) return no(m[3], +m[2], +m[1]);
+    return null;
+  }
+  var rrn = function (v) { var s = String(v == null ? '' : v).trim(); return /^\d{8,14}$/.test(s) ? s.replace(/^0+/, '') : ''; };
+
+  /* ---------- Kashier's side ---------- */
+  function index() { return { four: new Map(), rrn: new Map(), rows: 0 }; }
+  var put = function (map, k, t) { var a = map.get(k); if (a) a.push(t); else map.set(k, [t]); };
+  function add(ix, cols, row, mid, store) {
+    var g = function (f) { return cols[f] >= 0 ? row[cols[f]] : null; };
+    var c = cents(g('amt')); if (!c) return;
+    var t = { mid: String(mid), store: store, card: card(g('card')), day: day(g('date')) }, a = auth(g('auth')), r = rrn(g('rrn'));
+    if (a && t.card && t.day != null) { put(ix.four, a + '|' + c, t); ix.rows++; }
+    if (r) put(ix.rrn, r + '|' + c, t);
+  }
+
+  /* ---------- the bank's side ---------- */
+  var mids = function (list) { var o = new Map(); list.forEach(function (t) { if (!o.has(t.mid)) o.set(t.mid, t); }); return Array.from(o.values()); };
+  /** false = not a transaction line (merchant totals carry neither card nor code) */
+  function isRow(m, row) {
+    var c = m.card >= 0 && card(row[m.card]), a = m.auth >= 0 && auth(row[m.auth]);
+    return !!(c || (a && /\d/.test(a) && m.amt >= 0 && cents(row[m.amt])));
+  }
+  function match(ix, m, row) {
+    var g = function (f) { return m[f] >= 0 ? row[m[f]] : null; }, c = cents(g('amt')), none = { mid: 'NOT FOUND' }, clash = false;
+    if (!c) return none;
+    var r = rrn(g('rrn'));
+    if (r) {
+      var byR = mids(ix.rrn.get(r + '|' + c) || []);
+      if (byR.length === 1) return { mid: byR[0].mid, store: byR[0].store, how: 'rrn', val: r };
+      clash = byR.length > 1;
+    }
+    var k = card(g('card')), a = auth(g('auth')), d = day(g('date'));
+    if (k && a && d != null) {
+      var list = (ix.four.get(a + '|' + c) || []).filter(function (t) { return t.card.four === k.four && (!t.card.six || !k.six || t.card.six === k.six); });
+      for (var off = 0; off < 2; off++) {
+        var hit = mids(list.filter(function (t) { return Math.abs(t.day - d) === off; }));
+        if (hit.length === 1) return { mid: hit[0].mid, store: hit[0].store, how: off ? 'four1' : 'four', val: a };
+        if (hit.length > 1) { clash = true; break; }
+      }
+    }
+    return clash ? { mid: 'CONFLICT' } : none;
+  }
+
+  root.MBANK = { detect: detect, columns: columns, index: index, add: add, isRow: isRow, match: match, day: day };
+})(window);
