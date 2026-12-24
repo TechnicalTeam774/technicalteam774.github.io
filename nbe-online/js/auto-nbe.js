@@ -194,17 +194,18 @@
   function autoMail() { if (N.state.tab === 'follow' && !G.busy && Date.now() - G.at > 300000 && hasScope()) checkSent(false); }
 
   /* ---------- 4 · a whole month at once ---------- */
-  var M = { busy: false, msg: '', out: null };
+  var M = { busy: false, msg: '', out: null }, SLOT = null;
   async function month(files) {
     if (M.busy) return null;
     M.busy = true; M.out = null;
+    if (SLOT) SLOT.queue(files);
     var chs = ['pos', 'online'], reg = N.nm() || {}, A = {}, bank = [], bad = [], names = {};
     chs.forEach(function (c) { A[c] = { seen: new Set(), lines: new Set(), agg: {}, nm: {}, keep: [], rows: 0, open: openLines(c, reg) }; });
     try {
       for (var i = 0; i < files.length; i++) {
         var f = files[i], d = null; say('Reading ' + (i + 1) + ' of ' + files.length + ': ' + f.name);
-        await new Promise(function (r) { setTimeout(r, 0); });
-        try { d = await N.readFile(f); } catch (e) { bad.push(f.name + ' (' + (e.message || 'could not read') + ')'); continue; }
+        if (SLOT && !SLOT.waiting(f)) continue;
+        try { d = await N.readFile(f, SLOT); } catch (e) { bad.push(f.name + ' (' + (e.code === 'cancelled' ? 'stopped' : UP.why(e)) + ')'); continue; }
         if (names[d.sig]) continue; names[d.sig] = 1;
         var fe = { id: f.name, name: f.name, data: d }, t = N.msTable(d.sheets);
         if (t && (t.m.ktx !== undefined || t.m.kmid !== undefined)) chs.forEach(function (c) { addMs(A[c], N.msTx(c, [fe]).tx, c, reg); });
@@ -216,7 +217,7 @@
       chs.forEach(function (c) { if (A[c].rows || bank.length) out.ch[c] = finish(c, A[c], bank); });
       M.out = out; M.msg = '';
     } catch (e) { console.error('month files', e); M.msg = 'Stopped: ' + (e.message || e); }
-    M.busy = false; N.refresh(); if (window.NBDAYS) NBDAYS.paint();
+    M.busy = false; if (SLOT) SLOT.paint([]); N.refresh(); if (window.NBDAYS) NBDAYS.paint();
     return M.out;
   }
   function say(t) { M.msg = t; var m = $('auMoMsg'); if (m) m.textContent = t; }
@@ -313,15 +314,12 @@
   }
   function html() {
     return '<div class="k-card" id="auCard"><div class="k-card-b" style="display:grid;gap:12px">' +
-      '<label class="nb-drop" id="auDrop"><input type="file" id="auFiles" multiple accept=".xlsx,.xls,.csv" aria-label="Month files"' + (M.busy ? ' disabled' : '') + '>' +
-      '<b>Month files, POS and Online together</b><span class="k-sm k-faint">Kashier’s exports and the bank statements. What is matched closes by itself, the rest stays open.</span><span class="k-sm" id="auMoMsg" role="status">' + esc(M.msg) + '</span></label>' + result() +
+      '<div><label id="auDrop"><input type="file" id="auFiles" multiple accept=".xlsx,.xls,.csv" aria-label="Month files"' + (M.busy ? ' disabled' : '') + '></label><div class="k-sm" id="auMoMsg" role="status" style="margin-top:6px">' + esc(M.msg) + '</div></div>' + result() +
       '<div class="nb-actions"><span class="k-sm k-faint" id="auMailMsg" role="status">' + esc(G.msg || 'Emails you sent to the bank from Gmail can be marked as sent by themselves.') + '</span><span class="k-spacer"></span><button class="k-btn k-btn-sm" type="button" id="auMail"' + (G.busy ? ' disabled' : '') + '>Check my Sent mail</button></div></div></div>';
   }
   function wire() {
-    var f = $('auFiles'), z = $('auDrop'); if (!f) return;
-    f.addEventListener('change', function () { var l = [].slice.call(f.files); if (l.length) month(l); });
-    ['dragover', 'dragenter'].forEach(function (e) { z.addEventListener(e, function () { z.classList.add('over'); }); });
-    ['dragleave', 'drop'].forEach(function (e) { z.addEventListener(e, function () { z.classList.remove('over'); }); });
+    if (!$('auFiles')) return;
+    SLOT = UP.slot($('auDrop'), { key: 'month', lock: M.busy, title: 'Month files, POS and Online together', sub: 'Kashier’s exports and the bank statements. What is matched closes by itself, the rest stays open.', onFiles: month });
     $('auMail').addEventListener('click', function () { checkSent(true); });
     setTimeout(autoMail, 0);
   }

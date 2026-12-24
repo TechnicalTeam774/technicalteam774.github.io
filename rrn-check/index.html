@@ -7,7 +7,7 @@
 <link rel="icon" id="fav" href="">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<script src="vendor/xlsx.full.min.js"></script>
+<link rel="stylesheet" href="../upload.css"><script src="vendor/xlsx.full.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 /* Colour in this page means one thing: whether the money arrived.
@@ -21,6 +21,7 @@
   --open:#8A6514;    --openbg:#FBF2DE;
   --focus:#0C7A58;
   --r:6px;
+  --up-surface:var(--card);--up-line:var(--rule);--up-line-2:color-mix(in srgb,var(--rule) 70%,var(--ink2));--up-ink:var(--ink);--up-dim:var(--ink2);--up-go:var(--focus);--up-go-ink:var(--settled);--up-on-go:var(--card);--up-bad:var(--owed);
 }
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){
   --paper:#0D1512; --card:#141E1A; --sunk:#19251F;
@@ -201,10 +202,6 @@ td .s{font-size:11px;color:var(--faint);margin-top:2px}
 .ph h2{margin:0;font-size:13px;font-weight:600}
 .ct{font-size:11.5px;color:var(--faint)}
 .psub{margin:0 0 12px;font-size:12px;color:var(--mute);line-height:1.45}
-.zone{border:1px dashed var(--rule);border-radius:var(--r);background:var(--sunk);
-  padding:18px 14px;text-align:center;cursor:pointer;font-size:12px;color:var(--mute)}
-.zone b{display:block;color:var(--ink);font-size:13px;font-weight:600;margin-bottom:3px}
-.zone:hover,.zone.on{border-color:var(--focus);color:var(--ink2)}
 .acts{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px}
 .hint{font-size:11.5px;color:var(--faint);margin-top:9px;line-height:1.45}
 input[type=file]{display:none}
@@ -378,7 +375,7 @@ td.sn .s0{font-size:11px;color:var(--faint)}
       <section class="panel">
         <div class="ph"><h2>Merchant statements</h2><span class="ct" id="ctA"></span></div>
         <p class="psub" id="subA">What the bank says it settled. Kept in this browser. From a folder, only files with <b>Tool</b> in the name are read.</p>
-        <div class="zone" id="zA" tabindex="0" role="button"><b>Add statement files or folders</b>Drop folders here, or click to pick files.</div>
+        <div id="zA"></div>
         <input type="file" id="iA" multiple accept=".xlsx,.xls,.csv">
         <input type="file" id="iD" webkitdirectory directory multiple>
         <input type="file" id="iR" accept=".rrnbak,.json">
@@ -398,7 +395,7 @@ td.sn .s0{font-size:11px;color:var(--faint)}
       <section class="panel">
         <div class="ph"><h2>Flags</h2><span class="ct" id="ctB"></span></div>
         <p class="psub">Transactions your system still shows as unsettled. One file covering both channels is split by its Channel column.</p>
-        <div class="zone" id="zB" tabindex="0" role="button"><b>Add a flags file</b>Drop it here or click.</div>
+        <div id="zB"></div>
         <input type="file" id="iB" accept=".xlsx,.xls,.csv">
         <div class="acts"><button class="btn" id="bFlags" type="button">Download flags</button></div>
         <div class="hint" id="splitmsg"></div>
@@ -408,7 +405,7 @@ td.sn .s0{font-size:11px;color:var(--faint)}
       <section class="panel">
         <div class="ph"><h2>Kashier transactions</h2><span class="ct" id="ctC"></span></div>
         <p class="psub">Your own transaction export, used to find the correct transaction behind each RRN.</p>
-        <div class="zone" id="zC" tabindex="0" role="button"><b>Add a transactions file</b>Drop it here or click.</div>
+        <div id="zC"></div>
         <input type="file" id="iC" accept=".xlsx,.xls,.csv">
         <div class="acts"><button class="btn" id="bFixDl" type="button">Download corrections</button></div>
         <div id="kC"></div><div id="lC"></div>
@@ -421,5 +418,5 @@ td.sn .s0{font-size:11px;color:var(--faint)}
 </main>
 
 
-<script src="../db.js"></script><script src="../vault.js"></script><script src="js/app.js"></script><script src="js/vault-rrn.js"></script><script src="js/drive-rrn.js"></script><script src="js/search-rrn.js"></script><a href="../tools/" id="suiteNav" title="كل أدوات العمليات المالية" style="position:fixed;left:14px;bottom:14px;z-index:2147483000;display:inline-flex;align-items:center;gap:7px;background:#17222E;color:#fff;text-decoration:none;font:500 12px/1 'IBM Plex Sans',system-ui,sans-serif;padding:9px 13px;border-radius:999px;box-shadow:0 3px 14px -5px rgba(0,0,0,.55);opacity:.84"><svg width="11" height="11" viewBox="0 0 12 12" fill="#fff" aria-hidden="true"><rect width="5" height="5" rx="1"/><rect x="7" width="5" height="5" rx="1"/><rect y="7" width="5" height="5" rx="1"/><rect x="7" y="7" width="5" height="5" rx="1"/></svg>كل الأدوات</a>
+<script src="../db.js"></script><script src="../vault.js"></script><script src="../sheet-reader.js"></script><script src="../upload.js" data-lang="en"></script><script src="js/app.js"></script><script src="js/vault-rrn.js"></script><script src="js/drive-rrn.js"></script><script src="js/search-rrn.js"></script><a href="../tools/" id="suiteNav" title="كل أدوات العمليات المالية" style="position:fixed;left:14px;bottom:14px;z-index:2147483000;display:inline-flex;align-items:center;gap:7px;background:#17222E;color:#fff;text-decoration:none;font:500 12px/1 'IBM Plex Sans',system-ui,sans-serif;padding:9px 13px;border-radius:999px;box-shadow:0 3px 14px -5px rgba(0,0,0,.55);opacity:.84"><svg width="11" height="11" viewBox="0 0 12 12" fill="#fff" aria-hidden="true"><rect width="5" height="5" rx="1"/><rect x="7" width="5" height="5" rx="1"/><rect y="7" width="5" height="5" rx="1"/><rect x="7" y="7" width="5" height="5" rx="1"/></svg>كل الأدوات</a>
 </body></html>

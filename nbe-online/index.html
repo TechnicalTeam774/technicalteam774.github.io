@@ -7,8 +7,11 @@
 <meta name="robots" content="noindex,nofollow">
 <title>NBE Reconciliation</title>
 <link rel="stylesheet" href="../kit.css">
+<link rel="stylesheet" href="../upload.css">
 <script src="../kit.js" data-kfo-guard data-kfo-tool="nbe-online" data-kfo-fixed-lang></script>
 <script src="../sheet.js"></script>
+<script src="../sheet-reader.js"></script>
+<script src="../upload.js" data-lang="en"></script>
 <script src="../db.js"></script>
 <script src="../vault.js"></script>
 <script src="js/vault-nbe.js"></script>
@@ -49,23 +52,6 @@
 .nb-src{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .nb-pick{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0}
 .nb-pick select{min-width:0;max-width:100%}
-.nb-drops{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.nb-drops.one{grid-template-columns:minmax(0,1fr)}
-@media(max-width:760px){.nb-drops{grid-template-columns:minmax(0,1fr)}}
-.nb-drop{position:relative;display:grid;align-content:start;gap:5px;border:1.5px dashed var(--k-line-strong);border-radius:var(--k-r-lg);padding:16px 18px;background:var(--k-surface);cursor:pointer;transition:border-color .15s,background .15s;min-width:0}
-.nb-drop:hover,.nb-drop.over{border-color:var(--k-accent);background:color-mix(in srgb,var(--k-accent-soft) 40%,var(--k-surface))}
-.nb-drop:focus-within{outline:2px solid var(--k-focus);outline-offset:2px}
-.nb-drop input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-.nb-drop b{font-size:14px}
-.nb-drop .k-sm{line-height:1.5}
-.nb-files{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;position:relative;z-index:1}
-.nb-files:empty{display:none}
-.nb-file{display:inline-flex;align-items:center;gap:6px;max-width:100%;border:1px solid var(--k-line);border-radius:999px;padding:3px 4px 3px 10px;font-size:12px;background:var(--k-surface-2);cursor:default}
-.nb-file span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
-.nb-file .k-chip{flex:none}
-.nb-file button{border:0;background:none;color:var(--k-ink-faint);cursor:pointer;width:22px;height:22px;border-radius:50%;font-size:15px;line-height:1;flex:none}
-.nb-file button:hover{background:var(--k-surface-3);color:var(--k-bad)}
-.nb-file.bad{border-color:var(--k-bad);color:var(--k-bad)}
 .nb-stack{display:grid;gap:16px;margin-top:16px}
 .nb-checks{display:grid;gap:8px}
 .nb-vd{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--k-ink-dim);flex-wrap:wrap}
@@ -150,42 +136,20 @@ body:not(.embedded){padding-bottom:60px}
       </div>
     </div></div>
     <div class="k-card" id="noStmt" style="margin-bottom:14px"></div>
-    <div class="nb-drops" id="buildDrops">
-      <label class="nb-drop" id="dMs">
-        <input type="file" id="fMs" multiple accept=".csv,.xlsx,.xls" aria-label="Merchant statement files">
-        <span class="k-eyebrow">From the bank</span>
-        <b>Merchant statement</b>
-        <span class="k-sm k-faint" id="msHint">The NBE online file as it comes. Kept: EGP only, MIDs starting 1116.</span>
-        <div class="nb-files" id="lMs"></div>
-      </label>
-      <label class="nb-drop" id="dTk">
-        <input type="file" id="fTk" multiple accept=".csv,.xlsx,.xls" aria-label="Installment files">
-        <span class="k-eyebrow">From the bank</span>
-        <b>Installment files (TKST)</b>
-        <span class="k-sm k-faint">One file or many. Their rows go under the merchant statement.</span>
-        <div class="nb-files" id="lTk"></div>
-      </label>
+    <button id="upBuild" type="button"></button>
+    <div class="up-slots" id="buildDrops">
+      <label id="dMs"><input type="file" id="fMs" multiple accept=".csv,.xlsx,.xls" aria-label="Merchant statement files"></label>
+      <label id="dTk"><input type="file" id="fTk" multiple accept=".csv,.xlsx,.xls" aria-label="Installment files"></label>
     </div>
     <div class="nb-stack" id="bOut"></div>
   </section>
 
   <!-- ===================== 2 · bank reconciliation ===================== -->
   <section id="pRec" role="tabpanel" aria-labelledby="tRec" hidden>
-    <div class="nb-drops">
-      <label class="nb-drop" id="dRm">
-        <input type="file" id="fRm" multiple accept=".xlsx,.xls,.csv" aria-label="Merchant statement after Kashier recon">
-        <span class="k-eyebrow">After Kashier recon</span>
-        <b>Merchant statement</b>
-        <span class="k-sm k-faint">The export from Kashier's recon tool (MID, Transaction ID, merchant). The file from step 1 works too.</span>
-        <div class="nb-files" id="lRm"></div>
-      </label>
-      <label class="nb-drop" id="dBk">
-        <input type="file" id="fBk" multiple accept=".csv,.xlsx,.xls" aria-label="NBE bank statement">
-        <span class="k-eyebrow">NBE</span>
-        <b>Bank statement</b>
-        <span class="k-sm k-faint" id="bkHint">The account statement export. Settlements are matched by value date.</span>
-        <div class="nb-files" id="lBk"></div>
-      </label>
+    <button id="upRec" type="button"></button>
+    <div class="up-slots">
+      <label id="dRm"><input type="file" id="fRm" multiple accept=".xlsx,.xls,.csv" aria-label="Merchant statement after Kashier recon"></label>
+      <label id="dBk"><input type="file" id="fBk" multiple accept=".csv,.xlsx,.xls" aria-label="NBE bank statement"></label>
     </div>
     <div class="nb-stack" id="rOut"></div>
   </section>

@@ -26,8 +26,7 @@
   var card = document.createElement('div');
   card.className = 'k-card'; card.id = 'bsCard'; card.style.marginBottom = '16px';
   card.innerHTML = '<div class="k-card-h"><h3 style="margin:0">Clean bank statement</h3><span class="k-spacer"></span><span class="k-sm k-faint">NBE download → Dr / Cr layout · accounts 013 (Online) and 027 (POS)</span></div>' +
-    '<div class="k-card-b"><label class="nb-drop" id="bsDrop"><input type="file" id="bsFile" multiple accept=".csv,.xlsx,.xls" aria-label="NBE account statement as downloaded">' +
-    '<b>Add the statement as NBE downloads it</b><span class="k-sm k-faint">One or more files. Each comes back as one plain .xlsx named like BS 013 Online 17 Dec 2026.</span></label>' +
+    '<div class="k-card-b"><label id="bsDrop"><input type="file" id="bsFile" multiple accept=".csv,.xlsx,.xls" aria-label="NBE account statement as downloaded"></label>' +
     '<div id="bsOut"></div></div>';
   sec.insertBefore(card, sec.firstChild);
 
@@ -48,12 +47,9 @@
     return rows;
   }
   async function rowsOf(file) {
-    var buf = new Uint8Array(await file.arrayBuffer());
-    if ((buf[0] === 0x50 && buf[1] === 0x4B) || (buf[0] === 0xD0 && buf[1] === 0xCF)) {
-      var d = await SHEET.read(file), s = d.sheets[0];
-      return (s ? s.rows : []).map(function (r) { return (r || []).map(function (v) { return v instanceof Date ? v : v == null ? '' : typeof v === 'number' ? v : String(v).trim(); }); });
-    }
-    return csvRows(new TextDecoder('utf-8').decode(buf));
+    var d = await SLOT.read(file, { as: 'text', trim: true, first: true }), s = d.sheets[0];
+    if (d.type === 'csv') return s.rows;
+    return (s ? s.rows : []).map(function (r) { return (r || []).map(function (v) { return v instanceof Date ? v : v == null ? '' : typeof v === 'number' ? v : String(v).trim(); }); });
   }
 
   /* 17 Dec 2026 · 17-Dec-26 · 17/12/2026 · 2026-12-17 · a Date · an Excel serial → local Date */
@@ -140,18 +136,15 @@
     if (window.KFO && KFO.log) KFO.log('Clean bank statement', x.file + ' · ' + x.rows.length + ' rows · Cr ' + fm(x.cr) + ' · Dr ' + fm(x.dr));
   });
   async function take(files) {
-    DONE = [];
+    DONE = []; SLOT.queue(files);
     for (var i = 0; i < files.length; i++) {
+      if (!SLOT.waiting(files[i])) continue;
       try { DONE.push(convert(files[i].name, await rowsOf(files[i]))); }
-      catch (e) { DONE.push({ name: files[i].name, err: 'Could not read it (' + (e.message || e) + ').' }); }
+      catch (e) { if (e.code !== 'cancelled') DONE.push({ name: files[i].name, err: UP.why(e) }); }
     }
-    paint();
+    SLOT.paint([]); paint();
   }
-  $('bsFile').addEventListener('change', function () { var f = [].slice.call(this.files || []); this.value = ''; if (f.length) take(f); });
-  var drop = $('bsDrop');
-  drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('over'); });
-  drop.addEventListener('dragleave', function () { drop.classList.remove('over'); });
-  drop.addEventListener('drop', function (e) { e.preventDefault(); drop.classList.remove('over'); var f = [].slice.call((e.dataTransfer && e.dataTransfer.files) || []); if (f.length) take(f); });
+  var SLOT = UP.slot($('bsDrop'), { title: 'Add the statement as NBE downloads it', sub: 'One or more files. Each comes back as one plain .xlsx named like BS 013 Online 17 Dec 2026.', onFiles: take });
 
   window.NBEBS = { convert: convert, csvRows: csvRows, head: head };
 })();

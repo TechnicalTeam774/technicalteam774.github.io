@@ -17,6 +17,8 @@
   --font-num: "Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --mark-top: #13875f; --mark-bottom: #0a4f37; --mark-bm: #ffcc3f; --mark-bd: #ffffff;
   --r: 10px;
+  --up-surface: var(--surface); --up-line: var(--line); --up-line-2: color-mix(in srgb, var(--line) 70%, var(--faint)); --up-ink: var(--ink); --up-dim: var(--muted);
+  --up-go: var(--accent); --up-go-ink: var(--accent); --up-on-go: var(--accent-ink); --up-bad: var(--bad);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -67,22 +69,6 @@ main > * { min-width: 0; }
 .card > h2 .grow { flex: 1; }
 .card > .sub { margin: 0 0 14px; color: var(--muted); font-size: 12.5px; }
 
-.drop { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 112px; padding: 18px;
-  border: 1.5px dashed var(--line); border-radius: 12px; background: var(--surface-2); cursor: pointer; text-align: center; }
-.drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
-.drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.drop b { font-weight: 600; }
-.drop span { color: var(--muted); font-size: 12.5px; }
-.files { display: grid; gap: 6px; margin-top: 12px; }
-.file { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line-2); background: var(--surface-2); border-radius: 10px; padding: 7px 10px; font-size: 12.5px; }
-.file .glyph { width: 22px; height: 26px; border-radius: 4px; flex: none; border: 1px solid var(--line); background: var(--surface); }
-.file .glyph.bm { background: var(--bm); border-color: transparent; }
-.file .glyph.bd { background: var(--accent); border-color: transparent; }
-.file .glyph.st { background: var(--info-bg); }
-.file .fx { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.file .fx b { font-weight: 600; overflow-wrap: anywhere; }
-.file .fx span { color: var(--muted); }
-.file button { background: none; border: 0; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 4px; }
 .meta-row { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; margin-top: 14px; font-size: 12.5px; color: var(--muted); }
 .meta-row label { display: inline-flex; align-items: center; gap: 8px; }
 .meta-row input[type=date] { border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; background: var(--surface); }

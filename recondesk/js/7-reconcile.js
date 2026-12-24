@@ -156,24 +156,32 @@ let RC = { ms:null, bank:null, match:null, err:null, saved:false, wrote:0 };
 
 function viewReconcile(el,R,sum){
   el.innerHTML='<div class="grid" style="gap:16px">'+
-   '<div class="split">'+
-     dropCard('rcMs','rcMsIn','.xlsx · .xls · .csv', t('rc_ms'), t('rc_ms_h'))+
-     dropCard('rcBk','rcBkIn','.xls · .xlsx', t('rc_bank'), t('rc_bank_h'))+
-   '</div>'+
+   '<div class="card"><div class="card-b"><button id="rcAll" type="button"></button>'+
+    '<div class="up-slots"><div id="rcMs"></div><div id="rcBk"></div></div>'+
+    '<input type="file" id="rcMsIn" accept=".xls,.xlsx,.csv" hidden><input type="file" id="rcBkIn" accept=".xls,.xlsx,.csv" hidden></div></div>'+
    '<div id="rcOut"></div>'+
   '</div>';
-  wireDrop('rcMs','rcMsIn', async f=>{
-    setDrop('rcMs', t('psp_reading')+' '+f.name+'…');
-    try{ RC.ms=readMerchant(await parseSpreadsheet(f), f.name); RC.err=null; RC.saved=false; }
-    catch(e){ RC.ms=null; RC.err=e.message; }
-    recompute();
-  });
-  wireDrop('rcBk','rcBkIn', async f=>{
-    setDrop('rcBk', t('psp_reading')+' '+f.name+'…');
-    try{ RC._bankFile=await parseSpreadsheet(f); RC._bankName=f.name; RC.err=null; RC.saved=false; }
-    catch(e){ RC._bankFile=null; RC.err=e.message; }
-    recompute();
-  });
+  const why=e=>{ if(e.code!=='cancelled') RC.err=e.code&&UP.t().e[e.code]? '!'+e.code : e.message; };
+  const SLOT={
+    ms:UP.slot(document.getElementById('rcMs'),{ input:document.getElementById('rcMsIn'), title:()=>t('rc_ms'), sub:()=>t('rc_ms_h'),
+      onRemove:()=>{ RC.ms=null; RC.err=null; RC.saved=false; recompute(); },
+      onFiles:async l=>{ const f=l[0];
+        try{ const d=await parseSpreadsheet(f,SLOT.ms); RC.ms=readMerchant(d, f.name); RC.ms.file=f; RC.err=null; RC.saved=false; }
+        catch(e){ if(e.code!=='cancelled') RC.ms=null; why(e); }
+        recompute(); } }),
+    bk:UP.slot(document.getElementById('rcBk'),{ input:document.getElementById('rcBkIn'), title:()=>t('rc_bank'), sub:()=>t('rc_bank_h'),
+      onRemove:()=>{ RC._bankFile=RC.bank=null; RC.err=null; RC.saved=false; recompute(); },
+      onFiles:async l=>{ const f=l[0];
+        try{ RC._bankFile=await parseSpreadsheet(f,SLOT.bk); RC._bankName=f.name; RC._bankSrc=f; RC.err=null; RC.saved=false; }
+        catch(e){ if(e.code!=='cancelled') RC._bankFile=RC.bank=null; why(e); }
+        recompute(); } })
+  };
+  /* the headers say which of the two a file is */
+  UP.sorter({ button:document.getElementById('rcAll'), slots:SLOT, detect:async f=>{
+    const d=await READER.read(f,{as:'grid',max:60});
+    try{ readMerchant(d,f.name); return 'ms'; }catch(e){}
+    try{ readBank(d,f.name,new Set()); return 'bk'; }catch(e){}
+    return null; } });
   paint();
 
   async function recompute(){
@@ -192,42 +200,12 @@ function viewReconcile(el,R,sum){
     if(RC.match && !RC.saved){ RC.saved=true; await autoRecord(); paint(); }
   }
   function paint(){
-    setDrop('rcMs', RC.ms? fileLine(RC.ms.name, RC.ms.rows+' '+t('rc_txns')+' · '+RC.ms.dates.length+' '+t('rc_sdates')) : null);
-    setDrop('rcBk', RC.bank? fileLine(RC.bank.name, (RC.bank.info['Account Number']||'')+' · '+RC.bank.total+' '+t('rc_txns')) : null);
+    if(!document.getElementById('rcOut')) return;                 /* another page was opened meanwhile */
+    SLOT.ms.paint(RC.ms? [{ id:1, name:RC.ms.name, size:RC.ms.file.size, file:RC.ms.file, note:RC.ms.rows+' '+t('rc_txns')+' · '+RC.ms.dates.length+' '+t('rc_sdates') }] : []);
+    SLOT.bk.paint(RC.bank? [{ id:1, name:RC.bank.name, size:RC._bankSrc.size, file:RC._bankSrc, note:(RC.bank.info['Account Number']||'')+' · '+RC.bank.total+' '+t('rc_txns') }] : []);
     document.getElementById('rcOut').innerHTML = RC.err? errCard(RC.err) : (RC.match? resultHTML() : hintCard());
     bindResult();
   }
-}
-function dropCard(id, inp, accept, title, hint){
-  return '<div class="card"><div class="card-h"><h3>'+esc(title)+'</h3><span class="hint">'+esc(hint)+'</span></div>'+
-   '<div class="card-b"><div id="'+id+'" class="dropz">'+dropInner(accept)+'</div>'+
-   '<input type="file" id="'+inp+'" accept=".xls,.xlsx,.csv" hidden></div></div>';
-}
-function dropInner(accept){
-  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="width:26px;height:26px;opacity:.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5-5 5 5M12 5v13"/></svg>'+
-   '<div style="margin-top:6px;font-weight:600;font-size:12.5px">'+t('psp_drop')+'</div>'+
-   '<div class="faint sm" style="margin-top:2px">'+esc(accept)+'</div>';
-}
-function fileLine(name, sub){
-  return '<div style="font-weight:600;font-size:12.5px;word-break:break-all">'+esc(name)+'</div>'+
-         '<div class="faint sm mono" style="margin-top:3px">'+esc(sub)+'</div>'+
-         '<div class="faint sm" style="margin-top:6px">'+t('rc_replace')+'</div>';
-}
-function setDrop(id, html){
-  const el=document.getElementById(id); if(!el) return;
-  if(html===null) return;
-  el.innerHTML = typeof html==='string' && html.indexOf('<')<0
-    ? '<div class="faint sm">'+esc(html)+'</div>' : html;
-  el.classList.toggle('filled', typeof html==='string' && html.indexOf('<div style="font-weight')===0);
-}
-function wireDrop(id, inpId, onFile){
-  const z=document.getElementById(id), inp=document.getElementById(inpId);
-  if(!z) return;
-  z.onclick=()=>inp.click();
-  z.ondragover=e=>{ e.preventDefault(); z.style.borderColor='var(--brand)'; };
-  z.ondragleave=()=>z.style.borderColor='';
-  z.ondrop=e=>{ e.preventDefault(); z.style.borderColor=''; if(e.dataTransfer.files[0]) onFile(e.dataTransfer.files[0]); };
-  inp.onchange=()=>{ if(inp.files[0]) onFile(inp.files[0]); };
 }
 function hintCard(){
   return '<div class="card"><div class="empty">'+t('rc_waiting')+'</div></div>';
@@ -236,7 +214,7 @@ function errCard(code){
   const k = code==='acct_mismatch'? 'rc_err_acct'
           : code==='no_ms_header'? 'rc_err_ms' : code==='no_bank_header'? 'rc_err_bank'
           : code==='not_ole2'||code==='not_zip'? 'psp_err_format' : 'psp_err_read';
-  return '<div class="card"><div class="card-b"><div class="note" style="border-inline-start-color:var(--st-break)">'+t(k)+'</div></div></div>';
+  return '<div class="card"><div class="card-b"><div class="note" style="border-inline-start-color:var(--st-break)">'+(code[0]==='!'? esc(UP.why({code:code.slice(1)})) : t(k))+'</div></div></div>';
 }
 
 function resultHTML(){

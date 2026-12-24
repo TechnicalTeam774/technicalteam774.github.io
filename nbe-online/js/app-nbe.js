@@ -53,32 +53,10 @@ async function exclLoad() {
 }
 
 /* ---------------------------- reading ---------------------------- */
-function decode(buf) { try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { return new TextDecoder('windows-1256').decode(buf); } }
-/** CSV → rows of strings, exactly as written (no number casting) */
-function csvRows(text) {
-  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
-  var nl = text.indexOf('\n'), first = nl < 0 ? text : text.slice(0, nl);
-  var sep = first.split(';').length > first.split(',').length ? ';' : ',';
-  var rows = [], row = [], cur = '', q = false;
-  for (var i = 0; i < text.length; i++) {
-    var ch = text[i];
-    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
-    else if (ch === '"') q = true;
-    else if (ch === sep) { row.push(cur); cur = ''; }
-    else if (ch === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
-    else if (ch !== '\r') cur += ch;
-  }
-  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
-  return rows;
-}
-async function readFile(f) {
-  var buf = await f.arrayBuffer(), u8 = new Uint8Array(buf), sig = hash(u8);
-  if ((u8[0] === 0x50 && u8[1] === 0x4B) || (u8[0] === 0xD0 && u8[1] === 0xCF)) {
-    if (!window.SHEET) throw new Error('The Excel reader did not load. Reload the page.');
-    var wb = await SHEET.read(f);
-    return { sig: sig, csv: false, sheets: wb.sheets };
-  }
-  return { sig: sig, csv: true, sheets: [{ name: 'CSV', rows: csvRows(decode(buf)) }] };
+/** slot: the upload box that shows the rows and the % while it is read */
+async function readFile(f, slot) {
+  var r = await (slot || READER).read(f, { as: 'text' });
+  return { sig: r.sig, csv: r.type === 'csv', sheets: r.sheets };
 }
 
 /* ---------------------------- columns ---------------------------- */
@@ -412,9 +390,9 @@ function xlsxRows(rows) {
 }
 function renderBuild() {
   var C = CH[S.ch], fz = F(), box = $('bOut');
-  $('srcTab').textContent = C.tab; $('msHint').textContent = C.msHint;
+  $('srcTab').textContent = C.tab;
   if (ST.list[S.ch] === null) { ST.list[S.ch] = []; listSaved(S.ch, true); } else paintDates();
-  $('dTk').hidden = !C.tk; $('buildDrops').classList.toggle('one', !C.tk);
+  $('dTk').hidden = !C.tk; 
   var src = fz.ms.filter(function (x) { return x.fromSheet; })[0];
   if (!S.loading) $('srcInfo').textContent = src && src.meta ? 'Loaded ' + KFO.num(src.meta.rows) + ' rows' + (src.meta.sd ? ' for ' + dd(src.meta.sd) : '') + (src.meta.status ? ' · ' + src.meta.status : '') : 'Loads the statement the automation prepared, with no copy and paste.';
   if (!fz.ms.length && !(C.tk && fz.tk.length)) {
@@ -660,7 +638,6 @@ function hint(L, sd, vd, ms, bk) {
 }
 function renderRec() {
   var ch = S.ch, C = CH[ch], fz = F(), box = $('rOut');
-  $('bkHint').textContent = 'The ' + C.name + ' account statement export. Settlements are matched by value date.';
   var sig = ch + '|' + fz.rm.map(function (x) { return x.id; }).join() + '|' + fz.bk.map(function (x) { return x.id; }).join() + '|' + JSON.stringify(S.vd[ch]) + '|' + exclList().join();
   var memo = S.memo && S.memo.sig === sig ? S.memo : null;
   var ms = memo ? memo.ms : fz.rm.length ? msTx(ch) : null;
@@ -1115,28 +1092,48 @@ $('setSave').onclick = function () {
 exclLoad();
 
 /* ---------------------------- files ---------------------------- */
-var ZONES = { ms: ['dMs', 'fMs', 'lMs'], tk: ['dTk', 'fTk', 'lTk'], rm: ['dRm', 'fRm', 'lRm'], bk: ['dBk', 'fBk', 'lBk'] };
+var ZONES = { ms: ['dMs', 'fMs'], tk: ['dTk', 'fTk'], rm: ['dRm', 'fRm'], bk: ['dBk', 'fBk'] };
 var uid = function () { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); };
+var SLOT = {};
+[['ms', 'From the bank', 'Merchant statement', function () { return CH[S.ch].msHint; }],
+ ['tk', 'From the bank', 'Installment files (TKST)', 'One file or many. Their rows go under the merchant statement.'],
+ ['rm', 'After Kashier recon', 'Merchant statement', "The export from Kashier's recon tool (MID, Transaction ID, merchant). The file from step 1 works too."],
+ ['bk', 'NBE', 'Bank statement', function () { return 'The ' + CH[S.ch].name + ' account statement export. Settlements are matched by value date.'; }]
+].forEach(function (x) {
+  SLOT[x[0]] = UP.slot($(ZONES[x[0]][0]), { eyebrow: x[1], title: x[2], sub: x[3], input: $(ZONES[x[0]][1]),
+    onFiles: function (l) { return addFiles(x[0], l); },
+    onRemove: function (id) { var fz = F(); fz[x[0]] = fz[x[0]].filter(function (y) { return y.id !== id; }); S.memo = null; render(); } });
+});
+/** the first rows say which box a file belongs to */
+async function whichBox(f) {
+  var d = await READER.read(f, { as: 'text', max: 400 }), t = msTable(d.sheets);
+  if (S.tab === 'build') return t && CH[S.ch].tk && (t.rawTk || kindOf(t) === 'tkst') ? 'tk' : 'ms';
+  return t ? 'rm' : bankTable(d.sheets) ? 'bk' : null;
+}
+UP.sorter({ button: $('upBuild'), slots: SLOT, detect: whichBox });
+UP.sorter({ button: $('upRec'), slots: SLOT, detect: whichBox });
 async function addFiles(zone, list) {
   var files = [].slice.call(list || []); if (!files.length) return;
-  var fz = F();
+  var fz = F(), slot = SLOT[zone]; slot.queue(files);
   for (var i = 0; i < files.length; i++) {
     var f = files[i], fe = { id: uid(), name: f.name, size: f.size, file: f };   /* kept: the Finance email attaches the REC as uploaded */
-    try { fe.data = await readFile(f); }
-    catch (e) { fe.err = e && e.message ? e.message : String(e); }
+    if (!slot.waiting(f)) continue;                                             /* taken out while it waited */
+    try { fe.data = await readFile(f, slot); }
+    catch (e) { if (e.code === 'cancelled') continue; fe.err = UP.why(e); }
     var group = zone === 'ms' || zone === 'tk' ? fz.ms.concat(fz.tk) : fz.rm.concat(fz.bk);
-    if (fe.data && group.some(function (x) { return x.data && x.data.sig === fe.data.sig; })) { KFO.toast(f.name + ' is already added', 'warn'); continue; }
+    if (fe.data && group.some(function (x) { return x.data && x.data.sig === fe.data.sig; })) { KFO.toast(f.name + ' is already added', 'warn'); slot.drop(f); continue; }
     fz[zone].push(fe);
   }
-  S.memo = null; render();
+  S.memo = null; await READER.breathe(); render();
 }
 function renderFiles() {
   var fz = F();
   Object.keys(ZONES).forEach(function (z) {
-    $(ZONES[z][2]).innerHTML = fz[z].map(function (fe) {
-      var tag = fe.err ? '' : fe.fromSheet ? '<span class="k-chip">SHEET</span>' : (z === 'ms' || z === 'tk') && fe.kind ? '<span class="k-chip">' + (fe.kind === 'tkst' ? 'TKST' : 'MS') + '</span>' : '';
-      return '<span class="nb-file' + (fe.err ? ' bad' : '') + '" title="' + esc(fe.err || fe.name) + '">' + tag + '<span>' + esc(fe.name) + (fe.err ? ' — could not read' : '') + '</span><button type="button" aria-label="Remove ' + esc(fe.name) + '" data-rm="' + z + '|' + fe.id + '">×</button></span>';
-    }).join('');
+    SLOT[z].paint(fz[z].map(function (fe) {
+      return { id: fe.id, name: fe.name, size: fe.fromSheet ? 0 : fe.size, file: fe.file, err: fe.err,
+        rows: fe.data ? fe.data.sheets.reduce(function (n, s) { return n + (s.rows || []).length; }, 0) : null,
+        tag: fe.err ? '' : fe.fromSheet ? 'SHEET' : (z === 'ms' || z === 'tk') && fe.kind ? (fe.kind === 'tkst' ? 'TKST' : 'MS') : '' };
+    }));
   });
 }
 function render() {
@@ -1157,18 +1154,6 @@ document.querySelectorAll('.nb-tabs [data-tab]').forEach(function (b) { b.addEve
 document.querySelectorAll('.nb-seg [data-ch]').forEach(function (b) { b.addEventListener('click', function () { setCh(b.getAttribute('data-ch')); }); });
 $('srcLoad').addEventListener('click', loadProcessor);
 $('srcDate').addEventListener('change', paintDates);
-Object.keys(ZONES).forEach(function (z) {
-  var d = $(ZONES[z][0]), inp = $(ZONES[z][1]);
-  inp.addEventListener('change', function () { var l = inp.files; addFiles(z, l).then(function () { inp.value = ''; }); });
-  ['dragenter', 'dragover'].forEach(function (ev) { d.addEventListener(ev, function (e) { e.preventDefault(); d.classList.add('over'); }); });
-  ['dragleave', 'drop'].forEach(function (ev) { d.addEventListener(ev, function (e) { e.preventDefault(); d.classList.remove('over'); }); });
-  d.addEventListener('drop', function (e) { addFiles(z, e.dataTransfer && e.dataTransfer.files); });
-  $(ZONES[z][2]).addEventListener('click', function (e) {
-    e.preventDefault(); e.stopPropagation();
-    var b = e.target.closest('[data-rm]'); if (!b) return;
-    var p = b.getAttribute('data-rm').split('|'), fz = F(); fz[p[0]] = fz[p[0]].filter(function (x) { return x.id !== p[1]; }); S.memo = null; render();
-  });
-});
 (function whoAmI() { var s = KFO.session(); $('who').textContent = s ? s.email : ''; })();
 KFO.mountToggles('#toggles', { lang: false });
 migrate();

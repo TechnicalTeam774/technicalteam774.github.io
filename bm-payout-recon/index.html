@@ -7,8 +7,11 @@
 <meta name="robots" content="noindex,nofollow">
 <title>BM Payout Recon</title>
 <link rel="stylesheet" href="../kit.css">
+<link rel="stylesheet" href="../upload.css">
 <script src="../kit.js" data-kfo-guard data-kfo-tool="bm-payout-recon" data-kfo-fixed-lang></script>
 <script src="../sheet.js"></script>
+<script src="../sheet-reader.js"></script>
+<script src="../upload.js" data-lang="en"></script>
 <style>
 .bp-wrap{max-width:1180px;margin:0 auto;padding:22px 22px 48px}
 .bp-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px}
@@ -16,11 +19,6 @@
 .bp-mark svg{width:22px;height:22px}
 .bp-top h1{font-size:19px}
 .bp-top p{font-size:12.5px;color:var(--k-ink-dim)}
-.bp-files{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
-.bp-file{border:1px dashed var(--k-line-strong);border-radius:var(--k-r);padding:12px;display:grid;gap:6px;background:var(--k-surface-2);min-width:0}
-.bp-file b{font-size:13px}
-.bp-file input{font-size:12px;max-width:100%}
-.bp-file .k-sm{overflow-wrap:anywhere}
 .bp-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
 .bp-sum>div{border:1px solid var(--k-line);border-radius:var(--k-r);padding:12px;min-width:0}
 .bp-sum .v{font-family:var(--k-font-num);font-size:18px;font-weight:600;margin-top:4px;overflow-wrap:anywhere}
@@ -45,11 +43,12 @@ body.embedded #toggles{display:none}
   <section class="k-card">
     <div class="k-card-h"><h2>Files</h2><span class="k-spacer"></span><span class="k-sm k-faint">Read in this browser only. Nothing is uploaded.</span></div>
     <div class="k-card-b" style="display:grid;gap:14px">
-      <div class="bp-files">
-        <label class="bp-file"><b>1 · Bank statement</b><span class="k-sm k-faint">Statement .xls (one or more)</span><input type="file" id="fStmt" multiple accept=".xls,.xlsx,.csv"><span class="k-sm" id="iStmt"></span></label>
-        <label class="bp-file"><b>2 · Transfers file of the day</b><span class="k-sm k-faint">transfers_….xlsx: the output keeps it as is</span><input type="file" id="fBase" accept=".xlsx"><span class="k-sm" id="iBase"></span></label>
-        <label class="bp-file"><b>3 · Audit Logs</b><span class="k-sm k-faint">Manual Operations .xlsx</span><input type="file" id="fAudit" accept=".xlsx,.xls,.csv"><span class="k-sm" id="iAudit"></span></label>
-        <label class="bp-file"><b>4 · Return transfers</b><span class="k-sm k-faint">TRANSFERS export, older REC or transfers files (optional)</span><input type="file" id="fRet" multiple accept=".xlsx,.xls,.csv"><span class="k-sm" id="iRet"></span></label>
+      <button id="upAll" type="button"></button>
+      <div class="up-slots up-2" style="margin-top:-14px">
+        <label id="dStmt"><input type="file" id="fStmt" multiple accept=".xls,.xlsx,.csv" aria-label="Bank statement"></label>
+        <label id="dBase"><input type="file" id="fBase" accept=".xlsx" aria-label="Transfers file of the day"></label>
+        <label id="dAudit"><input type="file" id="fAudit" accept=".xlsx,.xls,.csv" aria-label="Audit Logs"></label>
+        <label id="dRet"><input type="file" id="fRet" multiple accept=".xlsx,.xls,.csv" aria-label="Return transfers"></label>
       </div>
       <div class="k-row" style="align-items:flex-end">
         <div class="k-field" style="flex:0 1 200px;min-width:170px"><label for="day">Transaction date</label><input type="date" id="day"></div>

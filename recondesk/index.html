@@ -18,6 +18,7 @@
 <style>
 /* ============ ReconDesk — dark-first token system ============ */
 :root{
+  --up-surface:var(--surface);--up-line:var(--line);--up-line-2:var(--line-strong);--up-ink:var(--ink);--up-dim:var(--ink-dim);--up-go:var(--brand);--up-go-ink:var(--brand-ink);--up-on-go:var(--surface);--up-bad:var(--st-break);
   color-scheme: dark;
   --ground:#F1F4F2; --surface:#FFFFFF; --surface-2:#F7F9F8; --surface-3:#EDF1EF;
   --line:#DBE2DE; --line-strong:#C3CDC8;
@@ -355,14 +356,6 @@ tr:hover .rowdel,.rowdel:focus-visible{opacity:1}
 @media (max-width:820px){ .vbig .v{font-size:24px} }
 
 
-/* ============ reconcile drop zones ============ */
-.dropz{border:1.5px dashed var(--line-strong);border-radius:10px;padding:20px;text-align:center;cursor:pointer;
-  transition:border-color .12s,background .12s;min-height:104px;display:flex;flex-direction:column;
-  align-items:center;justify-content:center}
-.dropz:hover{border-color:var(--brand);background:var(--surface-2)}
-.dropz.filled{border-style:solid;border-color:color-mix(in srgb,var(--st-matched) 50%,transparent);
-  background:var(--st-matched-bg);text-align:start;align-items:flex-start}
-
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 
@@ -415,6 +408,9 @@ tr:hover .rowdel,.rowdel:focus-visible{opacity:1}
 <div class="toast" id="toast"></div>
 <div id="modalHost"></div>
 
+<link rel="stylesheet" href="../upload.css">
+<script src="../sheet-reader.js"></script>
+<script src="../upload.js"></script>
 <script src="js/1-engine.js"></script>
 
 <script src="js/2-sheet-io.js"></script>

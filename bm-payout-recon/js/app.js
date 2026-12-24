@@ -5,30 +5,51 @@ var $ = function (id) { return document.getElementById(id); };
 var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
 var M = BPR.money;
 var NAMES = 'bmpr.names.v1';   // MID → store name, learned from every file read here
-var files = { stmt: [], base: null, audit: [], ret: [] }, books = { stmt: [], base: null, audit: [], ret: [] }, res = null, dayTouched = false, busy = 0;
+var files = { stmt: [], base: [], audit: [], ret: [] }, books = { stmt: [], base: null, audit: [], ret: [] }, res = null, dayTouched = false, busy = 0;
 
 function names() { try { return JSON.parse(localStorage.getItem(NAMES)) || {}; } catch (e) { return {}; } }
 function saveNames(n) { var o = names(), add = 0; for (var k in n) if (!o[k]) { o[k] = n[k]; add++; } if (add) localStorage.setItem(NAMES, JSON.stringify(o)); }
 
+/** one box: the files that are read stay until removed; the transfers file is one, a new one takes its place */
+var MULTI = { stmt: 1, ret: 1 }, SLOT = {}, uid = 0;
 async function load(key, list) {
-  var arr = Array.prototype.slice.call(list || []);
-  var info = $('i' + key.charAt(0).toUpperCase() + key.slice(1));
-  info.textContent = arr.length ? 'Reading…' : '';
-  busy++; calc();
-  try {
-    var read = await Promise.all(arr.map(function (f) { return SHEET.read(f).then(function (b) { b.file = f; return b; }); }));
-    if (key === 'base') {
-      files.base = arr[0] || null; books.base = read[0] || null;
-      if (files.base) files.baseBuf = await files.base.arrayBuffer();
-      if (books.base && !dayTouched) { var d = BPR.dayOfBase(books.base); if (d) $('day').value = d; }
-    } else { files[key] = arr; books[key] = read; }
-    info.textContent = arr.map(function (f) { return f.name; }).join(' · ');
-  } catch (e) {
-    info.textContent = 'Could not read: ' + (e.message || e);
-    if (key === 'base') { files.base = null; books.base = null; } else books[key] = [];
-  }
-  busy--; calc();
+  var arr = Array.prototype.slice.call(list || []); if (!MULTI[key]) arr = arr.slice(-1);
+  var slot = SLOT[key]; slot.queue(arr); busy++; calc();
+  await Promise.all(arr.map(async function (f) {
+    var x = { id: ++uid, file: f, name: f.name, size: f.size };
+    try {
+      x.book = await slot.read(f); x.book.file = f;
+      if (key === 'base') x.buf = await f.arrayBuffer();
+    } catch (e) { if (e.code === 'cancelled') return; x.err = UP.why(e); }
+    var same = files[key].filter(function (y) { return y.name === f.name && y.size === f.size; });
+    files[key] = MULTI[key] ? files[key].filter(function (y) { return same.indexOf(y) < 0; }).concat(x) : [x];
+  }));
+  busy--; sync(key);
+  if (key === 'base' && books.base && !dayTouched) { var d = BPR.dayOfBase(books.base); if (d) $('day').value = d; }
+  await READER.breathe(); calc();
 }
+function sync(key) {
+  var ok = files[key].filter(function (x) { return !x.err; }), b = ok.map(function (x) { return x.book; });
+  if (key === 'base') { books.base = b[0] || null; files.baseBuf = ok[0] ? ok[0].buf : null; } else books[key] = b;
+  SLOT[key].paint(files[key]);
+}
+[['stmt', 'Bank statement', 'Statement .xls, one or more'], ['base', 'Transfers file of the day', 'transfers_….xlsx. The output keeps it as it is.'],
+ ['audit', 'Audit Logs', 'Manual Operations .xlsx'], ['ret', 'Return transfers (optional)', 'TRANSFERS export, older REC or transfers files']].forEach(function (x) {
+  var k = x[0], K = k.charAt(0).toUpperCase() + k.slice(1);
+  SLOT[k] = UP.slot($('d' + K), { title: x[1], sub: x[2], listId: 'i' + K, onFiles: function (l) { load(k, l); },
+    onRemove: function (id) { files[k] = files[k].filter(function (y) { return y.id !== id; }); sync(k); calc(); } });
+});
+/** the headers say which box a file belongs to; of the files with transfers, transfers_… is the day's */
+async function whichBox(f) {
+  var d = await READER.read(f, { max: 40 }), has = function (need) { return d.sheets.some(function (s) { return s.rows.some(function (r) {
+    var h = (r || []).map(function (c) { return String(c == null ? '' : c).trim().toLowerCase(); });
+    return need.every(function (n) { return n.some(function (a) { return h.indexOf(a) >= 0; }); }); }); }); };
+  if (has([['transfer id'], ['mid', 'merchant id']])) return /^transfers_.*\.xlsx$/.test(f.name) ? 'base' : 'ret';
+  if (has([['description'], ['credit'], ['transaction date/time', 'transaction date']])) return 'stmt';
+  if (has([['mid', 'merchant id'], ['amount'], ['value date']])) return 'audit';
+  return null;
+}
+UP.sorter({ button: $('upAll'), slots: SLOT, detect: whichBox });
 
 function calc() {
   var notes = [], day = $('day').value;
@@ -91,10 +112,6 @@ async function download() {
   btn.disabled = false;
 }
 
-$('fStmt').addEventListener('change', function (e) { load('stmt', e.target.files); });
-$('fBase').addEventListener('change', function (e) { load('base', e.target.files); });
-$('fAudit').addEventListener('change', function (e) { load('audit', e.target.files); });
-$('fRet').addEventListener('change', function (e) { load('ret', e.target.files); });
 $('day').addEventListener('change', function () { dayTouched = true; calc(); });
 $('download').addEventListener('click', download);
 KFO.mountToggles('#toggles', { lang: false });

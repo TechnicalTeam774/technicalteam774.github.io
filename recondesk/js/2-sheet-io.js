@@ -1,8 +1,7 @@
 
 /* ==================================================================
-   Spreadsheet I/O — self-contained, no external libraries.
-   Reads Banque Misr statements in .xls (BIFF8 inside an OLE2
-   compound file) and .xlsx / .csv. Writes multi-sheet .xlsx.
+   Spreadsheet I/O. Reads Banque Misr statements in .xls (BIFF8
+   inside an OLE2 compound file). Writes multi-sheet .xlsx.
    ================================================================== */
 
 /* ------------------------------ CFB (OLE2) ------------------------------ */
@@ -188,99 +187,11 @@ function parseXLS(buf){
   return { sheets:sheets.map(s=>({name:s.name, rows:s.rows})) };
 }
 
-/* ------------------------------ ZIP / XLSX ------------------------------ */
-async function unzip(buf){
-  const u8=new Uint8Array(buf), dv=new DataView(buf);
-  let eocd=-1;
-  for(let i=u8.length-22;i>=0 && i>u8.length-66000;i--){
-    if(dv.getUint32(i,true)===0x06054b50){ eocd=i; break; }
-  }
-  if(eocd<0) throw new Error('not_zip');
-  const n=dv.getUint16(eocd+10,true); let p=dv.getUint32(eocd+16,true);
-  const files={};
-  for(let k=0;k<n;k++){
-    const method=dv.getUint16(p+10,true), csize=dv.getUint32(p+20,true);
-    const nlen=dv.getUint16(p+28,true), elen=dv.getUint16(p+30,true), clen=dv.getUint16(p+32,true);
-    const lho=dv.getUint32(p+42,true);
-    let name=''; for(let i=0;i<nlen;i++) name+=String.fromCharCode(u8[p+46+i]);
-    const lnl=dv.getUint16(lho+26,true), lel=dv.getUint16(lho+28,true);
-    const dstart=lho+30+lnl+lel;
-    const comp=u8.subarray(dstart,dstart+csize);
-    files[name]= method===0? comp.slice()
-      : await new Response(new Blob([comp]).stream().pipeThrough(new DecompressionStream('deflate-raw')))
-          .arrayBuffer().then(b=>new Uint8Array(b));
-    p+=46+nlen+elen+clen;
-  }
-  const dec=new TextDecoder();
-  const out={}; for(const k in files) out[k]=files[k];
-  out.__text=k=>files[k]? dec.decode(files[k]) : null;
-  return out;
-}
-function colToIdx(ref){ let s=ref.match(/^[A-Z]+/)[0], n=0;
-  for(let i=0;i<s.length;i++) n=n*26+(s.charCodeAt(i)-64); return n-1; }
-async function parseXLSX(buf){
-  const z=await unzip(buf);
-  const wbXml=z.__text('xl/workbook.xml'); if(!wbXml) throw new Error('not_xlsx');
-  const relsXml=z.__text('xl/_rels/workbook.xml.rels')||'';
-  const rels={}; (relsXml.match(/<Relationship\b[^>]*>/g)||[]).forEach(r=>{
-    const id=(r.match(/Id="([^"]+)"/)||[])[1], tg=(r.match(/Target="([^"]+)"/)||[])[1];
-    if(id&&tg) rels[id]= tg.replace(/^\/?xl\//,'').replace(/^\//,'');
-  });
-  const shared=[]; const ssXml=z.__text('xl/sharedStrings.xml');
-  if(ssXml){ (ssXml.match(/<si>[\s\S]*?<\/si>|<si\/>/g)||[]).forEach(si=>{
-    const parts=si.match(/<t[^>]*>([\s\S]*?)<\/t>/g)||[];
-    shared.push(parts.map(t=>t.replace(/<[^>]+>/g,'')).join('').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'"));
-  }); }
-  const sheets=[];
-  (wbXml.match(/<sheet\b[^>]*\/>/g)||[]).forEach(s=>{
-    const name=(s.match(/name="([^"]*)"/)||[])[1]||'Sheet';
-    const rid=(s.match(/r:id="([^"]+)"/)||[])[1];
-    const path='xl/'+(rels[rid]||'');
-    const xml=z.__text(path); if(xml==null) return;
-    const rows=[];
-    (xml.match(/<row\b[\s\S]*?(?:\/>|<\/row>)/g)||[]).forEach(rx=>{
-      const rn=+((rx.match(/ r="(\d+)"/)||[])[1]||rows.length+1);
-      const row=[];
-      (rx.match(/<c\b[\s\S]*?(?:\/>|<\/c>)/g)||[]).forEach(cx=>{
-        const ref=(cx.match(/ r="([A-Z]+\d+)"/)||[])[1];
-        const ci=ref? colToIdx(ref) : row.length;
-        const ty=(cx.match(/ t="([^"]+)"/)||[])[1]||'n';
-        let v='';
-        if(ty==='inlineStr'){ const m=cx.match(/<t[^>]*>([\s\S]*?)<\/t>/); v=m? m[1]:''; }
-        else { const m=cx.match(/<v>([\s\S]*?)<\/v>/); const raw=m? m[1]:'';
-               v = ty==='s' ? (shared[+raw]??'') : ty==='str' ? raw : (raw===''? '' : +raw); }
-        if(typeof v==='string') v=v.replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
-        while(row.length<ci) row.push('');
-        row[ci]=v;
-      });
-      while(rows.length<rn-1) rows.push([]);
-      rows[rn-1]=row;
-    });
-    const w=Math.max(0,...rows.map(r=>r.length));
-    sheets.push({name, rows:rows.map(r=>{ const c=r.slice(); while(c.length<w) c.push(''); return c; })});
-  });
-  return {sheets};
-}
-function parseCSVText(txt){
-  const rows=[]; let row=[], cur='', q=false;
-  for(let i=0;i<txt.length;i++){ const ch=txt[i];
-    if(q){ if(ch==='"'){ if(txt[i+1]==='"'){cur+='"';i++;} else q=false; } else cur+=ch; }
-    else if(ch==='"') q=true;
-    else if(ch===','||ch==='\t'){ row.push(cur); cur=''; }
-    else if(ch==='\n'){ row.push(cur); cur=''; rows.push(row); row=[]; }
-    else if(ch!=='\r') cur+=ch;
-  }
-  if(cur!==''||row.length){ row.push(cur); rows.push(row); }
-  const w=Math.max(0,...rows.map(r=>r.length));
-  return {sheets:[{name:'CSV',rows:rows.map(r=>{const c=r.slice(); while(c.length<w)c.push(''); return c;})}]};
-}
-async function parseSpreadsheet(file){
-  const buf=await file.arrayBuffer();
-  const u8=new Uint8Array(buf);
-  if(u8[0]===0xD0&&u8[1]===0xCF) return parseXLS(buf);
-  if(u8[0]===0x50&&u8[1]===0x4B) return parseXLSX(buf);
-  return parseCSVText(new TextDecoder().decode(buf));
-}
+/* ------------------------------ reading ------------------------------
+   ../sheet-reader.js reads .xlsx and .csv, and calls parseXLS above for the
+   bank's .xls, all off the page's thread. slot: the upload box that shows
+   the rows and the %. */
+const parseSpreadsheet = (file, slot) => (slot||READER).read(file,{as:'grid'});
 
 /* ------------------------------ XLSX writer ------------------------------ */
 const CRC_T=(()=>{ const t=new Uint32Array(256);

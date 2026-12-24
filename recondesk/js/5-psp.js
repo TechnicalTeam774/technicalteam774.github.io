@@ -235,42 +235,34 @@ function viewPspImport(el){
   el.innerHTML='<div class="grid" style="gap:16px">'+
    '<div class="card"><div class="card-h"><h3>'+t('psp_step1')+'</h3><span class="hint">.xls · .xlsx · .csv</span></div>'+
     '<div class="card-b">'+
-     '<div id="drop" style="border:1.5px dashed var(--line-strong);border-radius:10px;padding:26px;text-align:center;cursor:pointer;transition:border-color .12s">'+
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="width:30px;height:30px;opacity:.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5-5 5 5M12 5v13"/></svg>'+
-      '<div style="margin-top:8px;font-weight:600">'+t('psp_drop')+'</div>'+
-      '<div class="faint sm" style="margin-top:3px">'+t('psp_drop_h')+'</div>'+
-     '</div>'+
+     '<div id="drop"></div>'+
      '<input type="file" id="stmtFile" accept=".xls,.xlsx,.csv" hidden>'+
      '<div id="stmtInfo" style="margin-top:14px"></div>'+
     '</div></div>'+
    '<div id="stmtDays"></div>'+
   '</div>';
 
-  const inp=document.getElementById('stmtFile'), drop=document.getElementById('drop');
-  drop.onclick=()=>inp.click();
-  drop.ondragover=e=>{ e.preventDefault(); drop.style.borderColor='var(--brand)'; };
-  drop.ondragleave=()=>drop.style.borderColor='var(--line-strong)';
-  drop.ondrop=e=>{ e.preventDefault(); drop.style.borderColor='var(--line-strong)';
-    if(e.dataTransfer.files[0]) loadStatement(e.dataTransfer.files[0]); };
-  inp.onchange=()=>{ if(inp.files[0]) loadStatement(inp.files[0]); };
+  const slot=UP.slot(document.getElementById('drop'),{ input:document.getElementById('stmtFile'), title:()=>t('psp_drop'), sub:()=>t('psp_drop_h'), onFiles:l=>loadStatement(l[0]) });
   if(STMT) renderStmt();
 
   async function loadStatement(file){
-    document.getElementById('stmtInfo').innerHTML='<div class="faint sm">'+t('psp_reading')+' '+esc(file.name)+'…</div>';
     try{
-      const parsed=await parseSpreadsheet(file);
-      STMT=readStatement(parsed, file.name);
+      const parsed=await parseSpreadsheet(file,slot);
+      if(!document.getElementById('stmtInfo')) return;            /* another page was opened meanwhile */
+      STMT=readStatement(parsed, file.name); STMT.file=file;
       PSPSEL={}; STMT.dates.forEach(d=>{ if(isClosed(STMT.dates,d) && !saved.has(d)) PSPSEL[d]=true; });
       renderStmt();
     }catch(err){
-      const key = String(err.message)==='no_header' ? 'psp_err_header'
-                : String(err.message)==='not_ole2'||String(err.message)==='not_zip' ? 'psp_err_format' : 'psp_err_read';
-      document.getElementById('stmtInfo').innerHTML='<div class="note" style="border-inline-start-color:var(--st-break)">'+t(key)+'</div>';
+      slot.paint([]); if(err.code==='cancelled'||!document.getElementById('stmtInfo')) return;
+      const known = err.code&&UP.t().e[err.code];
+      const key = String(err.message)==='no_header' ? 'psp_err_header' : 'psp_err_read';
+      document.getElementById('stmtInfo').innerHTML='<div class="note" style="border-inline-start-color:var(--st-break)">'+(known? esc(known) : t(key))+'</div>';
       document.getElementById('stmtDays').innerHTML='';
     }
   }
   function renderStmt(){
     const i=STMT.meta.info||{};
+    if(STMT.file) slot.paint([{ name:STMT.name, size:STMT.file.size, file:STMT.file, fixed:true }]);
     document.getElementById('stmtInfo').innerHTML=
       '<div class="note"><b>'+esc(STMT.name)+'</b>'+
       '<div class="sm" style="margin-top:5px">'+
