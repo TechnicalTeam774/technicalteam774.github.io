@@ -8,6 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23123A2E'/%3E%3Cpath d='M9 21V11l4 5 4-5v10' stroke='%2354D6A6' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='23' cy='14' r='3.2' stroke='%2354D6A6' stroke-width='2.4' fill='none'/%3E%3Cpath d='M23 17.2V21' stroke='%2354D6A6' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <script src="vendor/xlsx.full.min.js"></script>
+<script src="../sheet.js"></script>
 
 <style>
 :root{
@@ -71,10 +72,26 @@ p.sub{margin:0 0 24px;color:var(--ink2);font-size:14.5px;max-width:64ch}
   display:grid;place-items:center;border-radius:7px;font-size:12px;flex:none}
 .hint{color:var(--ink2);font-size:13px;margin:0 0 15px;padding-inline-start:33px}
 
-.drop{border:1.5px dashed var(--line2);border-radius:var(--r);padding:24px;text-align:center;cursor:pointer;background:var(--panel2);transition:.15s}
-.drop:hover,.drop.over{border-color:var(--brand2);background:var(--hiBg)}
-.drop b{display:block;font-weight:500;margin-bottom:3px;font-size:14.5px}
-.drop span{color:var(--ink3);font-size:12.5px}
+/* ---------- upload: one button, the two files side by side ---------- */
+.up{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;background:var(--brand);color:#fff;border:none;
+  border-radius:var(--r);padding:15px;font-family:inherit;font-size:15.5px;font-weight:600;cursor:pointer;transition:.14s}
+.up:hover:not(:disabled){background:var(--brand2)} .up:disabled{opacity:.6;cursor:progress}
+.up svg{width:19px;height:19px;flex:none}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) 30px minmax(0,1fr);align-items:stretch;margin:14px 0 16px}
+.pair .arrow{display:grid;place-items:center;color:var(--ink3)} .pair .arrow svg{width:18px;height:18px}
+[dir="ltr"] .pair .arrow svg{transform:scaleX(-1)}
+.box{border:1.5px dashed var(--line2);border-radius:var(--r);padding:16px;background:var(--panel2);cursor:pointer;transition:.15s;min-width:0}
+.box:hover,.box.over,.card.over .box{border-color:var(--brand2)}
+.box.has{border-style:solid;border-color:var(--brand2);background:var(--hiBg)}
+.box>button{all:unset;display:block;width:100%;cursor:pointer}
+.box>button:focus-visible{outline:2px solid var(--brand2);outline-offset:4px;border-radius:4px}
+.box b{display:block;font-weight:600;font-size:14.5px}
+.box small{display:block;color:var(--ink2);font-size:12.5px;line-height:1.5}
+.how{margin:0 0 14px;padding:0;list-style:none;display:grid;gap:4px;font-size:13px;color:var(--ink2)}
+.how b{color:var(--ink);font-weight:600}
+#out{display:none;margin-top:13px;scroll-margin-top:76px}
+.up.again{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line2);padding:11px;font-size:14px}
+.up.again:hover:not(:disabled){background:var(--panel2)} #out.on{display:block}
 input[type=file]{display:none}
 .files{list-style:none;margin:11px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
 .files li{display:flex;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--line);
@@ -84,6 +101,8 @@ input[type=file]{display:none}
 .files li .big{color:var(--no);font-weight:600}
 .files li button{background:none;border:none;color:var(--ink3);cursor:pointer;font-size:18px;line-height:1;padding:0 3px}
 .files li button:hover{color:var(--no)}
+.box .files li{background:var(--panel)}
+@media (max-width:560px){.pair{grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr)}.box{padding:12px 10px}.box .files li{padding:8px;gap:6px}.box .files .meta{display:none}}
 
 .modes{display:flex;flex-direction:column;gap:8px;margin-bottom:18px}
 .mode{display:flex;gap:12px;align-items:flex-start;border:1.5px solid var(--line);border-radius:var(--r);
@@ -100,7 +119,7 @@ input[type=file]{display:none}
 .run{width:100%;background:var(--brand);color:#fff;border:none;border-radius:var(--r);padding:15px;
   font-family:inherit;font-size:15.5px;font-weight:600;cursor:pointer;transition:.14s}
 .run:hover:not(:disabled){background:var(--brand2)}
-.run:disabled{opacity:.32;cursor:not-allowed}
+.run:disabled{background:var(--panel2);color:var(--ink3);box-shadow:inset 0 0 0 1px var(--line);cursor:not-allowed}
 #prog{display:none;margin-top:11px;font-family:'IBM Plex Mono',monospace;font-size:11.5px;color:var(--ink2)}
 #prog.on{display:block}
 #prog .bar2{height:4px;background:var(--line);border-radius:99px;margin-top:6px;overflow:hidden}
@@ -154,6 +173,7 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}
 th{text-align:start;font-size:11.5px;color:var(--ink3);font-weight:500;padding:10px;
   border-bottom:1px solid var(--line2);white-space:nowrap;background:var(--panel)}
 td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+#tbody td{white-space:nowrap}
 tbody tr:hover{background:var(--panel2)}
 .pill{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:500;white-space:nowrap}
 .p-high{background:var(--hiBg);color:var(--hi)}
@@ -163,6 +183,7 @@ tbody tr:hover{background:var(--panel2)}
 .scroll thead th{position:sticky;top:0;z-index:1}
 .empty{padding:34px;text-align:center;color:var(--ink3);font-size:13.5px}
 
+.tabs[hidden]{display:none!important}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:13px}
 .tabs button{background:var(--panel);border:1px solid var(--line);border-radius:8px;
   padding:8px 13px;font-family:inherit;font-size:13px;cursor:pointer;color:var(--ink2)}
@@ -231,50 +252,48 @@ code{font-family:'IBM Plex Mono',monospace;background:var(--panel2);border:1px s
 <!-- ==================== RUN VIEW ==================== -->
 <div class="view on" id="viewRun">
 <h1 class="page" data-i18n="h_run">مطابقة الميدات</h1>
-<p class="sub" data-i18n="sub_run">زي XLOOKUP بس مش محتاج تقوله يدوّر بإيه. بيقرا كل خلية في ملف شركة التقسيط أو كشف البنك، ويجرّبها على كل مفتاح في تصدير البورتال، وينزّل الـ MID واسم التاجر ورقم المعاملة في مكانهم.</p>
+<p class="sub" data-i18n="sub_run">ارفع الشيت، ينزلك هو هو بنفس الفورمات وفيه الـ MID واسم التاجر، والـ Missing MID في تابة لوحدها.</p>
 
-<div class="card">
-  <h2><span class="n">1</span><span data-i18n="c1">ملف البورتال</span></h2>
-  <p class="hint" data-i18n="h1">تصدير المعاملات من Kashier. مصدر الميدات. تقدر ترفع أكتر من ملف. للملفات فوق 80 ميجا صدّرها <b>CSV</b> — الأداة بتقراها بالتدفق من غير ما تحمّلها كلها في الذاكرة.</p>
-  <div class="drop" id="dropA"><b data-i18n="drop">اسحب الملف هنا أو اضغط للاختيار</b><span>xlsx · xls · csv</span></div>
+<div class="card" id="upCard">
+  <button class="up" id="upBtn" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg>
+    <span id="upTxt">Upload الملفات</span></button>
+  <div class="pair">
+    <div class="box" id="boxSrc"><button type="button"><b data-i18n="b1">ملف كاشير</b><small data-i18n="b1d">تصدير المعاملات اللي فيه الـ MID</small></button><ul class="files" id="listA"></ul></div>
+    <div class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></div>
+    <div class="box" id="boxFill"><button type="button"><b data-i18n="b2">الشيت اللي هيتملي</b><small data-i18n="b2d">شركة تقسيط أو بنك أو محفظة</small></button><ul class="files" id="listB"></ul></div>
+  </div>
+  <input type="file" id="fileAll" multiple accept=".xlsx,.xls,.csv">
   <input type="file" id="fileA" multiple accept=".xlsx,.xls,.csv">
-  <ul class="files" id="listA"></ul>
-</div>
-
-<div class="card">
-  <h2><span class="n">2</span><span data-i18n="c2">الملف اللي عايز تملاه</span></h2>
-  <p class="hint" data-i18n="h2">شيت شركة تقسيط أو كشف بنك/ويلت. كل التابات بتتعالج. لو الملف فيه أعمدة <code>Merchant ID</code> أو <code>Store Name</code> أو <code>Kashier Transaction ID</code> فاضية، الأداة بتملاها في مكانها، وبتقلب عمود <code>Status</code> لـ <code>MATCHED</code>.</p>
-  <div class="drop" id="dropB"><b data-i18n="drop">اسحب الملف هنا أو اضغط للاختيار</b><span>xlsx · xls · csv</span></div>
   <input type="file" id="fileB" multiple accept=".xlsx,.xls,.csv">
-  <ul class="files" id="listB"></ul>
-</div>
-
-<div class="card">
-  <h2><span class="n">3</span><span data-i18n="c3">إزاي تدوّر</span></h2>
-  <p class="hint" data-i18n="h3">اختار واحد. الفرق بينهم: هل تقبل نتيجة تحدد <b>المعاملة</b> نفسها، ولا يكفيك تحديد <b>التاجر</b>.</p>
+  <div class="warn" id="upNote" hidden style="margin:0 0 14px"></div>
+  <button class="run" id="run" disabled data-i18n="btnRun">ابدأ المطابقة</button>
+  <div id="prog"><span id="progText"></span><div class="bar2"><i id="progBar"></i></div></div>
+  <details><summary data-i18n="adv">بيطابق بإيه، والإعدادات</summary>
+    <div class="body">
+    <ul class="how">
+      <li data-i18n="w1"><b>البنك الأهلي:</b> الأربعة مع بعض: رقم الكارت، كود التفويض، المبلغ، التاريخ.</li>
+      <li data-i18n="w2"><b>بنك مصر:</b> الـ RRN مع المبلغ لو موجود في الملفين، وإلا نفس الأربعة.</li>
+      <li data-i18n="w3"><b>التقسيط والمحافظ:</b> رقم القرض أو مرجع المعاملة، زي ما هو في تصدير كاشير.</li>
+    </ul>
   <div class="modes">
     <label class="mode"><input type="radio" name="mode" value="strict">
       <div class="mbody"><b data-i18n="m1">دقيق</b>
-        <small data-i18n="m1d">مفاتيح المعاملة بس — رقم قرض، مرجع بوابة، RRN، كود تفويض مع المبلغ.</small>
-        <span class="mtag t-hi" data-i18n="m1t">صفر أخطاء في كل الاختبارات</span></div></label>
+        <small data-i18n="m1d">رقم المعاملة نفسها بس.</small></div></label>
     <label class="mode"><input type="radio" name="mode" value="balanced" checked>
-      <div class="mbody"><b data-i18n="m2">متوازن <em>— المستحسن</em></b>
-        <small data-i18n="m2d">زي الدقيق، وكمان لو المعاملة مش موجودة بيحدد التاجر من كود التاجر في الاسم أو من ربط اتعلّمه من صفوف اتحلّت.</small>
-        <span class="mtag t-hi" data-i18n="m2t">التاجر مؤكد · المعاملة لأ</span></div></label>
+      <div class="mbody"><b data-i18n="m2">متوازن <em>(المستحسن)</em></b>
+        <small data-i18n="m2d">ولو المعاملة مش موجودة، بيجيب التاجر من الكود اللي في اسمه.</small></div></label>
     <label class="mode"><input type="radio" name="mode" value="wide">
       <div class="mbody"><b data-i18n="m3">واسع</b>
-        <small data-i18n="m3d">بيضيف التخمين بالمبلغ والتاريخ واسم العميل. بيملا صفوف أكتر، بس بيدّي نتايج غلط.</small>
-        <span class="mtag t-lo" data-i18n="m3t">دقته 78% على بيانات الكروت — للمراجعة اليدوية بس</span></div></label>
+        <small data-i18n="m3d">بيخمّن بالمبلغ والتاريخ والاسم. ممكن يطلع غلط، راجعه بإيدك.</small></div></label>
   </div>
-  <button class="run" id="run" disabled data-i18n="btnRun">ابدأ المطابقة</button>
-  <div id="prog"><span id="progText"></span><div class="bar2"><i id="progBar"></i></div></div>
-  <details><summary data-i18n="adv">إعدادات متقدمة</summary>
+  <p style="margin:0" data-i18n="modeNote">الاختيارات دي للتقسيط والمحافظ بس. شيتات البنك مفيهاش تخمين.</p>
     <div class="opts">
-      <label class="chk"><input type="checkbox" id="optStatus" checked><span data-i18n="o1">حدّث عمود Status لـ MATCHED</span></label>
       <label class="chk"><input type="checkbox" id="optSave" checked><span data-i18n="o2">احفظ التشغيلة في السجل</span></label>
       <label class="chk"><input type="checkbox" id="optLite"><span data-i18n="o3">وضع خفيف للملفات الضخمة</span></label>
-      <div class="num"><span data-i18n="o4">سماح التاريخ ±</span> <input type="number" id="tol" value="3" min="0" max="30"> <span data-i18n="o4b">يوم</span></div>
+      <div class="num"><span data-i18n="o4">سماح التاريخ في الواسع ±</span> <input type="number" id="tol" value="3" min="0" max="30"> <span data-i18n="o4b">يوم</span></div>
       <div class="num"><span data-i18n="o5">أقل طول لرقم المفتاح</span> <input type="number" id="minLen" value="5" min="3" max="12"></div>
+    </div>
     </div>
   </details>
 </div>
@@ -282,31 +301,27 @@ code{font-family:'IBM Plex Mono',monospace;background:var(--panel2);border:1px s
 <div id="out">
   <div class="kpis" id="kpis"></div>
   <div class="card">
-    <h2 data-i18n="c_ladder">إزاي اتحلّت الصفوف</h2>
-    <p class="hint" data-i18n="h_ladder">لو معظم الصفوف نزلت تحت، المشكلة في تصدير البورتال مش في المطابقة.</p>
+    <button class="dl" id="dl" style="width:100%" data-i18n="dlAll">تحميل الشيت بنفس الفورمات</button>
+    <div id="warns"></div>
+  </div>
+  <div class="card">
+    <h2 data-i18n="c_ladder">الصفوف اتطابقت بإيه</h2>
     <div id="ladder"></div>
   </div>
   <div class="card">
-    <h2 data-i18n="c_res">النتائج</h2>
+    <h2 data-i18n="c_res" style="margin-bottom:12px">الصفوف</h2>
     <div class="tabs" id="tabs"></div>
     <div class="filters">
       <div class="search">
         <input id="q" data-i18n-ph="qph" placeholder="ابحث في أي عمود — رقم، اسم، MID…">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       </div>
-      <select class="f" id="fConf"><option value="" data-i18n="fConf">كل مستويات الثقة</option></select>
-      <select class="f" id="fKey"><option value="" data-i18n="fKey">كل المفاتيح</option></select>
-      <select class="f" id="fMid"><option value="" data-i18n="fMid">كل التجار</option></select>
-      <button class="chipbtn" id="fMiss" data-i18n="onlyMiss">غير المطابق بس</button>
+      <select class="f" id="fKey"><option value="">كل طرق الماتش</option></select>
+      <select class="f" id="fMid"><option value="">كل التجار</option></select>
+      <button class="chipbtn" id="fMiss" data-i18n="onlyMiss">Missing MID بس</button>
       <span class="fcount" id="fCount"></span>
     </div>
     <div class="scroll"><table><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
-    <div class="btnrow">
-      <button class="dl" id="dl" data-i18n="dlAll">تحميل الملف كامل</button>
-      <button class="dl ghost" id="dlMiss" data-i18n="dlMiss">تصدير غير المطابق بس</button>
-      <button class="dl ghost" id="dlView" data-i18n="dlView">تصدير المعروض حالياً</button>
-    </div>
-    <div id="warns"></div>
   </div>
 </div>
 </div>
@@ -340,6 +355,8 @@ code{font-family:'IBM Plex Mono',monospace;background:var(--panel2);border:1px s
 </div>
 </div>
 
+<script src="js/bank.js"></script>
+<script src="js/keep.js"></script>
 <script src="js/app.js"></script>
 
 <a href="../tools/" id="suiteNav" title="كل أدوات العمليات المالية" style="position:fixed;left:14px;bottom:14px;z-index:2147483000;display:inline-flex;align-items:center;gap:7px;background:#17222E;color:#fff;text-decoration:none;font:500 12px/1 'IBM Plex Sans',system-ui,sans-serif;padding:9px 13px;border-radius:999px;box-shadow:0 3px 14px -5px rgba(0,0,0,.55);opacity:.84"><svg width="11" height="11" viewBox="0 0 12 12" fill="#fff" aria-hidden="true"><rect width="5" height="5" rx="1"/><rect x="7" width="5" height="5" rx="1"/><rect y="7" width="5" height="5" rx="1"/><rect x="7" y="7" width="5" height="5" rx="1"/></svg>كل الأدوات</a>
