@@ -5,8 +5,10 @@ statement, from a Kashier transactions export.
 
 - The download is the uploaded .xlsx itself: colours, widths, number formats,
   formulas and other tabs are not touched (`js/keep.js` edits the file's XML).
-  Rows with no MID say `Missing MID` and are repeated in one `Missing MID` tab
-  with the same format. No other columns or tabs are added.
+  Rows with no MID say `Missing MID`.
+- BNPL sheets get the MID and store name, and a `Missing MID` tab with the same
+  format. Bank and wallet sheets get the MID, store name, transaction ID, match
+  key and matched value, and no extra tab.
 - Bank sheets (`js/bank.js`): card number + authorization code + amount + date,
   all four. RRN + amount first when both files have an RRN (Banque Misr).
   National Bank prints the authorization code under "Trans. Batch No.".

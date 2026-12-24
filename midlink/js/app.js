@@ -155,7 +155,7 @@ function findHeader(rows){
 
 /* ---------- index ---------- */
 async function buildIndex(files,opts,onProg){
-  const idMap=new Map(), nmMap=new Map(), amtMap=new Map(), midMap=new Map(), storeOf=new Map(), bank=MBANK.index();
+  const idMap=new Map(), nmMap=new Map(), amtMap=new Map(), midMap=new Map(), storeOf=new Map(), bank=MBANK.index(), methods=new Map();
   let rows=0, dMin=null, dMax=null;
   /* a phone or a national id identifies a person, not a transaction — the same
      person shops at many merchants, so these keys are indexed but ranked last */
@@ -174,7 +174,7 @@ async function buildIndex(files,opts,onProg){
         C={mid:ix('Merchant ID'),store:ix('Store Name'),tx:ix('Transaction ID'),date:ix('Date'),
            amt:ix('amount'),amt2:ix('Original Amount'),
            flat:['Gateway Transaction Reference','Transaction ID','Merchant Order Id','Origin Id','Account ID'].map(ix).filter(i=>i>=0),
-           bank:MBANK.columns(head),
+           bank:MBANK.columns(head),type:ix('Type'),status:ix('Status'),method:ix('Payment Method'),
            json:[],names:[ix('Card Holder Name'),ix('Customer Name')].filter(i=>i>=0)};
         head.forEach((x,i)=>{ if(/details$/i.test(x)||/^metadata$/i.test(x)) C.json.push(i); });
         return;
@@ -187,7 +187,8 @@ async function buildIndex(files,opts,onProg){
          that number is the MID's digits plus a trailing account digit. index the
          digit form of every MID so those labels resolve without guessing. */
       if(store!=null&&store!==''&&!storeOf.has(String(mid))) storeOf.set(String(mid),store);
-      MBANK.add(bank,C.bank,row,mid,store);
+      MBANK.add(bank,C.bank,row,mid,store,txid,C.type>=0?row[C.type]:'',C.status>=0?row[C.status]:'');
+      if(C.method>=0&&row[C.method]) methods.set(row[C.method],(methods.get(row[C.method])||0)+1);
       const mdg=String(mid).replace(/\D/g,'');
       if(mdg.length>=6&&!midMap.has(mdg)) midMap.set(mdg,{mid,store});
       C.flat.forEach(i=>{
@@ -230,7 +231,7 @@ async function buildIndex(files,opts,onProg){
     },p=>onProg&&onProg((fi+p)/files.length));
   }
   const clean=m=>{ let bad=0; for(const kv of m){ if(kv[1].mids.size>1){ m.delete(kv[0]); bad++; } } return bad; };
-  return {idMap,nmMap,amtMap,midMap,storeOf,bank,rows,dMin,dMax,idConf:clean(idMap),nmConf:clean(nmMap)};
+  return {idMap,nmMap,amtMap,midMap,storeOf,bank,methods,rows,dMin,dMax,idConf:clean(idMap),nmConf:clean(nmMap)};
 }
 
 /* ---------- match ---------- */
@@ -324,12 +325,21 @@ function matchRow(cells,idx,opts){
 }
 
 /* ---------- where to write the answers ---------- */
-/* the sheet gets two things only: the MID and the store name. A column that is
-   there for them is filled; a column holding the bank's own values is not touched. */
+/* BNPL sheets get the MID and store name only, and a tab of the missing ones.
+   Every other sheet (banks, wallets) also gets the transaction ID and what the
+   row matched on, and no extra tab. A column that is there for these is filled;
+   a column holding the sheet's own values is not touched. */
 const NOMID='Missing MID';
 const MIDRX=/^MID-\d+-\d+/i;
 const blank=v=>v==null||/^(missing(\s*mid)?|not\s*found|conflict|#?n\/?a|-+)?$/i.test(String(v).trim());
-function planCols(head,rows,h){
+const BNPLRX=/valu|souhoola|aman|mogo|\btru\b|forsa|contact|halan|sympl|bnpl|instal/i;
+function isBnpl(head){
+  if(head.some(x=>/\b(loan|tenor|financed|down\s*payment)\b/i.test(x))) return true;
+  if(head.some(x=>/wallet|msisdn/i.test(x))) return false;
+  const top=[...IDX.methods].sort((a,b)=>b[1]-a[1])[0];
+  return !!top&&BNPLRX.test(top[0]);
+}
+function planCols(head,rows,h,bnpl){
   const body=rows.slice(h+1), at=rx=>head.map((x,i)=>rx.test(x)?i:-1).filter(i=>i>=0);
   let width=0;
   for(const r of rows) for(let i=(r||[]).length-1;i>=width;i--) if(r[i]!=null&&String(r[i]).trim()!==''){ width=i+1; break; }
@@ -340,12 +350,17 @@ function planCols(head,rows,h){
   const put=(i,label)=>{ if(i!==undefined) return i;
     const c=width+plan.add.length; plan.add.push({col:c,label:head.some(x=>x.toLowerCase()===label.toLowerCase())?'Kashier '+label:label}); return c; };
   plan.mid=put(mid,'MID'); plan.store=put(store,'Store Name');
+  if(!bnpl){
+    plan.tx=put(at(/^(kashier\s*)?transaction\s*id(\s*\(kashier\))?$/i).find(i=>body.every(r=>!r||blank(r[i])||/^TX-/i.test(String(r[i]).trim()))),'Transaction ID');
+    plan.key=put(at(/^match\s*key$/i)[0],'Match Key'); plan.val=put(at(/^matched\s*value$/i)[0],'Matched Value');
+  }
   return plan;
 }
 const STATUSRX=/^(status|staus|match\s*status|reconcilation|reconciliation)$/i;
 /* totals under the table are not transactions */
 const TOTALRX=/^\s*(grand\s*|sub\s*)?total\b|^\s*(ال)?[إا]جمال/i;
-const hasText=(r,P)=>r.some((v,i)=>i!==P.mid&&i!==P.store&&typeof v==='string'&&/[a-z\u0600-\u06FF]/i.test(v));
+const ours=(P,i)=>i===P.mid||i===P.store||i===P.tx||i===P.key||i===P.val;
+const hasText=(r,P)=>r.some((v,i)=>!ours(P,i)&&typeof v==='string'&&/[a-z\u0600-\u06FF]/i.test(v));
 const HOW={four:'كارت + كود التفويض + المبلغ + التاريخ',four1:'كارت + كود التفويض + المبلغ + التاريخ (فرق يوم)',rrn:'RRN + المبلغ'};
 
 /** one tab: every transaction row gets its result; null when the tab holds no table */
@@ -353,7 +368,7 @@ function matchTab(file,sn,rr,org,opts){
   if(!rr.length) return null;
   const h=findHeader(rr), head=Array.from(rr[h]||[],v=>String(v==null?'':v).trim());
   if(head.filter(Boolean).length<3) return null;
-  const P=planCols(head,rr,h), B=MBANK.detect(head), out=[], counts=[0,0,0,0,0];
+  const B=MBANK.detect(head), bnpl=!B&&isBnpl(head), P=planCols(head,rr,h,bnpl), out=[], counts=[0,0,0,0,0];
   let outside=0, diff=0, off=0;
   const body=rr.slice(h+1).map(r=>r||[]), full=body.filter(r=>r.some(v=>v!=null&&String(v).trim()!==''));
   const texty=full.length>0&&full.filter(r=>hasText(r,P)).length>=full.length*.5;
@@ -364,12 +379,12 @@ function matchTab(file,sn,rr,org,opts){
     if(B){
       if(!MBANK.isRow(B,row)){ out.push({row,res:null}); return; }
       const m=MBANK.match(IDX.bank,B,row);
-      res=m.how?{mid:m.mid,store:m.store,key:HOW[m.how],val:m.val,lvl:0}
+      res=m.how?{mid:m.mid,store:m.store,txid:m.tx,key:HOW[m.how],val:m.val,lvl:0}
         :{mid:m.mid,store:'',key:m.mid==='CONFLICT'?'مفاتيح متعارضة':'مفيش مطابقة',val:'',lvl:3};
       if(m.how==='four1') off++;
     }else{
       if(texty&&!hasText(row,P)){ out.push({row,res:null}); return; }
-      res=matchRow(row.map((v,i)=>i===P.status||i===P.mid||i===P.store?null:v),IDX,opts);
+      res=matchRow(row.map((v,i)=>i===P.status||ours(P,i)?null:v),IDX,opts);
       res.key=res.key.replace(/ \(15\)$/,'');
       if(res.lvl===3&&row.some(v=>typeof v==='string'&&TOTALRX.test(v))){ out.push({row,res:null}); return; }
     }
@@ -377,7 +392,8 @@ function matchTab(file,sn,rr,org,opts){
     const had=P.hadMid&&!blank(row[P.mid])?String(row[P.mid]).trim():'';
     if(had){
       if(res.lvl<3&&res.mid!==had) diff++;
-      res={mid:had,store:IDX.storeOf.get(had)||'',key:'مكتوب في الشيت من الأول',val:'',lvl:0};
+      const same=res.lvl===0&&res.mid===had;
+      res={mid:had,store:IDX.storeOf.get(had)||'',txid:same?res.txid:'',key:same&&!bnpl?res.key:'مكتوب في الشيت من الأول',val:same?res.val:'',lvl:0};
     }
     counts[res.lvl]++; if(res.mid==='CONFLICT') counts[4]++;
     if(res.lvl===3&&lo!=null){
@@ -398,7 +414,7 @@ function matchTab(file,sn,rr,org,opts){
         if(e&&e.mids.size===1){ counts[3]--; counts[1]++;
           o.res={mid:[...e.mids][0],store:e.store,key:'رقم التاجر لدى البنك (مستنتج)',val:k,lvl:1}; break; } } });
   }
-  return {file:file.name,src:file,name:sn,head,headRow:h,org,rows:out,counts,all:rr,P,bank:B,outside,diff,off};
+  return {file:file.name,src:file,name:sn,head,headRow:h,org,rows:out,counts,all:rr,P,bank:B,bnpl,outside,diff,off};
 }
 /** which tabs of a file are the tables to fill, and which one is its old "missing" tab */
 function pickTabs(tabs){
@@ -406,7 +422,7 @@ function pickTabs(tabs){
   let use=tabs.filter(s=>s.bank||s.P.hadMid||n(s)>=5); if(!use.length) use=tabs;
   if(use.some(got)) use=use.filter(s=>got(s)||s.P.hadMid);
   const same=(a,b)=>{ const k=Math.min(n(a),n(b)); return k>2&&a.head.slice(0,k).join('|')===b.head.slice(0,k).join('|'); };
-  const old=use.filter(s=>/missing|ناقص/i.test(s.name)), data=use.filter(s=>!old.includes(s));
+  const old=use.filter(s=>s.bnpl&&/missing|ناقص/i.test(s.name)), data=use.filter(s=>!old.includes(s));
   old.forEach(o=>{ const d=data.find(x=>same(x,o)); if(d&&!d.oldMiss) d.oldMiss=o.name; else data.push(o); });
   return data;
 }
@@ -418,7 +434,7 @@ en:{
  brandsub:'Kashier · Financial Operations',
  navRun:'Match', navHist:'Log',
  h_run:'MID Matching',
- sub_run:'Upload the sheet and get the same sheet back, same format, with the MID and store name filled in. Rows with no MID also get a tab of their own.',
+ sub_run:'Upload the sheet and get the same sheet back, same format, with the MID and store name. Bank sheets also get the transaction ID and what each row matched on. BNPL sheets get a Missing MID tab.',
  h_hist:'Run Log',
  sub_hist:'Every match is recorded with its date and time, along with each row that came back without a MID. The log is stored in this browser on this device and is never sent anywhere.',
  b1:'Kashier\'s file', b1d:'Transactions export that has the MID',
@@ -462,9 +478,9 @@ const KMAP={
  'المبلغ والتاريخ والاسم':'Amount + date + name',
  'اسم العميل فقط':'Customer name only',
  'مفيش مطابقة':'No match',
- 'كارت + كود التفويض + المبلغ + التاريخ':'Card + authorization code + amount + date',
- 'كارت + كود التفويض + المبلغ + التاريخ (فرق يوم)':'Card + authorization code + amount + date (one day apart)',
- 'RRN + المبلغ':'RRN + amount',
+ 'كارت + كود التفويض + المبلغ + التاريخ':'Card Number + Authorization Code + Amount + Date',
+ 'كارت + كود التفويض + المبلغ + التاريخ (فرق يوم)':'Card Number + Authorization Code + Amount + Date (1 day apart)',
+ 'RRN + المبلغ':'RRN + Amount',
  'مكتوب في الشيت من الأول':'Already in the sheet',
  'رقم التاجر لدى البنك (مستنتج)':'Bank merchant number (inferred)',
  'High':'High',
@@ -714,7 +730,7 @@ function rowsFiltered(){
     if(fk&&o.res.key!==fk) return false;
     if(fm&&(o.res.mid+(o.res.store?' — '+o.res.store:''))!==fm) return false;
     if(q){
-      const hay=o.row.map(fmt).join(' ').toLowerCase()+' '+o.res.mid.toLowerCase()+' '+String(o.res.store||'').toLowerCase();
+      const hay=o.row.map(fmt).join(' ').toLowerCase()+' '+o.res.mid.toLowerCase()+' '+String(o.res.store||'').toLowerCase()+' '+String(o.res.txid||'').toLowerCase();
       if(hay.indexOf(q)<0) return false;
     }
     return true;
@@ -732,12 +748,12 @@ function paintTable(){
   const s=RESULT.sheets[activeTab], list=rowsFiltered(), show=showCols(s);
   $('#fCount').textContent=list.length+' / '+s.rows.filter(o=>o.res).length;
   $('#thead').innerHTML='<tr>'+show.map(i=>'<th>'+esc(s.head[i]||'—')+'</th>').join('')+
-    '<th>MID</th><th>Store Name</th><th>'+L('اتطابق بإيه','Matched on')+'</th></tr>';
-  if(!list.length){ $('#tbody').innerHTML='<tr><td colspan="'+(show.length+3)+'"><div class="empty">'+L('مفيش صفوف بالفلاتر دي','No rows match these filters')+'</div></td></tr>'; return; }
+    '<th>MID</th><th>Store Name</th>'+(s.bnpl===false?'<th>Transaction ID</th>':'')+'<th>'+L('اتطابق بإيه','Matched on')+'</th></tr>';
+  if(!list.length){ $('#tbody').innerHTML='<tr><td colspan="'+(show.length+4)+'"><div class="empty">'+L('مفيش صفوف بالفلاتر دي','No rows match these filters')+'</div></td></tr>'; return; }
   $('#tbody').innerHTML=list.slice(0,500).map(x=>{
     const r=x.res, miss=r.mid==='NOT FOUND'||r.mid==='CONFLICT';
     return '<tr>'+show.map(i=>'<td class="mono"><bdi>'+esc(fmt(x.row[i]))+'</bdi></td>').join('')+
-      '<td class="mono"><b>'+(miss?'<span class="pill p-none">'+NOMID+'</span>':esc(r.mid))+'</b></td><td><bdi>'+esc(r.store)+'</bdi></td>'+
+      '<td class="mono"><b>'+(miss?'<span class="pill p-none">'+NOMID+'</span>':esc(r.mid))+'</b></td><td><bdi>'+esc(r.store)+'</bdi></td>'+(s.bnpl===false?'<td class="mono"><bdi>'+esc(r.txid)+'</bdi></td>':'')+
       '<td>'+esc(tk(r.key))+'</td></tr>';
   }).join('');
 }
@@ -747,11 +763,15 @@ window.setTab=i=>{activeTab=i;
   buildFilters(); paintTable(); };
 
 /* ==================== export ==================== */
-/** what goes in one row: [MID, store name], null = leave the cell as it is */
+/** what goes in one row: {column: text}; a column left out keeps its cell */
 function answer(s,o){
-  if(o.res.lvl===3) return [NOMID,NOMID];
+  const P=s.P, R=o.res, out={}, extra=(tx,key,val)=>{ if(s.bnpl) return; if(tx||blank(o.row[P.tx])) out[P.tx]=tx||''; out[P.key]=key; out[P.val]=val; };
+  if(R.lvl===3){ out[P.mid]=NOMID; out[P.store]=NOMID; extra('',R.mid==='CONFLICT'?KMAP[R.key]:'',''); return out; }
   const had=s.P.hadMid&&!blank(o.row[s.P.mid]), store=String(o.res.store==null?'':o.res.store).trim();
-  return [had?null:o.res.mid, had&&(!blank(o.row[s.P.store])||!store)?null:store];
+  if(!had) out[P.mid]=R.mid;
+  if(!had||(blank(o.row[P.store])&&store)) out[P.store]=store;
+  extra(R.txid,KMAP[R.key]||R.key,R.val||'');
+  return out;
 }
 /** tabs with the same columns share one "Missing MID" tab */
 function groupTabs(list,names){
@@ -759,7 +779,7 @@ function groupTabs(list,names){
   list.forEach(s=>{ const k=s.head.join('|')+'#'+s.headRow+'#'+s.org.r+'#'+s.org.c+'#'+s.P.mid+'#'+s.P.store;
     let g=groups.find(x=>x.k===k&&!(x.old&&s.oldMiss)); if(!g){ g={k,list:[],old:''}; groups.push(g); }
     g.list.push(s); if(s.oldMiss) g.old=s.oldMiss; });
-  groups.forEach(g=>{ let nm=g.old||NOMID, i=2; if(!g.old) while(used.has(nm.toLowerCase())) nm=NOMID+' '+i++; used.add(nm.toLowerCase()); g.name=nm; });
+  groups.forEach(g=>{ let nm=g.old||NOMID, i=2; if(!g.old) while(used.has(nm.toLowerCase())) nm=NOMID+' '+i++; used.add(nm.toLowerCase()); g.name=g.list[0].bnpl?nm:''; });
   return groups;
 }
 async function buildFile(list){
@@ -767,8 +787,8 @@ async function buildFile(list){
   const groups=groupTabs(list,names);
   if(KEEP.can(buf)) return KEEP.fill(buf,groups.map(g=>({missing:g.name,exists:!!g.old,tabs:g.list.map(s=>{
     const at=i=>s.org.r+s.headRow+1+i, vals=new Map(), miss=new Set();
-    s.rows.forEach((o,i)=>{ if(!o.res) return; vals.set(at(i),answer(s,o)); if(o.res.lvl===3) miss.add(at(i)); });
-    return {name:s.name,headRow:s.org.r+s.headRow,midCol:s.org.c+s.P.mid,storeCol:s.org.c+s.P.store,like:s.org.c+s.P.like,
+    s.rows.forEach((o,i)=>{ if(!o.res) return; const v=answer(s,o), w={}; for(const c in v) w[s.org.c+ +c]=v[c]; vals.set(at(i),w); if(o.res.lvl===3) miss.add(at(i)); });
+    return {name:s.name,headRow:s.org.r+s.headRow,like:s.org.c+s.P.like,
       add:s.P.add.map(c=>({col:s.org.c+c.col,label:c.label})),vals,miss};
   })})));
   /* csv and old xls: values only, there is no format to keep (the page says so) */
@@ -779,10 +799,10 @@ async function buildFile(list){
     g.list.forEach(s=>{
       const top=s.all.slice(0,s.headRow).map(r=>r||[]), head=(s.all[s.headRow]||[]).slice(); s.P.add.forEach(c=>{ head[c.col]=c.label; });
       if(!miss) miss=top.concat([head]);
-      const body=s.rows.map(o=>{ const row=o.row.slice(); if(o.res){ const v=answer(s,o); if(v[0]!=null) row[s.P.mid]=v[0]; if(v[1]!=null) row[s.P.store]=v[1]; if(o.res.lvl===3) miss.push(row); } return row; });
+      const body=s.rows.map(o=>{ const row=o.row.slice(); if(o.res){ const v=answer(s,o); for(const c in v) row[c]=v[c]; if(o.res.lvl===3) miss.push(row); } return row; });
       put(isCSV(f)?'Sheet1':s.name,top.concat([head],body));
     });
-    if(g.old||miss.length>g.list[0].headRow+1) put(g.name,miss);
+    if(g.name&&(g.old||miss.length>g.list[0].headRow+1)) put(g.name,miss);
   });
   return new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx',compression:true})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }

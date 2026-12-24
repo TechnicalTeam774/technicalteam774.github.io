@@ -48,13 +48,13 @@
   }
   var rowTag = function (p, a, inner) { return '<' + p + 'row' + a + (inner ? '>' + inner + '</' + p + 'row>' : '/>'); };
 
-  /** t: {headRow, midCol, storeCol, add:[{col,label}], like, vals:Map(row→[mid,store]), miss:Set(row)} rows and columns counted from 0 */
+  /** t: {headRow, add:[{col,label}], like, vals:Map(row→{col: text}), miss:Set(row)} rows and columns counted from 0 */
   function fillSheet(xml, t) {
     var x = split(xml), out = [], kept = [];
     eachRow(x, function (n, a, inner, raw) {
       var set = null, v = t.vals.get(n - 1);
       if (n - 1 === t.headRow && t.add.length) { set = {}; t.add.forEach(function (c) { set[c.col] = c.label; }); }
-      else if (v) { set = {}; if (v[0] != null) set[t.midCol] = v[0]; if (v[1] != null) set[t.storeCol] = v[1]; }
+      else if (v) set = v;
       if (set) { if (t.add.length) a = a.replace(/\s+spans="[^"]*"/, ''); inner = setCells(x.p, inner, n, set, t.like); raw = rowTag(x.p, a, inner); }
       out.push(raw);
       if (n - 1 <= t.headRow || t.miss.has(n - 1)) kept.push({ n: n, a: a, inner: inner });
@@ -68,7 +68,7 @@
     return { x: x, kept: kept };
   }
   function widen(x, add) {
-    var p = x.p, tag = function (c) { return '<' + p + 'col min="' + (c.col + 1) + '" max="' + (c.col + 1) + '" width="22" customWidth="1"/>'; };
+    var p = x.p, tag = function (c) { return '<' + p + 'col min="' + (c.col + 1) + '" max="' + (c.col + 1) + '" width="' + (/^match/i.test(c.label) ? 52 : 22) + '" customWidth="1"/>'; };
     var m = new RegExp('</' + p + 'cols>').exec(x.head);
     if (!m) return x.head + '<' + p + 'cols>' + add.map(tag).join('') + '</' + p + 'cols>';
     var max = 0, re = new RegExp('<' + p + 'col\\b[^>]*\\smax="(\\d+)"', 'g'), k; while ((k = re.exec(x.head))) max = Math.max(max, +k[1]);
@@ -148,7 +148,7 @@
     var u = new Uint8Array(buf, 0, Math.min(4, buf.byteLength)); if (u[0] !== 0x50 || u[1] !== 0x4B) return false;
     try { return SHEET.unzip(buf).some(function (e) { return e.name === 'xl/workbook.xml'; }); } catch (e) { return false; }
   }
-  /** groups: [{missing: tab name to write the rows with no MID in, exists, tabs:[t…]}], t.name = the tab */
+  /** groups: [{missing: tab name to write the rows with no MID in ('' = no such tab), exists, tabs:[t…]}], t.name = the tab */
   async function fill(buf, groups) {
     var z = await open(buf), f = z.files, wb = z.text('xl/workbook.xml'), rels = z.text('xl/_rels/workbook.xml.rels'), types = z.text('[Content_Types].xml');
     var target = {}, path = {}, ids = 0, m;
@@ -161,7 +161,7 @@
         var r = fillSheet(z.text(pt), t); f.set(pt, join(r.x)); parts.push(r);
       });
       var any = G.tabs.some(function (t) { return t.miss.size; });
-      if (!any && !G.exists) continue;
+      if (!G.missing || (!any && !G.exists)) continue;
       var xml = missingSheet(parts, G.tabs[0].headRow);
       if (G.exists) { f.set(path[G.missing], xml); continue; }
       var no = 1; while (f.has('xl/worksheets/sheet' + no + '.xml')) no++;

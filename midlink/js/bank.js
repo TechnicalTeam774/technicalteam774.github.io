@@ -57,36 +57,46 @@
   /* ---------- Kashier's side ---------- */
   function index() { return { four: new Map(), rrn: new Map(), rows: 0 }; }
   var put = function (map, k, t) { var a = map.get(k); if (a) a.push(t); else map.set(k, [t]); };
-  function add(ix, cols, row, mid, store) {
+  function add(ix, cols, row, mid, store, tx, type, status) {
     var g = function (f) { return cols[f] >= 0 ? row[cols[f]] : null; };
     var c = cents(g('amt')); if (!c) return;
-    var t = { mid: String(mid), store: store, card: card(g('card')), day: day(g('date')) }, a = auth(g('auth')), r = rrn(g('rrn'));
+    var t = { mid: String(mid), store: store, tx: String(tx == null ? '' : tx).trim(), back: /refund|reversal|void/i.test(String(type || '')), ok: !/reject|fail|declin/i.test(String(status || '')), card: card(g('card')), day: day(g('date')) }, a = auth(g('auth')), r = rrn(g('rrn'));
     if (a && t.card && t.day != null) { put(ix.four, a + '|' + c, t); ix.rows++; }
     if (r) put(ix.rrn, r + '|' + c, t);
   }
 
   /* ---------- the bank's side ---------- */
   var mids = function (list) { var o = new Map(); list.forEach(function (t) { if (!o.has(t.mid)) o.set(t.mid, t); }); return Array.from(o.values()); };
+  /** the transaction behind a match: a payment and its refund share the keys, so the
+      direction decides, then the approved one. Several left = all of them are given */
+  function txOf(list, mid, back) {
+    var l = list.filter(function (t) { return t.mid === mid; });
+    [function (t) { return t.back === back; }, function (t) { return t.ok; }].forEach(function (f) { var x = l.filter(f); if (x.length) l = x; });
+    return l.map(function (t) { return t.tx; }).filter(function (x, i, a) { return x && a.indexOf(x) === i; }).join(' / ');
+  }
+  var isBack = function (v) { return typeof v === 'number' ? v < 0 : /\bCR\b|^\s*[-(]/i.test(String(v == null ? '' : v)); };
+  var show = function (v) { return String(v == null ? '' : v).trim(); };
+  var iso = function (d) { return new Date(d * 864e5).toISOString().slice(0, 10); };
   /** false = not a transaction line (merchant totals carry neither card nor code) */
   function isRow(m, row) {
     var c = m.card >= 0 && card(row[m.card]), a = m.auth >= 0 && auth(row[m.auth]);
     return !!(c || (a && /\d/.test(a) && m.amt >= 0 && cents(row[m.amt])));
   }
   function match(ix, m, row) {
-    var g = function (f) { return m[f] >= 0 ? row[m[f]] : null; }, c = cents(g('amt')), none = { mid: 'NOT FOUND' }, clash = false;
+    var g = function (f) { return m[f] >= 0 ? row[m[f]] : null; }, c = cents(g('amt')), none = { mid: 'NOT FOUND' }, clash = false, back = isBack(g('amt')), money = (c / 100).toFixed(2);
     if (!c) return none;
     var r = rrn(g('rrn'));
     if (r) {
-      var byR = mids(ix.rrn.get(r + '|' + c) || []);
-      if (byR.length === 1) return { mid: byR[0].mid, store: byR[0].store, how: 'rrn', val: r };
+      var all = ix.rrn.get(r + '|' + c) || [], byR = mids(all);
+      if (byR.length === 1) return { mid: byR[0].mid, store: byR[0].store, tx: txOf(all, byR[0].mid, back), how: 'rrn', val: show(g('rrn')) + ' · ' + money };
       clash = byR.length > 1;
     }
     var k = card(g('card')), a = auth(g('auth')), d = day(g('date'));
     if (k && a && d != null) {
       var list = (ix.four.get(a + '|' + c) || []).filter(function (t) { return t.card.four === k.four && (!t.card.six || !k.six || t.card.six === k.six); });
       for (var off = 0; off < 2; off++) {
-        var hit = mids(list.filter(function (t) { return Math.abs(t.day - d) === off; }));
-        if (hit.length === 1) return { mid: hit[0].mid, store: hit[0].store, how: off ? 'four1' : 'four', val: a };
+        var near = list.filter(function (t) { return Math.abs(t.day - d) === off; }), hit = mids(near);
+        if (hit.length === 1) return { mid: hit[0].mid, store: hit[0].store, tx: txOf(near, hit[0].mid, back), how: off ? 'four1' : 'four', val: [show(g('card')), show(g('auth')), money, iso(d)].join(' · ') };
         if (hit.length > 1) { clash = true; break; }
       }
     }

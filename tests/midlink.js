@@ -40,7 +40,7 @@ const K = (n, ref, d, amt, card, auth, rrn) => ['MID-100-' + n, 'ACC-' + n, 'Sho
 const csv = (rows) => rows.map((r) => r.join(',')).join('\n') + '\n';
 const LOANS = csv([KH, K(1, 'CL900000000001', 1, 500, '', '', ''), K(2, 'CL900000000002', 1, 700, '', '', '')]);
 const CARDS = csv([KH,
-  K(1, 'G1', 1, 100, '40000011****0001', '012345', ''), K(2, 'G2', 1, 200, '40000022****0002', 'KA12B9', ''),
+  K(1, 'G1', 1, 100, '40000011****0001', '012345', ''), K(2, 'G2', 1, 200, '40000022****0002', 'KA12B9', ''), K(2, 'G2R', 1, 200, '40000022****0002', 'KA12B9', '').map((v) => v === 'PAYMENT' ? 'REFUND' : v),
   K(3, 'G3', 1, 300, '40000033****0003', '333333', ''), K(4, 'G4', 1, 400, '40000044****0004', '444444', ''),
   K(5, 'G5', 1, 500, '40000055****0005', '555555', ''), K(6, 'G6', 1, 600, '40000066****0006', '666666', ''),
   K(7, 'G7', 1, 700, '40000077****0007', '777777', ''), K(8, 'G8', 1, 700, '40000077****0007', '777777', ''),
@@ -125,23 +125,30 @@ const BM = csv([['Merchant Name', 'Card Number', 'Authorization Code', 'RRN', 'T
     check('the file keeps its name', o.file === 'ValU - MID.xlsx', o.file);
 
     console.log('National Bank statement: card + code + amount + date');
+    const EX = ['MID', 'Store Name', 'Transaction ID', 'Match Key', 'Matched Value'];
     o = await run(CARDS, 'NBE.xlsx', NBE);
     const got = o.rows.Sheet1.map((r) => r[6]);
-    check('only MID and Store Name are added, in the header\'s own style', JSON.stringify(o.rows.Sheet1[0]) === JSON.stringify(NH.concat(['MID', 'Store Name'])) && /<c r="G1" s="1"/.test(o.files['xl/worksheets/sheet1.xml']), o.rows.Sheet1[0]);
+    check('MID, store name, transaction ID and what it matched on are added, in the header\'s own style', JSON.stringify(o.rows.Sheet1[0]) === JSON.stringify(NH.concat(EX)) && /<c r="G1" s="1"/.test(o.files['xl/worksheets/sheet1.xml']), o.rows.Sheet1[0]);
     check('all four agree → MID (a dropped leading zero and a refund included)', got[1] === 'MID-100-1' && got[2] === 'MID-100-2' && o.rows.Sheet1[1][7] === 'Shop 1', got);
+    check('each row says what it matched on, with the values', JSON.stringify(o.rows.Sheet1[1].slice(8)) === JSON.stringify(['TX-G1', 'Card Number + Authorization Code + Amount + Date', '400000******0001 · 12345 · 100.00 · ' + iso(1)]), o.rows.Sheet1[1]);
+    check('a refund takes the refund\'s transaction, not the payment\'s', o.rows.Sheet1[2][8] === 'TX-G2R', o.rows.Sheet1[2]);
+    check('a missing row has no transaction and no match', o.rows.Sheet1[3].slice(8).every((x) => !x), o.rows.Sheet1[3]);
     check('another card → missing', got[3] === 'Missing MID', got);
     check('another amount → missing', got[4] === 'Missing MID', got);
     check('one day apart → MID, and the page says so', got[5] === 'MID-100-5' && /فرق التاريخ/.test(o.warns), [got, o.warns]);
     check('three days apart → missing', got[6] === 'Missing MID', got);
     check('two merchants fit → missing, no guess', got[7] === 'Missing MID', got);
     check('the merchant\'s total line is left alone', got[8] == null, got);
-    check('a Missing MID tab is made with those four rows', o.names.join() === 'Sheet1,Missing MID' && o.rows['Missing MID'].length === 5 && o.bad.length === 0, [o.names, o.bad]);
+    check('no Missing MID tab for a bank, though rows are missing', o.names.join() === 'Sheet1' && o.bad.length === 0, [o.names, o.bad]);
+
+    o = await run(LOANS, 'ValU2.xlsx', book([['Loans', VALU.find((f) => f.name === 'xl/worksheets/sheet2.xml').data]]));
+    check('a BNPL sheet without a Missing MID tab gets one', o.names.join() === 'Loans,Missing MID' && o.rows['Missing MID'].length === 2 && o.rows.Loans[0].length === 7 && o.bad.length === 0, [o.names, o.rows]);
 
     console.log('Banque Misr: RRN when both files have it');
     o = await run(CARDS, 'BM.csv', BM);
     check('RRN + amount finds the merchant, and the four keys do when the RRN is not there', o.rows.Sheet1[1][6] === 'MID-100-9' && o.rows.Sheet1[2][6] === 'MID-100-1', o.rows.Sheet1);
     check('codes keep their leading zeros and the bank\'s Merchant Name is not touched', o.rows.Sheet1[1][2] === '000001' && o.rows.Sheet1[1][0] === 'BANK SHOP', o.rows.Sheet1);
-    check('no missing rows → no extra tab', o.names.length === 1, o.names);
+    check('the row says it matched on the RRN', o.rows.Sheet1[1][8] === 'TX-G9' && o.rows.Sheet1[1][9] === 'RRN + Amount' && /634100000009/.test(o.rows.Sheet1[1][10]) && o.names.length === 1, o.rows.Sheet1);
     check('no script errors', errs.length === 0, errs);
   } catch (e) { failed.push('crashed: ' + e.message); console.log(e); } finally { await browser.close(); }
   console.log('\n' + passed + ' passed · ' + failed.length + ' failed');
