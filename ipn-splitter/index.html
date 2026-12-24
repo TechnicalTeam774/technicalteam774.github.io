@@ -67,79 +67,101 @@ body{
   -webkit-font-smoothing:antialiased;
 }
 html[lang="ar"] body{ font-family:var(--ar); }
-.wrap{max-width:1140px;margin:0 auto;padding:0 24px}
+.wrap{max-width:1360px;margin:0 auto;padding:0 24px}
 
 /* Numbers and identifiers never mirror, whatever the page direction. */
 .n,.m,.num,code,[dir="ltr"]{unicode-bidi:isolate}
 .n,.m,.num,code{direction:ltr}
 
 /* ---------------- masthead ---------------- */
-.mast{background:var(--ink);color:var(--on-ink);padding:22px 0 20px;border-bottom:1px solid var(--hair)}
-.mast-row{display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap}
-.brand{display:flex;align-items:center;gap:13px;min-width:0}
-.brand svg{width:40px;height:40px;color:#0E8C63;flex:none;border-radius:9px}
-.brand h1{margin:0;font-size:23px;font-weight:600;letter-spacing:-.02em;line-height:1.15}
-.brand .eyebrow{font-family:var(--mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--on-ink-3);margin-bottom:3px}
-html[lang="ar"] .brand .eyebrow{font-family:var(--ar);letter-spacing:0;text-transform:none;font-size:11px}
-.mast p{margin:11px 0 0;color:var(--on-ink-2);font-size:13.5px;max-width:74ch;line-height:1.6}
+.mast{background:var(--ink);color:var(--on-ink);padding:10px 0;border-bottom:1px solid var(--hair)}
+.mast-row{display:flex;align-items:center;gap:12px}
+.brand{display:flex;align-items:center;gap:11px;min-width:0}
+.brand svg{width:32px;height:32px;color:#0E8C63;flex:none;border-radius:7px}
+.brand h1{margin:0;font-size:18px;font-weight:600;letter-spacing:-.01em;line-height:1.25}
 .mast-tools{margin-inline-start:auto;display:flex;gap:8px;flex:none}
-
-.tool-btn{
-  display:inline-flex;align-items:center;gap:7px;
-  background:transparent;color:var(--on-ink-2);
-  border:1px solid var(--hair);border-radius:var(--r-sm);
-  padding:7px 11px;cursor:pointer;font-family:var(--sans);font-size:12.5px;font-weight:500;
-  transition:border-color .15s,color .15s,background .15s;
-}
-html[lang="ar"] .tool-btn{font-family:var(--ar)}
-.tool-btn:hover{color:var(--on-ink);border-color:var(--on-ink-3);background:rgba(255,255,255,.04)}
+.tool-btn{display:inline-flex;align-items:center;gap:7px;min-height:36px;background:transparent;color:var(--on-ink-2);
+  border:1px solid var(--hair);border-radius:var(--r-sm);padding:6px 11px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:500}
+.tool-btn:hover{color:var(--on-ink);border-color:var(--on-ink-3)}
 .tool-btn:focus-visible{outline:2px solid var(--seal-lit);outline-offset:2px}
-.tool-btn svg{width:15px;height:15px;flex:none}
-.tool-btn .lbl{font-family:var(--mono);font-size:11px;letter-spacing:.08em}
-html[lang="ar"] .tool-btn .lbl{font-family:var(--ar);letter-spacing:0;font-size:12px}
+.tool-btn svg{width:16px;height:16px;flex:none}
 
-/* ---------------- the proof band (signature) ---------------- */
-.proof{background:var(--ink-2);border-bottom:1px solid var(--hair);padding:20px 0 21px;position:relative;overflow:hidden}
-.proof.idle{opacity:.5}
-.proof-eq{display:flex;align-items:stretch;gap:0;flex-wrap:wrap}
-.term{flex:1 1 200px;padding-inline-end:20px;min-width:0}
-.term .lab{font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--on-ink-3);margin-bottom:7px;white-space:nowrap}
-html[lang="ar"] .term .lab{font-family:var(--ar);letter-spacing:0;text-transform:none;font-size:11.5px}
-.term .val{font-family:var(--mono);font-size:25px;font-weight:500;color:var(--on-ink);font-variant-numeric:tabular-nums;letter-spacing:-.02em;word-break:break-all}
-.term .sub{font-family:var(--mono);font-size:10.5px;color:var(--on-ink-3);margin-top:5px}
-html[lang="ar"] .term .sub{font-family:var(--ar);font-size:11.5px}
-.op{display:flex;align-items:center;padding-inline-end:20px;font-family:var(--mono);font-size:24px;color:var(--on-ink-3);flex:none}
-
-.verdict{margin-top:17px;padding-top:15px;border-top:1px solid var(--hair);display:flex;align-items:center;gap:11px;flex-wrap:wrap}
+/* ---------------- the proof band ---------------- */
+.proof{background:var(--ink-2);border-bottom:1px solid var(--hair);padding:10px 0}
+.proof .wrap{display:flex;align-items:center;gap:8px 28px;flex-wrap:wrap}
+.proof-eq{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap}
+.term .lab{font-size:12px;color:var(--on-ink-2);white-space:nowrap}
+.term .val{font-family:var(--mono);font-size:19px;line-height:1.3;font-weight:500;color:var(--on-ink);font-variant-numeric:tabular-nums}
+html[dir=rtl] .term .val{text-align:right}
+.term .sub{font-size:12px;color:var(--on-ink-2)}
+.op{font-family:var(--mono);font-size:18px;color:var(--on-ink-3);flex:none}
+.verdict{margin-inline-start:auto;display:flex;align-items:center;gap:9px}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--on-ink-3);flex:none}
-.verdict .msg{font-family:var(--mono);font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--on-ink-2)}
-html[lang="ar"] .verdict .msg{font-family:var(--ar);letter-spacing:0;text-transform:none;font-size:14px;font-weight:600}
-.proof.tied .dot{background:var(--seal-lit);box-shadow:0 0 0 4px rgba(61,214,140,.16)}
-.proof.tied .verdict .msg{color:var(--seal-lit)}
-.proof.out .dot{background:var(--flag-lit);box-shadow:0 0 0 4px rgba(255,138,122,.16)}
-.proof.out .verdict .msg{color:var(--flag-lit)}
+.verdict .msg{font-size:14px;font-weight:600;color:var(--on-ink-2)}
+.proof.tied .dot{background:var(--seal-lit)} .proof.tied .verdict .msg{color:var(--seal-lit)}
+.proof.out .dot{background:var(--flag-lit)} .proof.out .verdict .msg{color:var(--flag-lit)}
 
-/* the stamp: lands only when the three totals agree */
-.stamp{
-  position:absolute;inset-inline-end:26px;top:50%;
-  width:104px;height:104px;color:var(--seal-lit);
-  opacity:0;transform:translateY(-50%) rotate(-18deg) scale(1.5);
-  pointer-events:none;transition:opacity .28s ease-out,transform .28s cubic-bezier(.2,1.5,.4,1);
-}
-.proof.tied .stamp{opacity:.19;transform:translateY(-50%) rotate(-11deg) scale(1)}
-@media(max-width:900px){.stamp{display:none}}
-
-/* ---------------- steps ---------------- */
-.step{margin:30px 0}
-.step-head{display:flex;align-items:baseline;gap:11px;margin-bottom:13px;flex-wrap:wrap}
-.step-num{font-family:var(--mono);font-size:10.5px;font-weight:500;color:var(--faint);letter-spacing:.1em;flex:none}
-.step-head h2{margin:0;font-size:17px;font-weight:600;letter-spacing:-.01em}
-.step-head .hint{font-size:12.5px;color:var(--muted);margin-inline-start:auto;text-align:end}
-
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
-.pad{padding:18px}
-
+/* ---------------- the work area ---------------- */
+main.wrap{padding-top:16px;padding-bottom:70px;display:grid;gap:12px}
+main.wrap>*{min-width:0}
+[hidden]{display:none!important}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;min-width:0}
 #picker{display:none}
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:12px;align-items:stretch}
+.top>*{min-width:0}
+#drop .up-l{max-height:132px;overflow-y:auto}
+.now{padding:14px 16px;display:grid;gap:12px;align-content:space-between}
+.now-f{display:grid;grid-template-columns:1.35fr .8fr 1fr 1.35fr;gap:10px}
+.now-f label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+.now-f input{width:100%;min-width:0;min-height:38px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;font:500 14px/1.3 var(--mono);background:var(--card);color:var(--text)}
+.now-f input:focus{outline:2px solid var(--seal);outline-offset:-1px;border-color:var(--seal)}
+.now-b{display:flex;gap:8px;flex-wrap:wrap}
+.out4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.out{padding:13px 14px;display:grid;gap:9px;align-content:space-between}
+.out h2{margin:0;font-size:14.5px;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.out .fn{font-size:12px;color:var(--muted);overflow-wrap:anywhere;line-height:1.4}
+.out .dl{width:100%}
+.out .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.out .two .dl{padding-inline:8px}
+.rs-bar{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:11px 14px;border:1px solid var(--amber);border-radius:12px;background:var(--amber-wash);color:var(--amber-ink);font-size:13.5px}
+.rs-bar b{font-weight:600}
+.rs-items{display:flex;gap:6px;flex-wrap:wrap;flex:1 1 240px}
+.rs-item{display:inline-flex;align-items:center;gap:6px;padding:2px 4px 2px 10px;border-radius:8px;background:var(--card);color:var(--text);font-size:13px;overflow-wrap:anywhere}
+html[dir=rtl] .rs-item{padding:2px 10px 2px 4px}
+.xb{width:32px;height:32px;border:0;background:none;color:var(--muted);font-size:17px;line-height:1;cursor:pointer;border-radius:6px;flex:none}
+.xb:hover{color:var(--flag)} .xb:focus-visible{outline:2px solid var(--seal)}
+.tabs{display:flex;gap:2px;padding:0 8px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{flex:none;min-height:44px;padding:0 13px;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:none;color:var(--muted);font:500 13.5px/1 inherit;font-family:inherit;cursor:pointer}
+.tabs button[aria-selected=true]{color:var(--text);border-bottom-color:var(--seal);font-weight:600}
+.tabs button:focus-visible{outline:2px solid var(--seal);outline-offset:-3px;border-radius:6px}
+.tabs .c{font-size:12px;color:var(--muted);margin-inline-start:5px;font-variant-numeric:tabular-nums}
+.pane .tbl-wrap{max-height:max(300px,calc(100vh - 470px));overflow:auto;border-top:0}
+.pane thead th{position:sticky;top:0;z-index:1}
+.pane tfoot td{position:sticky;bottom:0}
+.pane-h{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:9px 14px;border-bottom:1px solid var(--line-2);font-size:12.5px;color:var(--muted)}
+.pane-h .sp{flex:1}
+
+/* ---------------- dialogs ---------------- */
+dialog{width:min(860px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:0;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);overflow:auto}
+dialog::backdrop{background:rgba(6,14,11,.55)}
+.dlg-h{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+.dlg-h h2{margin:0;font-size:16px;font-weight:600;flex:1}
+.dlg-b{padding:16px;display:grid;gap:14px}
+#rs{width:min(720px,calc(100vw - 24px))}
+#rs-q{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;font:500 16px/1.3 inherit;font-family:inherit;background:var(--card);color:var(--text)}
+#rs-q:focus,#rs .fld input:focus,#rs .fld select:focus{outline:2px solid var(--seal);outline-offset:-1px}
+.rs-list{display:grid;gap:6px;max-height:52vh;overflow:auto}
+.rs-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text);font:inherit;text-align:start;cursor:pointer}
+.rs-row:hover{border-color:var(--seal)} .rs-row:focus-visible{outline:2px solid var(--seal)}
+.rs-row b{font-weight:600;overflow-wrap:anywhere}
+.rs-row .a{font:600 15px/1.5 var(--mono);font-variant-numeric:tabular-nums;direction:ltr}
+.rs-row small{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.rs-row .again{color:var(--amber)}
+.rs-why{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rs-why label{display:flex;align-items:center;gap:9px;min-height:46px;padding:0 14px;border:1px solid var(--line);border-radius:8px;font-weight:600;cursor:pointer}
+.rs-why label:has(:checked){border-color:var(--seal);background:var(--seal-wash)}
+.rs-why input{accent-color:var(--seal);width:17px;height:17px;margin:0}
+.rs-note{font-size:13px;color:var(--amber-ink);background:var(--amber-wash);padding:9px 12px;border-radius:8px}
 
 /* ---------------- settings ---------------- */
 .setgroup{border-top:1px solid var(--line-2);padding-top:16px;margin-top:16px}
@@ -252,22 +274,21 @@ html[lang="ar"] .mini label{font-family:var(--ar);letter-spacing:0;text-transfor
 .chk-inline input{width:14px;height:14px;accent-color:var(--seal);margin:0}
 .chk-inline label{cursor:pointer}
 
+details.notes{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:0 14px}
+details.notes summary{padding:10px 0;cursor:pointer;font-size:13px;color:var(--muted)}
+#checks:empty{display:none}
 .empty{padding:32px 18px;text-align:center;color:var(--muted);font-size:13.5px}
-footer{margin:36px 0 46px;padding-top:18px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);line-height:1.7}
-footer p{margin:0 0 13px}
-footer b{color:var(--text)}
-footer code{font-family:var(--mono);font-size:11px;background:var(--line-2);padding:1px 5px;border-radius:3px;color:var(--text)}
-
-@media (prefers-reduced-motion:reduce){
-  *{transition:none!important;animation:none!important}
-  .proof.tied .stamp{transform:translateY(-50%) rotate(-11deg) scale(1)}
-}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media(max-width:1000px){.out4{grid-template-columns:repeat(2,minmax(0,1fr))}.top{grid-template-columns:minmax(0,1fr)}.verdict{margin-inline-start:0}}
 @media(max-width:660px){
-  .wrap{padding:0 16px}
-  .term .val{font-size:20px}
-  .op{display:none}
-  .step-head .hint{display:none}
-  .mast-tools{margin-inline-start:0;width:100%}
+  .wrap{padding-left:14px;padding-right:14px}
+  .now-f{grid-template-columns:1fr 1fr}
+  .now-f input{font-size:16px}
+  .term .val{font-size:15px} .op{display:none} .proof-eq{display:grid;grid-template-columns:repeat(3,auto);gap:4px 14px} .term .lab,.term .sub{white-space:normal}
+  .tool-btn .lbl{display:none}
+  .out{padding:12px}
+  .out.wide{grid-column:1/-1}
+  .rs-row{grid-template-columns:minmax(0,1fr)}
 }
 
 /* ---------------- transfer ledger ---------------- */
@@ -303,15 +324,7 @@ html[lang="ar"] .hererow{font-family:var(--ar);font-size:11px}
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* ---------------- manual entry ---------------- */
-.manual{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
-.manual summary{padding:14px 17px;cursor:pointer;font-size:14px;font-weight:600;display:flex;
-  align-items:baseline;gap:11px;flex-wrap:wrap;list-style:none}
-.manual summary::-webkit-details-marker{display:none}
-.manual summary::before{content:"+";font-family:var(--mono);font-size:15px;color:var(--seal);font-weight:700;width:12px}
-.manual[open] summary::before{content:"\2212"}
-.manual summary .sub2{font-weight:400;font-size:12.5px;color:var(--muted)}
-.manual summary:focus-visible{outline:2px solid var(--seal);outline-offset:-2px;border-radius:var(--r)}
-.mbody{padding:0 17px 17px;border-top:1px solid var(--line-2)}
+#manual{padding:0 16px 16px}
 .mgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;padding-top:15px}
 .mgrid .fld input,.mgrid .fld select{width:100%;padding:8px 10px;border:1px solid var(--line);
   border-radius:var(--r-sm);font-family:var(--mono);font-size:13px;background:var(--card);color:var(--text)}
@@ -329,24 +342,21 @@ html[lang="ar"] .mgrid .fld select{font-family:var(--ar)}
 </style>
 </head>
 <body>
-<div class="mast">
-  <div class="wrap">
-    <div class="mast-row">
-      <div class="brand">
-        <!-- The same tile as the file icon and the browser tab, so all three read as one mark. -->
-        <svg viewBox="0 0 256 256" aria-hidden="true">
+<header class="mast"><div class="wrap mast-row">
+  <div class="brand"><svg viewBox="0 0 256 256" aria-hidden="true">
           <rect width="256" height="256" rx="58" fill="currentColor"/>
           <rect x="1.5" y="1.5" width="253" height="253" rx="56.5" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="3"/>
           <rect x="54" y="60" width="148" height="33" rx="12" fill="#fff"/>
           <rect x="54" y="163" width="66" height="33" rx="12" fill="#fff"/>
           <rect x="136" y="163" width="66" height="33" rx="12" fill="#fff"/>
         </svg>
-        <div>
-          <div class="eyebrow" data-t="eyebrow"></div>
-          <h1 data-t="title"></h1>
-        </div>
-      </div>
-      <div class="mast-tools">
+    <h1 data-t="title"></h1>
+  </div>
+  <div class="mast-tools">
+    <button class="tool-btn" id="rulesBtn" type="button" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
+      <span class="lbl" data-t="s2"></span>
+    </button>
         <button class="tool-btn" id="langBtn" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
             <circle cx="12" cy="12" r="9.2"/><path d="M2.8 12h18.4M12 2.8c2.6 2.7 3.9 5.9 3.9 9.2s-1.3 6.5-3.9 9.2c-2.6-2.7-3.9-5.9-3.9-9.2S9.4 5.5 12 2.8z"/>
@@ -363,57 +373,40 @@ html[lang="ar"] .mgrid .fld select{font-family:var(--ar)}
           </svg>
           <span class="lbl" id="themeLabel">Dark</span>
         </button>
-      </div>
-    </div>
-    <p data-t="lede"></p>
   </div>
-</div>
+</div></header>
 
-<div class="proof idle" id="proof">
-  <!-- The seal lands only when all three totals agree. -->
-  <svg class="stamp" viewBox="0 0 120 120" aria-hidden="true">
-    <circle cx="60" cy="60" r="55" fill="none" stroke="currentColor" stroke-width="3"/>
-    <circle cx="60" cy="60" r="47" fill="none" stroke="currentColor" stroke-width="1.4"/>
-    <path d="M40 61.5l13.5 13.5L81 47.5" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M32 88h56" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
-  </svg>
-  <div class="wrap">
-    <div class="proof-eq">
-      <div class="term">
-        <div class="lab" data-t="tIn"></div>
-        <div class="val n" id="t-in">0.00</div>
-        <div class="sub" id="s-in"></div>
-      </div>
-      <div class="op" aria-hidden="true">=</div>
-      <div class="term">
-        <div class="lab" data-t="tBank"></div>
-        <div class="val n" id="t-bank">0.00</div>
-        <div class="sub" id="s-bank"></div>
-      </div>
-      <div class="op" aria-hidden="true">=</div>
-      <div class="term">
-        <div class="lab" data-t="tBd"></div>
-        <div class="val n" id="t-bd">0.00</div>
-        <div class="sub" id="s-bd"></div>
-      </div>
-    </div>
-    <div class="verdict"><span class="dot"></span><span class="msg" id="verdict"></span></div>
+<div class="proof idle" id="proof"><div class="wrap">
+  <div class="proof-eq">
+    <div class="term"><div class="lab" data-t="tIn"></div><div class="val n" id="t-in">0.00</div><div class="sub" id="s-in"></div></div>
+    <div class="op" aria-hidden="true">=</div>
+    <div class="term"><div class="lab" data-t="tBank"></div><div class="val n" id="t-bank">0.00</div><div class="sub" id="s-bank"></div></div>
+    <div class="op" aria-hidden="true">=</div>
+    <div class="term"><div class="lab" data-t="tBd"></div><div class="val n" id="t-bd">0.00</div><div class="sub" id="s-bd"></div></div>
   </div>
-</div>
+  <div class="verdict" role="status"><span class="dot"></span><span class="msg" id="verdict"></span></div>
+</div></div>
 
-<div class="wrap">
-
-  <section class="step">
-    <div class="step-head">
-      <span class="step-num">01</span><h2 data-t="s1"></h2>
-      <span class="hint" data-t="s1hint"></span>
-    </div>
+<main class="wrap">
+  <div class="top">
     <div id="drop"></div>
     <input type="file" id="picker" accept=".xlsx,.xls" multiple>
+    <div class="card now">
+      <div class="now-f">
+        <div><label for="tdate" data-t="fDate"></label><input type="date" id="tdate"></div>
+        <div><label for="batch" data-t="fBatch"></label><input type="number" id="batch" value="1" min="1" max="99" step="1" inputmode="numeric"></div>
+        <div><label for="agent" data-t="agent"></label><input type="text" id="agent" value="jimy"></div>
+        <div><label for="tr-comment" data-t="trComment"></label><input type="text" id="tr-comment" autocomplete="off"></div>
+      </div>
+      <div class="now-b">
+        <button class="dl ghost" type="button" id="rs-open" data-t="rsOpen"></button>
+        <button class="dl ghost" type="button" id="m-open" data-t="mfOpen" aria-expanded="false" aria-controls="manual"></button>
+        <button class="dl ghost" type="button" id="new-batch" data-t="newBatch" hidden></button>
+      </div>
+    </div>
+  </div>
 
-    <details class="manual" id="manual">
-      <summary><span data-t="mfTitle"></span><span class="sub2" data-t="mfHint"></span></summary>
-      <div class="mbody">
+  <div class="card" id="manual" hidden>
         <div class="mgrid">
           <div class="fld">
             <label class="top" for="m-kind" data-t="mfKind"></label>
@@ -453,21 +446,73 @@ html[lang="ar"] .mgrid .fld select{font-family:var(--ar)}
         </div>
         <div class="merr" id="m-error" style="display:none"></div>
         <div id="manual-list"></div>
-      </div>
-    </details>
+  </div>
+
+  <div class="rs-bar" id="rs-bar" hidden>
+    <b data-t="rsOnly"></b><span class="rs-items" id="rs-items"></span>
+    <button class="act" type="button" id="rs-more" data-t="rsMore"></button>
+    <button class="act" type="button" id="rs-stop" data-t="rsStop"></button>
+  </div>
+
+  <div class="out4">
+    <section class="card out"><h2 data-t="s4"></h2><span class="fn" id="fn-bank" dir="ltr">—</span>
+      <button class="dl" type="button" id="dl-bank" data-t="dlBank" disabled></button></section>
+    <section class="card out"><h2 data-t="s5"></h2><span class="fn" id="fn-bd" dir="ltr">—</span>
+      <button class="dl" type="button" id="dl-bd" data-t="dlBd" disabled></button></section>
+    <section class="card out wide"><h2><span data-t="trTo"></span><button class="tr-link" type="button" id="tr-edit" data-t="trChange"></button></h2>
+      <span class="fn" id="tr-sheet">—</span>
+      <button class="dl" type="button" id="tr-send" disabled></button></section>
+    <section class="card out wide"><h2><span data-t="curT"></span><span class="st not" id="cur-st"></span></h2>
+      <span class="fn" id="cur-info">—</span>
+      <div class="two"><button class="dl" type="button" id="cur-yes" data-t="stTransferred" disabled></button>
+        <button class="dl ghost" type="button" id="cur-no" data-t="stNot" disabled></button></div></section>
+  </div>
+
+  <div class="card tr-cfg" id="tr-cfg" hidden>
+        <span class="mini" style="flex:1 1 320px"><label for="tr-url" data-t="trUrl"></label>
+          <input type="text" id="tr-url" style="flex:1" placeholder="https://docs.google.com/spreadsheets/d/…"></span>
+        <span class="mini"><label for="tr-tab" data-t="trTab"></label>
+          <input type="text" id="tr-tab" size="22"></span>
+        <span class="mini chk-inline"><input type="checkbox" id="tr-auto"><label for="tr-auto" data-t="trAuto"></label></span>
+        <button class="dl" type="button" id="tr-save" data-t="trSave"></button>
+  </div>
+  <div class="card tr-status" id="tr-status" role="status" aria-live="polite"></div>
+
+  <div id="checks"></div>
+
+  <section class="card">
+    <div class="tabs" role="tablist" id="tabs">
+      <button type="button" role="tab" id="tab-bank" data-p="bank"><span data-t="s4"></span><span class="c" id="c-bank"></span></button>
+      <button type="button" role="tab" id="tab-bd" data-p="bd"><span data-t="s5"></span><span class="c" id="c-bd"></span></button>
+      <button type="button" role="tab" id="tab-log" data-p="log"><span data-t="s6"></span><span class="c" id="c-log"></span></button>
+      <button type="button" role="tab" id="tab-ledger" data-p="ledger"><span data-t="s7"></span><span class="c" id="c-ledger"></span></button>
+    </div>
+    <div class="pane" role="tabpanel" id="pane-bank" aria-labelledby="tab-bank"><div id="prev-bank"></div></div>
+    <div class="pane" role="tabpanel" id="pane-bd" aria-labelledby="tab-bd"><div id="prev-bd"></div></div>
+    <div class="pane" role="tabpanel" id="pane-log" aria-labelledby="tab-log">
+      <div class="pane-h"><span id="fn-log">—</span><span class="sp"></span>
+        <span class="mini"><label for="datefmt" data-t="dateAs"></label>
+          <select id="datefmt"><option value="mdy">MM/DD/YYYY</option><option value="dmy">DD/MM/YYYY</option><option value="iso">YYYY-MM-DD</option></select></span>
+        <span class="mini chk-inline"><input type="checkbox" id="loghdr"><label for="loghdr" data-t="headerRow"></label></span>
+        <button class="act" type="button" id="copy-log" data-t="copyLog" disabled></button></div>
+      <div id="prev-log"></div>
+    </div>
+    <div class="pane" role="tabpanel" id="pane-ledger" aria-labelledby="tab-ledger">
+      <div class="pane-h"><span data-t="ledgerNote"></span><span class="sp"></span>
+        <button class="act" type="button" id="ledger-load" data-t="ledgerLoadFile"></button>
+        <button class="act" type="button" id="ledger-save" data-t="ledgerSaveFile"></button>
+        <input type="file" id="ledger-file" accept=".json" hidden></div>
+      <div id="prev-ledger"></div>
+    </div>
   </section>
+</main>
 
-  <section class="step">
-    <div class="step-head"><span class="step-num">02</span><h2 data-t="s2"></h2></div>
-    <div class="card pad">
-
-      <div class="setgroup">
-        <span class="gl" data-t="gBank"></span>
-        <div class="settings">
+<dialog id="rules" aria-labelledby="rules-t">
+  <div class="dlg-h"><h2 id="rules-t" data-t="s2"></h2><button class="xb" type="button" id="rules-x" data-ta="close">×</button></div>
+  <div class="dlg-b"><div class="settings">
           <div class="fld">
             <label class="top" for="cap" data-t="fCap"></label>
             <input type="text" id="cap" value="3,000,000.00">
-            <div class="note" data-t="fCapNote"></div>
           </div>
           <div class="fld">
             <label class="top" for="splitmode" data-t="fSplit"></label>
@@ -476,7 +521,6 @@ html[lang="ar"] .mgrid .fld select{font-family:var(--ar)}
               <option value="fill" data-t="fSplitFill"></option>
             </select>
             <span class="eg n" id="eg-split"></span>
-            <div class="note" data-t="fSplitNote"></div>
           </div>
           <div class="fld">
             <label class="top" for="routing" data-t="fRouting"></label>
@@ -485,7 +529,6 @@ html[lang="ar"] .mgrid .fld select{font-family:var(--ar)}
               <option value="swift" data-t="fRoutingSwift"></option>
               <option value="both" data-t="fRoutingBoth"></option>
             </select>
-            <div class="note" data-t="fRoutingNote"></div>
             <div class="opt">
               <input type="checkbox" id="banklist" checked>
               <label for="banklist" data-t="fBankList"></label>
@@ -494,10 +537,8 @@ html[lang="ar"] .mgrid .fld select{font-family:var(--ar)}
           <div class="fld">
             <label class="top" for="wcap" data-t="fWCap"></label>
             <input type="text" id="wcap" value="3,000,000.00">
-            <div class="note" data-t="fWCapNote"></div>
             <label class="top sub" for="wswift" data-t="fWSwift"></label>
             <input type="text" id="wswift" value="MDIGEGCX">
-            <div class="note" data-t="fWSwiftNote"></div>
           </div>
           <div class="fld">
             <label class="top" for="grouping" data-t="fGroup"></label>
@@ -505,143 +546,37 @@ html[lang="ar"] .mgrid .fld select{font-family:var(--ar)}
               <option value="account" data-t="fGroupAccount"></option>
               <option value="mid" data-t="fGroupMid"></option>
             </select>
-            <div class="note" data-t="fGroupNote"></div>
           </div>
           <div class="fld">
             <label class="top" for="reason" data-t="fReason"></label>
             <input type="text" id="reason" value="IPN">
-            <div class="note" data-t="fReasonNote"></div>
           </div>
-        </div>
-      </div>
+        </div></div>
+</dialog>
 
-      <div class="setgroup">
-        <span class="gl" data-t="gName"></span>
-        <div class="settings">
-          <div class="fld">
-            <label class="top" for="tdate" data-t="fDate"></label>
-            <input type="date" id="tdate">
-            <div class="note" data-t="fDateNote"></div>
-          </div>
-          <div class="fld">
-            <label class="top" for="batch" data-t="fBatch"></label>
-            <input type="number" id="batch" value="1" min="1" max="20" step="1">
-            <div class="note" data-t="fBatchNote"></div>
-          </div>
-        </div>
-      </div>
-
+<dialog id="rs" aria-labelledby="rs-t">
+  <div class="dlg-h"><h2 id="rs-t" data-t="rsOpen"></h2><button class="xb" type="button" id="rs-x" data-ta="close">×</button></div>
+  <div class="dlg-b" id="rs-find">
+    <input type="search" id="rs-q" autocomplete="off" data-tp="rsQ">
+    <div class="rs-list" id="rs-list"></div>
+  </div>
+  <form class="dlg-b" id="rs-form" hidden>
+    <div id="rs-sel"></div>
+    <div class="rs-why" role="radiogroup" data-ta="rsWhy">
+      <label><input type="radio" name="rs-why" value="Rejected"><span data-t="rsRejected"></span></label>
+      <label><input type="radio" name="rs-why" value="Returned"><span data-t="rsReturned"></span></label>
     </div>
-  </section>
-
-  <section class="step">
-    <div class="step-head"><span class="step-num">03</span><h2 data-t="s3"></h2>
-      <span class="hint" data-t="s3hint"></span></div>
-    <div id="checks"></div>
-  </section>
-
-  <section class="step">
-    <div class="step-head"><span class="step-num">04</span><h2 data-t="s4"></h2>
-      <span class="hint" data-t="s4hint"></span></div>
-    <div class="card">
-      <div class="sect-head">
-        <h3>Instant Bulk Payment</h3>
-        <span class="fn" id="fn-bank">—</span>
-        <span class="sp"></span>
-        <button class="dl" id="dl-bank" data-t="dlBank" disabled></button>
-      </div>
-      <div id="prev-bank"></div>
+    <div class="settings">
+      <div class="fld"><label class="top" for="rs-name" data-t="mfName"></label><input type="text" id="rs-name" autocomplete="off"></div>
+      <div class="fld"><label class="top" for="rs-acct" data-t="mfDest"></label><input type="text" id="rs-acct" dir="ltr" autocomplete="off"></div>
+      <div class="fld" id="rs-bankw"><label class="top" for="rs-bank" data-t="mfBank"></label><select id="rs-bank"></select></div>
     </div>
-  </section>
-
-  <section class="step">
-    <div class="step-head"><span class="step-num">05</span><h2 data-t="s5"></h2></div>
-    <div class="card">
-      <div class="sect-head">
-        <h3 data-t="s5t"></h3>
-        <span class="fn" id="fn-bd">—</span>
-        <span class="sp"></span>
-        <button class="dl" id="dl-bd" data-t="dlBd" disabled></button>
-      </div>
-      <div id="prev-bd"></div>
-    </div>
-  </section>
-
-  <section class="step">
-    <div class="step-head"><span class="step-num">06</span><h2 data-t="s6"></h2>
-      <span class="hint" data-t="s6hint"></span></div>
-    <div class="card">
-      <div class="sect-head">
-        <h3 data-t="s6t"></h3>
-        <span class="fn" id="fn-log">—</span>
-        <span class="sp"></span>
-        <div class="logset">
-          <span class="mini"><label for="agent" data-t="agent"></label>
-            <input type="text" id="agent" value="jimy" size="8"></span>
-          <span class="mini"><label for="datefmt" data-t="dateAs"></label>
-            <select id="datefmt">
-              <option value="mdy">MM/DD/YYYY</option>
-              <option value="dmy">DD/MM/YYYY</option>
-              <option value="iso">YYYY-MM-DD</option>
-            </select></span>
-          <span class="mini chk-inline">
-            <input type="checkbox" id="loghdr">
-            <label for="loghdr" data-t="headerRow"></label></span>
-        </div>
-        <button class="dl" id="copy-log" data-t="copyLog" disabled></button>
-      </div>
-      <div class="tr-bar">
-        <span class="mini"><span class="tr-lbl" data-t="trTo"></span>
-          <b class="tr-sheet" id="tr-sheet">—</b>
-          <button class="tr-link" type="button" id="tr-edit" data-t="trChange"></button></span>
-        <span class="mini"><label for="tr-comment" data-t="trComment"></label>
-          <input type="text" id="tr-comment" size="14" autocomplete="off"></span>
-        <span class="sp"></span>
-        <button class="dl" type="button" id="tr-send" disabled></button>
-      </div>
-      <div class="tr-cfg" id="tr-cfg" hidden>
-        <span class="mini" style="flex:1 1 320px"><label for="tr-url" data-t="trUrl"></label>
-          <input type="text" id="tr-url" style="flex:1" placeholder="https://docs.google.com/spreadsheets/d/…"></span>
-        <span class="mini"><label for="tr-tab" data-t="trTab"></label>
-          <input type="text" id="tr-tab" size="22"></span>
-        <span class="mini chk-inline"><input type="checkbox" id="tr-auto"><label for="tr-auto" data-t="trAuto"></label></span>
-        <button class="dl" type="button" id="tr-save" data-t="trSave"></button>
-      </div>
-      <div class="tr-status" id="tr-status" role="status" aria-live="polite"></div>
-      <div id="prev-log"></div>
-    </div>
-  </section>
-
-  <section class="step">
-    <div class="step-head"><span class="step-num">07</span><h2 data-t="s7"></h2>
-      <span class="hint" data-t="s7hint"></span></div>
-    <div class="card">
-      <div class="sect-head">
-        <h3 data-t="s7t"></h3>
-        <span class="fn" id="fn-ledger">—</span>
-        <span class="sp"></span>
-        <button class="dl ghost" id="ledger-load" data-t="ledgerLoadFile"></button>
-        <button class="dl ghost" id="ledger-save" data-t="ledgerSaveFile"></button>
-        <input type="file" id="ledger-file" accept=".json" hidden>
-      </div>
-      <div id="prev-ledger"></div>
-      <div class="ledger-note" data-t="ledgerNote"></div>
-    </div>
-  </section>
-
-  <footer>
-    <p data-th="fRead"></p>
-    <p data-th="fMoney"></p>
-    <p data-th="fLayout"></p>
-    <p data-th="fRouteDoc"></p>
-    <p data-th="fWalletDoc"></p>
-    <p data-th="fStops"></p>
-    <p data-th="fManualDoc"></p>
-    <p data-th="fLedger"></p>
-    <p data-th="fLog"></p>
-    <p data-th="fPrivacy"></p>
-  </footer>
-</div>
+    <div class="rs-note" id="rs-warn" hidden></div>
+    <div class="merr" id="rs-err" role="alert" hidden></div>
+    <div class="now-b"><button class="dl" type="submit" id="rs-add" data-t="rsAdd"></button>
+      <button class="dl ghost" type="button" id="rs-back" data-t="rsBack"></button></div>
+  </form>
+</dialog>
 
 
 <link rel="stylesheet" href="../upload.css">
@@ -649,6 +584,7 @@ html[lang="ar"] .mgrid .fld select{font-family:var(--ar)}
 <script src="../upload.js"></script>
 <script src="../db.js"></script>
 <script src="js/app.js"></script>
+<script src="js/resend.js"></script>
 <script src="js/tracker.js"></script>
 
 <a href="../tools/" id="suiteNav" title="كل أدوات العمليات المالية" style="position:fixed;left:14px;bottom:14px;z-index:2147483000;display:inline-flex;align-items:center;gap:7px;background:#17222E;color:#fff;text-decoration:none;font:500 12px/1 'IBM Plex Sans',system-ui,sans-serif;padding:9px 13px;border-radius:999px;box-shadow:0 3px 14px -5px rgba(0,0,0,.55);opacity:.84"><svg width="11" height="11" viewBox="0 0 12 12" fill="#fff" aria-hidden="true"><rect width="5" height="5" rx="1"/><rect x="7" width="5" height="5" rx="1"/><rect y="7" width="5" height="5" rx="1"/><rect x="7" y="7" width="5" height="5" rx="1"/></svg>كل الأدوات</a>
