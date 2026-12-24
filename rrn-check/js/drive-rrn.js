@@ -72,7 +72,7 @@
       var ix = f.ix, noRaw = false;
       try { await putRaw(c, f.file.name, f.rows); } catch (e) { console.warn('raw not kept', f.file.name, e); noRaw = true; }
       await putIx(c, f.file.name, ix);
-      DB[c].files[f.file.name] = fmeta(ix, f.hdr, f.rows.length, noRaw);
+      DB[c].files[f.file.name] = Object.assign(fmeta(ix, f.hdr, f.rows.length, noRaw), { at: Date.now() });
       names.push(f.file.name);
     }
     if (!names.length) return 0;
