@@ -172,7 +172,7 @@
       '--k-bg': ['#F4F6F5', '#0D1512'], '--k-surface': SF, '--k-surface-2': SF2, '--k-surface-3': ['#EBEFED', '#1F2D26'], '--k-line': LN, '--k-line-strong': LN2 },
     recondesk: { '--brand': ACC, '--brand-soft': SOFT, '--brand-ink': INK, '--focus': INK, '--ground': BG, '--surface': SF, '--surface-2': SF2, '--surface-3': SF3, '--line': LN, '--line-strong': LN2 },
     'wallet-reconciliation': { '--accent': ACC, '--accent-soft': SOFT, '--accent-ink': INK, '--bg': BG, '--surface': SF, '--surface-2': SF2, '--surface-3': SF3, '--line': LN, '--line-soft': HR },
-    'rrn-check': { '--focus': ACC, '--paper': BG, '--card': SF, '--sunk': SF2, '--rule': LN, '--hair': HR },
+    'rrn-check': { '--focus': ACC, '--go': ACC, '--go2': ['#075C42', '#5AD3A6'], '--ongo': ON, '--soft': SOFT, '--rail': ['#0A2F24', '#0A2019'], '--paper': BG, '--card': SF, '--sunk': SF2, '--rule': LN, '--hair': HR },
     midlink: { '--brand': ['#075C42', '#0F6E50'], '--brand2': ['#0C7A58', '#13875F'], '--glow': LIT, '--bg': BG, '--panel': SF, '--panel2': SF2, '--line': LN, '--line2': LN2 },
     'ipn-splitter': { '--seal': ACC, '--seal-ink': INK, '--seal-wash': SOFT, '--seal-lit': LIT, '--ink': ['#13201B', '#0A110E'], '--ink-2': ['#1C2E27', '#0E1814'], '--ink-3': ['#264038', '#16231D'], '--hair': ['#35463E', '#243129'],
       '--paper': ['#F1F4F2', '#080E0B'], '--card': ['#FFFFFF', '#111A16'], '--sunk': ['#F7F9F8', '#0D1511'], '--line': ['#DBE2DE', '#22302A'], '--line-2': ['#EAEFEC', '#19231E'] },

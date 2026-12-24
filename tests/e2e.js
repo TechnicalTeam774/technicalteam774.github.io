@@ -1132,6 +1132,7 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
       '1550000001,KASHIER*Shop Y,512345******1111,300,297,11/12/2026,12/12/2026,004321,634500000001,77,KA01\n' +
       '1550000002,KASHIER*Shop Q,422222******2222,120,118,11/12/2026,12/12/2026,555555,634500000002,77,KA02\n';
     await rc.setInputFiles('#iA', { name: 'Tool BM POS 12-12-2026.csv', mimeType: 'text/csv', buffer: Buffer.from(msh) });
+    await rc.click('#bSearch');
     check('Flags Check has the statement search', await until(async () => await rc.isVisible('#sqGo') && Object.keys(await rc.evaluate(() => DB.pos.files)).length === 1));
     await rc.fill('#sqRrn', '634500000001'); await rc.click('#sqGo');
     check('RRN finds the statement row', await until(async () => /Found 1 row/.test(await rc.textContent('#sqMsg'))), await rc.textContent('#sqMsg'));
@@ -1172,6 +1173,41 @@ async function until(fn, ms) { const end = Date.now() + (ms || 8000); while (Dat
     await rc.selectOption('#seenf', 'new');
     check('“New this upload only” then hides them all', await until(async () => /No flag matches/.test(await rc.textContent('#tb'))));
     await rc.selectOption('#seenf', 'all');
+    /* the filters: tiles, chips, amounts, dates, age, sorting, and a download of just the rows shown */
+    const rowsN = () => rc.$$eval('#tb tr:not(.none)', (x) => x.length), tb = () => rc.textContent('#tb');
+    await rc.click('#bands [data-st="ok"]');
+    check('the Already settled tile shows only settled rows', (await rowsN()) === 1 && /K-78/.test(await tb()), await tb());
+    check('…the other tiles still count what they would show', /All flags2/.test(await rc.textContent('#bands')), await rc.textContent('#bands'));
+    {
+      const [dl] = await Promise.all([rc.waitForEvent('download'), rc.click('#dlShown')]);
+      const X = require('../rrn-check/vendor/xlsx.full.min.js'), wb = X.read(fs.readFileSync(await dl.path()), { type: 'buffer' }), aoa = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
+      check('Download shown rows: one tab, the file\u2019s own columns, only that row', wb.SheetNames.length === 1 && aoa.length === 2 && aoa[0].join() === 'Transaction ID,Date,Amount,Card Number,Store Name,Merchant Number,Channel' && aoa[1][0] === 'K-78', aoa);
+    }
+    await rc.click('#bands [data-st="ok"]');
+    check('a second click on the tile shows everything again', (await rowsN()) === 2);
+    await rc.fill('#minAmt', '300'); await rc.fill('#maxAmt', '500');
+    check('min and max amount narrow it, the edges included', (await rowsN()) === 1 && /K-78/.test(await tb()), await tb());
+    await rc.click('#active [data-k="maxAmt"]');
+    check('a chip removes just its own filter', (await rowsN()) === 2 && (await rc.inputValue('#minAmt')) === '300' && (await rc.inputValue('#maxAmt')) === '');
+    await rc.click('#bClear');
+    await rc.selectOption('#mfilt', 'custom'); await rc.fill('#dFrom', '2026-12-12');
+    check('dates: from the day after shows nothing', (await rowsN()) === 0);
+    await rc.fill('#dFrom', '2026-12-11'); await rc.fill('#dTo', '2026-12-11');
+    check('…and the day itself shows both', (await rowsN()) === 2);
+    await rc.evaluate(() => { window.__was = RES; return run(); });
+    check('a re-check of the same flags keeps the filters in use', (await rc.inputValue('#dFrom')) === '2026-12-11' && (await rc.inputValue('#mfilt')) === 'custom' && (await rc.evaluate(() => RES !== window.__was)));
+    await rc.click('#bClear');
+    check('Clear all empties every filter', await rc.evaluate(() => chips().length === 0 && document.getElementById('dates').hidden));
+    await rc.click('th[data-s="a"] button');
+    check('Amount sorts largest first', /^[\s\S]*K-79[\s\S]*K-78/.test(await tb()) && (await rc.getAttribute('th[data-s="a"]', 'aria-sort')) === 'descending');
+    await rc.click('th[data-s="a"] button');
+    check('…then smallest first', /K-78[\s\S]*K-79/.test(await tb()));
+    await rc.click('th[data-s="a"] button');
+    check('…then the file\u2019s own order', (await rc.getAttribute('th[data-s="a"]', 'aria-sort')) === 'none');
+    await rc.fill('#q', '999.00'); await rc.fill('#q', 'k-79');
+    check('search finds a transaction ID', await until(async () => (await rowsN()) === 1 && /K-79/.test(await tb())), await tb());
+    await rc.click('#bClear');
+    check('the tiles add up to the whole file', await rc.evaluate(() => { const t = tally(RES); return t.bad[0] + t.ok[0] + t.unk[0] === FL[ch].rows.length && Math.abs(t.bad[1] + t.ok[1] + t.unk[1] - t.a) < 0.005; }));
     await rc.click('#chsum .chc[data-ch="ecom"]');
     check('the Online card opens the Online tab with its 2 rows', await until(async () => (await rc.getAttribute('.tab[data-ch="ecom"]', 'class')).includes('on') && (await rc.$$('#tb tr')).length === 2 && /Web A/.test(await rc.textContent('#tb'))), await rc.textContent('#tb'));
     check('no script errors in Flags Check', rc.errors.length === 0, rc.errors);
