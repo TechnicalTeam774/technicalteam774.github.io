@@ -202,7 +202,7 @@ function viewReconcile(el,R,sum){
   function paint(){
     if(!document.getElementById('rcOut')) return;                 /* another page was opened meanwhile */
     SLOT.ms.paint(RC.ms? [{ id:1, name:RC.ms.name, size:RC.ms.file.size, file:RC.ms.file, note:RC.ms.rows+' '+t('rc_txns')+' · '+RC.ms.dates.length+' '+t('rc_sdates') }] : []);
-    SLOT.bk.paint(RC.bank? [{ id:1, name:RC.bank.name, size:RC._bankSrc.size, file:RC._bankSrc, note:(RC.bank.info['Account Number']||'')+' · '+RC.bank.total+' '+t('rc_txns') }] : []);
+    SLOT.bk.paint(RC.bank? [{ id:1, name:RC.bank.name, size:RC._bankSrc.size, file:RC._bankSrc, note:[RC.bank.info['Account Number'],RC.bank.total+' '+t('rc_txns')].filter(Boolean).join(' · ') }] : []);
     document.getElementById('rcOut').innerHTML = RC.err? errCard(RC.err) : (RC.match? resultHTML() : hintCard());
     bindResult();
   }

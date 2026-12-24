@@ -503,6 +503,7 @@
     if (!file.size) throw err('empty', MSG.empty);
     var h = await bytes(file, 0, 4), as = opts.as, sjs = as === 'aoa' || as === 'aoan', sig = '', enc = 'utf-8', res;
     var zip = h[0] === 0x50 && h[1] === 0x4B, old = h[0] === 0xD0 && h[1] === 0xCF;
+    if (/^(%PDF|\x89PNG|\xFF\xD8\xFF|GIF8|Rar!)/.test(String.fromCharCode.apply(null, h))) throw err('format', MSG.format);   /* a PDF or a picture under a sheet's name */
     if (as === 'text' && !opts.max) {                      /* the file's fingerprint, and the letters it is written in */
       var hs = hashed(), check = zip || old ? null : new TextDecoder('utf-8', { fatal: true });
       for (var off = 0; off < file.size; off += SLICE * 4) {

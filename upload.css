@@ -2,8 +2,9 @@
    upload.css: the look of adding files, the same in every tool.
    A tool with its own palette maps the --up-* names to its variables;
    the defaults are kit.css.
+   :where() lets the tool win whatever the order of the files.
    ===================================================================== */
-:root{
+:where(:root){
   --up-surface:var(--k-surface,#fff); --up-soft:var(--k-surface-2,#F7F9F8);
   --up-line:var(--k-line,#DBE2DE); --up-line-2:var(--k-line-strong,#C3CDC8);
   --up-ink:var(--k-ink,#13201B); --up-dim:var(--k-ink-dim,#4A5952);
