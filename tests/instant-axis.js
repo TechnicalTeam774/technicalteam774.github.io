@@ -152,6 +152,12 @@ const R3 = { ri: ['MID-28452-972', 'SNG Hosting', 4, 4514.21, 4371.29, 43.71, 20
       G.rows[5][8] = 1; await page.click('#prev-bank .act.ded >> nth=1'); await page.fill('#ded-amt', '5'); await page.press('#ded-amt', 'Enter'); await page.click('#tr-send');
       check('a row someone changed is left alone, and it says so', await until(async () => /Correct it by hand/.test(await page.textContent('#tr-status'))) && G.rows[5][8] === 1, await page.textContent('#tr-status'));
 
+      // an amount typed in the bank file never reaches the tracker
+      G.rows[5][8] = 420502.35; G.edits = null; const before = JSON.stringify(G.rows);
+      await page.click('#prev-bank .act.ded.on'); await page.click('#ded-drop');
+      await page.fill('#prev-bank .amt >> nth=0', '5,000'); await page.press('#prev-bank .amt >> nth=0', 'Enter'); await page.waitForTimeout(300);
+      check('a typed amount changes the bank file, not the tracker', await page.evaluate(() => state.bank[0].amountP) === 500000 && await page.isDisabled('#tr-send') && JSON.stringify(G.rows) === before && !G.edits, await page.textContent('#tr-send'));
+
       // remove and upload the same file again → its rows go again
       G.rows.splice(3, 1); let n0 = G.rows.length;
       await page.click('#filelist .up-x'); await page.setInputFiles('#picker', f1);

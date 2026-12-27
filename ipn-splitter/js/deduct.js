@@ -12,7 +12,9 @@ window.Deduct=(function(){
 /* MID -> {p, why}. A resend has its own, so the files waiting behind it keep theirs. */
 const now=()=>state.resend.length ? state.dedResend : state.ded;
 const totalOf=(rows,mid)=>rows.reduce((s,r)=>r.mid===mid?s+Math.max(0,r.amountP):s,0);
-const loaded=()=>allSources().flatMap(f=>f.rows);
+const loaded=()=>Amounts.apply(allSources().flatMap(f=>f.rows));
+/* The uploaded size decides who carries a deduction, so typing an amount never moves it. */
+const size=r=>r.loadP===undefined ? r.amountP : r.loadP;
 
 /* A deduction ends with the MID it was made for: it never waits for a later file. */
 function tidy(rows){
@@ -27,7 +29,7 @@ function apply(rows){
   const d=now(), out=rows.map(r=>({...r, src:r.src||r, dedP:0, dedWhy:""}));
   for(const m in d){
     let left=d[m].p;
-    for(const r of out.filter(x=>x.mid===m && x.amountP>0).sort((a,b)=>b.amountP-a.amountP)){
+    for(const r of out.filter(x=>x.mid===m && x.amountP>0).sort((a,b)=>size(b)-size(a))){
       const cut=Math.min(left,r.amountP);
       if(!cut) break;
       r.amountP-=cut; r.dedP=cut; r.dedWhy=d[m].why; left-=cut;
