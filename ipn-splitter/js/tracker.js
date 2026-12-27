@@ -3,8 +3,10 @@
    When settlement files are uploaded, the same rows the daily log shows
    (MID … Transferred amount) are appended to the team's Google tracker,
    with Date, Agent, Comment (Weekend on Friday/Saturday) and the email of
-   who pressed. A row already in the tracker (same MID, count, amount and
-   transferred amount) is never added twice — whoever added it, wherever.
+   who pressed. Every row of every uploaded file is added, also when the same
+   row is there from before: what goes in the tracker is the person's call.
+   A row is sent once per upload. A deduction made after that corrects the
+   row this page added: Transferred amount and Comment, nothing else.
    Loads after js/app.js and uses its globals: state, el, esc, P, logRows,
    LANG, rebuild.
    ============================================================ */
@@ -12,7 +14,6 @@
 "use strict";
 
 const CFG_KEY  = "ipn.tracker.v1";              // {sheetId, tab, auto}
-const SENT_KEY = "ipn.tracker.sent.v1";         // rowKey -> {at, by}
 const AGENT_KEY= "ipn.tracker.agent";
 const TOK_KEY  = "ipn.gtok";                    // sessionStorage only
 const PORTAL_TOK = "kfo.portal.tok";
@@ -108,7 +109,6 @@ function numOf(v){
 }
 /* A request is the MID, its transaction count, its amount and what was transferred. */
 const keyOf = (mid, count, grossP, amountP) => [String(mid).trim().toUpperCase(), count==null||count===""?"":Number(count), grossP, amountP].join("|");
-const rowKey = r => keyOf(r.mid, r.declaredN, r.grossP, r.amountP);
 const plainN = p => Math.round(p)/100;
 
 function sheetRow(r, date, agent, note, by){
@@ -174,11 +174,14 @@ async function api(tok, method, path, body){
 const rng = a1 => encodeURIComponent(`'${cfg.tab.replace(/'/g,"''")}'!${a1}`);
 
 /* ---------------- the send ---------------- */
-/* Rows not sent from this browser yet. */
-function pending(){
-  const sent=lsGet(SENT_KEY,{});
-  return logRows().filter(r=>!sent[rowKey(r)]);
-}
+/* What this page has put in the tracker: loaded row -> {row, net, ded}. A file added
+   again is a new upload, so its rows go again. */
+const sent=new WeakMap();
+const pending = () => logRows().filter(r=>!sent.has(r.src));
+const dedText = r => r.dedP ? ("Deduct "+P.fmt(r.dedP)+(r.dedWhy?" "+r.dedWhy:"")) : "";
+const noteOf = (note,r) => [note,dedText(r)].filter(Boolean).join(" - ");
+/* Rows whose deduction changed after they were sent. */
+const changed = () => logRows().filter(r=>{ const s=sent.get(r.src); return s && (s.net!==r.amountP || s.ded!==dedText(r)); });
 function hasBlockers(){ return state.checks.some(c=>c[0]==="block"||c[0]==="pick"); }
 
 async function send(opts){
@@ -190,8 +193,8 @@ async function send(opts){
     else { say("bad",L("مفيش لينك تراكر محفوظ للفريق. حطه مرة واحدة.","No tracker link is saved for the team. Paste it once.")); openCfg(); }
     return;
   }
-  const rows=pending();
-  if(!rows.length){ say("info",L("كل السطور اتبعتت للتراكر قبل كده.","Every row is already in the tracker.")); return; }
+  const rows=pending(), fix=opts.auto?[]:changed();
+  if(!rows.length && !fix.length){ say("info",L("كل السطور اتبعتت للتراكر قبل كده.","Every row is already in the tracker.")); return; }
   const email=myEmail();
   if(!email){ say("bad",L("ادخل من البوابة الأول عشان نعرف مين اللي داس.","Sign in through the portal first, so the tracker knows who pressed.")); return; }
   const agent=el("agent").value.trim();
@@ -205,78 +208,73 @@ async function send(opts){
 
   busy=true; render(); say("info",L("بيبعت…","Sending…"));
   try{
-    // 1. what is in the tracker already
     const meta=await api(tok,"GET",`${cfg.sheetId}?fields=sheets.properties(sheetId,title)`);
     const sh=(meta.sheets||[]).map(s=>s.properties).find(p=>p.title===cfg.tab);
     if(!sh) throw new Error(L(`مفيش تاب اسمه "${cfg.tab}" في الشيت.`,`No tab called "${cfg.tab}" in the sheet.`));
-    const got=await api(tok,"GET",`${cfg.sheetId}/values/${rng("A1:M")}?valueRenderOption=UNFORMATTED_VALUE`);
-    const vals=got.values||[];
-    const there=new Set();
-    for(let i=1;i<vals.length;i++){
-      const v=vals[i]; if(!v||!v[0]) continue;
-      const g=numOf(v[3]), a=numOf(v[8]);
-      if(isNaN(g)||isNaN(a)) continue;
-      there.add(keyOf(v[0], v[2]===""||v[2]==null?"":numOf(v[2]), money(g), money(a)));
-    }
-
-    // 2. split: new rows vs rows the tracker already has
-    const date=tDate(), note=comment();
-    const fresh=[], skipped=[];
-    const seenNow=new Set();
-    for(const r of rows){
-      const k=rowKey(r);
-      if(there.has(k)) skipped.push(r);
-      else{
-        // two identical requests in this upload are both real requests
-        fresh.push(r); seenNow.add(k);
-      }
-    }
-    const sent=lsGet(SENT_KEY,{});
-    const now=new Date().toISOString();
-    for(const r of skipped) sent[rowKey(r)]={at:now, by:email, already:true};
-
-    if(fresh.length){
-      // 3. the "Uploaded by" header, once
-      const head=vals[0]||[];
-      if(!head[12]) await api(tok,"PUT",`${cfg.sheetId}/values/${rng("M1")}?valueInputOption=RAW`,{values:[[BY_HEADER]]});
-      // 4. append below the last row
-      const res=await api(tok,"POST",`${cfg.sheetId}/values/${rng("A:M")}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
-        {values:fresh.map(r=>sheetRow(r,date,agent,note,email))});
-      // 5. same number formats as the rows above
-      const m=/!([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?/.exec((res.updates&&res.updates.updatedRange)||"");
-      if(m){
-        const r0=Number(m[2])-1, r1=Number(m[4]||m[2]);
-        const fmt=(c0,c1,type,pattern)=>({repeatCell:{range:{sheetId:sh.sheetId,startRowIndex:r0,endRowIndex:r1,startColumnIndex:c0,endColumnIndex:c1},
-          cell:{userEnteredFormat:{numberFormat:{type,pattern}}},fields:"userEnteredFormat.numberFormat"}});
-        await api(tok,"POST",`${cfg.sheetId}:batchUpdate`,{requests:[fmt(3,9,"NUMBER","#,##0.00"),fmt(9,10,"DATE","mm/dd/yyyy")]});
-      }
-      for(const r of fresh) sent[rowKey(r)]={at:now, by:email};
-    }
-    // keep the memory bounded
-    const keys=Object.keys(sent);
-    if(keys.length>4000) keys.sort((a,b)=>String(sent[a].at).localeCompare(String(sent[b].at))).slice(0,keys.length-4000).forEach(k=>delete sent[k]);
-    lsSet(SENT_KEY,sent);
-
-    const sum=fresh.reduce((s,r)=>s+r.amountP,0);
-    let text = fresh.length
-      ? L(`اتضاف ${fresh.length} سطر للتراكر · ${P.fmt(sum)} · ${sheetDate(date)}${note?" · "+note:""}`,
-          `Added ${fresh.length} ${fresh.length===1?"row":"rows"} to the tracker · ${P.fmt(sum)} · ${sheetDate(date)}${note?" · "+note:""}`)
-      : L("مفيش سطور جديدة.","No new rows.");
-    if(skipped.length) text += L(` · ${skipped.length} سطر كان موجود قبل كده ومتضافش تاني (${skipped.map(r=>r.mid).join(", ")})`,
-                                 ` · ${skipped.length} already in the tracker, not added again (${skipped.map(r=>r.mid).join(", ")})`);
-    say(fresh.length?"ok":"info", text);
-    if(fresh.length && window.KFO && KFO.log) KFO.log("Tracker", `${fresh.length} rows · ${P.fmt(sum)} · ${sheetDate(date)}`);
+    const said=[];
+    if(rows.length) said.push(await append(tok,sh,rows,agent,email));
+    if(fix.length) said.push(await correct(tok,fix,email));
+    say("ok",said.join(" · "));
   }catch(e){
     if(e.status===401){ try{ sessionStorage.removeItem(TOK_KEY); }catch(_){} }
     say("bad",e.message);
   }finally{ busy=false; render(); }
 }
 
+async function append(tok,sh,rows,agent,email){
+  const date=tDate(), note=comment();
+  // the "Uploaded by" header, once
+  const head=(await api(tok,"GET",`${cfg.sheetId}/values/${rng("A1:M1")}?valueRenderOption=UNFORMATTED_VALUE`)).values||[];
+  if(!(head[0]||[])[12]) await api(tok,"PUT",`${cfg.sheetId}/values/${rng("M1")}?valueInputOption=RAW`,{values:[[BY_HEADER]]});
+  const res=await api(tok,"POST",`${cfg.sheetId}/values/${rng("A:M")}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+    {values:rows.map(r=>sheetRow(r,date,agent,noteOf(note,r),email))});
+  // They are in: remember it before anything else can fail, or a second press would add them again.
+  const m=/!([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?/.exec((res.updates&&res.updates.updatedRange)||"");
+  rows.forEach((r,i)=>sent.set(r.src,{row:m?Number(m[2])+i:0, net:r.amountP, ded:dedText(r)}));
+  if(m){                                       // same number formats as the rows above
+    const r0=Number(m[2])-1, r1=Number(m[4]||m[2]);
+    const fmt=(c0,c1,type,pattern)=>({repeatCell:{range:{sheetId:sh.sheetId,startRowIndex:r0,endRowIndex:r1,startColumnIndex:c0,endColumnIndex:c1},
+      cell:{userEnteredFormat:{numberFormat:{type,pattern}}},fields:"userEnteredFormat.numberFormat"}});
+    await api(tok,"POST",`${cfg.sheetId}:batchUpdate`,{requests:[fmt(3,9,"NUMBER","#,##0.00"),fmt(9,10,"DATE","mm/dd/yyyy")]});
+  }
+  const sum=rows.reduce((s,r)=>s+r.amountP,0), tail=`${P.fmt(sum)} · ${sheetDate(date)}`;
+  if(window.KFO && KFO.log) KFO.log("Tracker", `${rows.length} rows · ${tail}`);
+  return L(`اتضاف ${rows.length} سطر للتراكر · ${tail}${note?" · "+note:""}`,
+           `Added ${rows.length} ${rows.length===1?"row":"rows"} to the tracker · ${tail}${note?" · "+note:""}`);
+}
+
+/* Correct rows this page added. The row is read again first and must still be ours; if
+   people moved it, it is looked for, and with any doubt nothing is written. */
+async function correct(tok,rows,email){
+  const vals=(await api(tok,"GET",`${cfg.sheetId}/values/${rng("A1:M")}?valueRenderOption=UNFORMATTED_VALUE`)).values||[];
+  const data=[], done=[];
+  for(const r of rows){
+    const s=sent.get(r.src), want=keyOf(r.mid,r.declaredN,r.grossP,s.net);
+    const ours=v=>!!v && keyOf(v[0], v[2]===""||v[2]==null?"":numOf(v[2]), money(numOf(v[3])), money(numOf(v[8])))===want && v[12]===email
+      && (!s.ded || String(v[11]||"").includes(s.ded));
+    let at=s.row;
+    if(!ours(vals[at-1])){
+      const hits=vals.map((v,i)=>ours(v)?i+1:0).filter(Boolean);
+      if(hits.length!==1) throw new Error(L(`سطر ${r.mid} في التراكر اتغيّر أو اتنقل. عدّله بإيدك: ${P.fmt(r.amountP)}.`,`The tracker row of ${r.mid} was changed or moved. Correct it by hand: ${P.fmt(r.amountP)}.`));
+      at=hits[0];
+    }
+    let note=String(vals[at-1][11]||"");
+    if(s.ded) note=note.replace(s.ded,"").replace(/\s*-\s*$/,"").trim();
+    data.push({range:`'${cfg.tab.replace(/'/g,"''")}'!I${at}`,values:[[plainN(r.amountP)]]},
+              {range:`'${cfg.tab.replace(/'/g,"''")}'!L${at}`,values:[[noteOf(note,r)]]});
+    done.push([r,at]);
+  }
+  await api(tok,"POST",`${cfg.sheetId}/values:batchUpdate`,{valueInputOption:"USER_ENTERED",data});
+  for(const [r,at] of done) sent.set(r.src,{row:at, net:r.amountP, ded:dedText(r)});
+  if(window.KFO && KFO.log) KFO.log("Tracker", done.map(([r])=>`${r.mid} → ${P.fmt(r.amountP)} ${dedText(r)}`).join(" | "));
+  return L(`اتعدّل في التراكر: ${done.map(([r])=>r.mid+" "+P.fmt(r.amountP)).join("، ")}`,`Corrected in the tracker: ${done.map(([r])=>r.mid+" "+P.fmt(r.amountP)).join(", ")}`);
+}
+
 /* Called by app.js after files are read. */
 function onUpload(){
   if(!cfg.auto || !cfg.sheetId) { render(); return; }
   if(!pending().length) { render(); return; }
-  if(hasBlockers()){ say("info",L("فيه مشكلة في الملفات (Blocker). صلّحها وبعدين دوس «ابعت للتراكر».","The files have a blocker. Fix it, then press Send to tracker.")); return; }
+  if(hasBlockers()){ say("info",L("فيه ملحوظة حمرا، فمفيش حاجة اتبعتت لوحدها. دوس «ابعت للتراكر» لو عايز كل السطور تتضاف برضو.","Something here needs a look, so nothing was sent by itself. Press Send to tracker to add every row anyway.")); return; }
   send({auto:true});
 }
 
@@ -284,13 +282,14 @@ function onUpload(){
 function say(kind,text){ lastMsg={kind,text}; render(); }
 function render(){
   const box=el("tr-status"); if(!box) return;
-  const n=logRows().length, left=n?pending().length:0;
+  const n=logRows().length, left=n?pending().length:0, fix=n?changed().length:0;
   const btn=el("tr-send");
-  btn.disabled = busy || !left;
-  btn.textContent = busy ? L("بيبعت…","Sending…") : left ? L(`ابعت للتراكر (${left})`,`Send to tracker (${left})`) : L("ابعت للتراكر","Send to tracker");
+  btn.disabled = busy || !(left||fix);
+  btn.textContent = busy ? L("بيبعت…","Sending…") : left ? L(`ابعت للتراكر (${left})`,`Send to tracker (${left})`) : fix ? L(`عدّل في التراكر (${fix})`,`Update tracker (${fix})`) : L("ابعت للتراكر","Send to tracker");
   el("tr-sheet").textContent = cfg.sheetId ? `${cfg.tab}` : L("مفيش شيت متحدد","No sheet set");
   el("tr-comment").placeholder = isWeekend(tDate()) ? "Weekend" : L("للأعياد","for holidays");
   const line = state.resend.length ? {kind:"info", text:L("إعادة التحويل مش بتضيف سطر في التراكر، لأن الطلب متسجل قبل كده.","A resend adds no tracker row: the request is already there.")}
+    : fix && !busy && !(lastMsg && lastMsg.kind==="bad") ? {kind:"info", text:L("السطر اتبعت للتراكر قبل الخصم. دوس «عدّل في التراكر» عشان المبلغ والـ Comment يتظبطوا.","The row went to the tracker before the deduction. Press Update tracker to correct its amount and comment.")}
     : lastMsg ? lastMsg : (n && !left ? {kind:"ok", text:L("سطور الرفعة دي كلها في التراكر.","All rows of this upload are in the tracker.")} : null);
   box.className="card tr-status"+(line?" "+line.kind:"");
   box.textContent=line?line.text:"";
@@ -330,6 +329,6 @@ function init(){
   loadTeamLink();
 }
 
-window.Tracker={onUpload, render, send, left:()=>logRows().length?pending().length:0, clear(){ lastMsg=null; }, _rowKey:rowKey};
+window.Tracker={onUpload, render, send, left:()=>pending().length+changed().length, clear(){ lastMsg=null; }};
 init();
 })();

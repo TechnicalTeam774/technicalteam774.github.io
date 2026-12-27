@@ -24,7 +24,7 @@ let G;
 function freshSheet() {
   G = { calls: [], rows: [HEAD.slice(),
     ['MID-40164-275', 'Beehive', 4, 89000, 87985.4, 439.93, 200, 61.59, 87283.88, 46366, 'omar'],
-    // the same request as row 2 of the test file: must not be added again
+    // the same request as row 2 of the test file: it is added again all the same
     ['MID-51070-981', 'El-Rahaf Instant', 9, 423447, 420502.35, 0, 0, 0, 420502.35, 46367, 'jimy', 'Weeknd']],
     formats: [] };
 }
@@ -46,6 +46,10 @@ function sheetsRoute(route) {
     G.appended = (G.appended || []).concat(body.values);
     G.lastAppendQuery = u.search;
     return ok({ updates: { updatedRange: `'${TAB}'!A${first}:M${G.rows.length}`, updatedRows: body.values.length } });
+  }
+  if (m === 'POST' && p.endsWith('/values:batchUpdate')) {
+    JSON.parse(req.postData()).data.forEach((d) => { const c = /!([A-Z])(\d+)$/.exec(d.range); G.rows[c[2] - 1][c[1].charCodeAt(0) - 65] = d.values[0][0]; (G.edits = G.edits || []).push(c[1] + c[2]); });
+    return ok({});
   }
   if (m === 'POST' && p.endsWith(':batchUpdate')) { G.formats.push(JSON.parse(req.postData())); return ok({}); }
   return route.fulfill({ status: 400, body: '{}' });
@@ -122,7 +126,7 @@ const R3 = { ri: ['MID-28452-972', 'SNG Hosting', 4, 4514.21, 4371.29, 43.71, 20
       await page.setInputFiles('#picker', f1);
       check('rows were appended on upload', await until(() => G.appended && G.appended.length > 0), G.calls);
       const a = G.appended || [];
-      check('only the new row was added, the one already there was skipped', a.length === 1 && a[0][0] === 'MID-37427-597', a);
+      check('every row of the file was added, the one already there too', a.length === 2 && a[0][0] === 'MID-37427-597' && a[1][0] === 'MID-51070-981', a);
       check('row values match the file', JSON.stringify(a[0].slice(0, 9)) === JSON.stringify(['MID-37427-597', 'Women Shoe Club', 2, 10400, 10182.03, 101.82, 200, 14.25, 9865.96]), a[0]);
       check('date mm/dd/yyyy, agent, Weekend on Friday, email', a[0][9] === '12/11/2026' && a[0][10] === 'jimy' && a[0][11] === 'Weekend' && a[0][12] === ME, a[0]);
       check('USER_ENTERED + INSERT_ROWS', /valueInputOption=USER_ENTERED/.test(G.lastAppendQuery) && /INSERT_ROWS/.test(G.lastAppendQuery));
@@ -131,15 +135,30 @@ const R3 = { ri: ['MID-28452-972', 'SNG Hosting', 4, 4514.21, 4371.29, 43.71, 20
       check('number and date formats copied to the new row', fr && fr.length === 2 && fr[0].repeatCell.cell.userEnteredFormat.numberFormat.pattern === '#,##0.00' &&
         fr[1].repeatCell.cell.userEnteredFormat.numberFormat.pattern === 'mm/dd/yyyy' && fr[0].repeatCell.range.startRowIndex === 3 && fr[0].repeatCell.range.sheetId === 1251696992, fr);
       const st = await page.textContent('#tr-status');
-      check('status says 1 added and names the skipped MID', /Added 1 row/.test(st) && /MID-51070-981/.test(st), st);
+      check('status says 2 added and nothing about repeats', /Added 2 rows/.test(st) && !/already/.test(st), st);
       check('send button shows nothing left', await page.isDisabled('#tr-send'));
 
-      // remove and upload the same file again → nothing new
-      const before = G.calls.length;
+      // a deduction after the row was sent corrects that row, and only that row
+      await page.click('#tab-bank'); await page.click('#prev-bank .act.ded >> nth=1');
+      await page.fill('#ded-amt', '20,502.35'); await page.fill('#ded-why', 'owed to us'); await page.press('#ded-amt', 'Enter');
+      check('a deduction after sending asks to correct the tracker', /Update tracker \(1\)/.test(await page.textContent('#tr-send')) && G.rows.length === 5 && !G.edits, await page.textContent('#tr-send'));
+      G.rows.splice(3, 0, ['MID-X', 'someone else', 1, 5, 5, 0, 0, 0, 5, 46367, 'omar', '', 'omar@example.com']);   // a teammate inserts a row above
+      await page.click('#tr-send');
+      check('the row is found though it moved: net amount and comment', await until(() => G.edits) && G.rows[5][0] === 'MID-51070-981' && G.rows[5][8] === 400000 && G.rows[5][11] === 'Weekend - Deduct 20,502.35 owed to us' && G.rows[5][3] === 423447, G.rows[5]);
+      check('nothing else was written', G.edits.join() === 'I6,L6' && G.rows[2][8] === 420502.35, G.edits);
+      check('and nothing is left to send', await until(() => page.isDisabled('#tr-send')));
+      await page.click('#prev-bank .act.ded.on'); await page.click('#ded-drop'); await page.click('#tr-send');
+      check('removing it puts the row back', await until(() => G.rows[5][8] === 420502.35) && G.rows[5][11] === 'Weekend', G.rows[5]);
+      G.rows[5][8] = 1; await page.click('#prev-bank .act.ded >> nth=1'); await page.fill('#ded-amt', '5'); await page.press('#ded-amt', 'Enter'); await page.click('#tr-send');
+      check('a row someone changed is left alone, and it says so', await until(async () => /Correct it by hand/.test(await page.textContent('#tr-status'))) && G.rows[5][8] === 1, await page.textContent('#tr-status'));
+
+      // remove and upload the same file again → its rows go again
+      G.rows.splice(3, 1); let n0 = G.rows.length;
       await page.click('#filelist .up-x'); await page.setInputFiles('#picker', f1);
-      await page.waitForTimeout(700);
-      check('same file again: no call to the sheet at all', G.calls.length === before, G.calls.slice(before));
-      check('tracker still has 4 rows', G.rows.length === 4);
+      check('same file uploaded again: its rows are added again', await until(() => G.rows.length === n0 + 2), G.rows.length);
+      await page.setInputFiles('#picker', f2);
+      check('a file added next sends its own rows only', await until(() => G.rows.length === n0 + 3) && (await page.waitForTimeout(300), G.rows.length === n0 + 3), G.rows.length);
+      n0 = G.rows.length;
 
       // a Thursday with a holiday note, second file, sent by the button
       await page.evaluate(() => { const c = JSON.parse(localStorage.getItem('ipn.tracker.v1')); c.auto = false; localStorage.setItem('ipn.tracker.v1', JSON.stringify(c)); });
@@ -148,23 +167,22 @@ const R3 = { ri: ['MID-28452-972', 'SNG Hosting', 4, 4514.21, 4371.29, 43.71, 20
       await page.fill('#tr-comment', 'weekend EID');
       await page.setInputFiles('#picker', f2);
       await page.waitForTimeout(600);
-      check('auto off: nothing sent on upload', G.rows.length === 4);
+      check('auto off: nothing sent on upload', G.rows.length === n0);
       check('button shows 1 to send', /\(1\)/.test(await page.textContent('#tr-send')));
       await page.click('#tr-send');
-      check('button sends it', await until(() => G.rows.length === 5));
-      const last = G.rows[4];
+      check('button sends it', await until(() => G.rows.length === n0 + 1));
+      const last = G.rows[n0];
       check('Thursday row: typed comment, date 12/10/2026', last[0] === 'MID-28452-972' && last[9] === '12/10/2026' && last[11] === 'weekend EID', last);
       check('no script errors / CSP refusals', page.errs.length === 0 && (await page.evaluate(() => window.__csp.length)) === 0, page.errs.concat(await page.evaluate(() => window.__csp)));
       await ctx.close();
     }
     {
-      // another person's browser: no local memory; the sheet itself stops the repeat
+      // another person's browser: what the sheet already has does not matter there either
       const { ctx, page } = await open(browser, 'ipn-splitter', { ls: CFG });
       await page.fill('#tdate', '2026-12-11'); await page.dispatchEvent('#tdate', 'change');
       const n = G.rows.length;
       await page.setInputFiles('#picker', f1);
-      await until(async () => /already in the tracker/.test(await page.textContent('#tr-status')));
-      check('other browser: rows already in the tracker are not added again', G.rows.length === n, G.rows.slice(n));
+      check('other browser: every row is added', await until(() => G.rows.length === n + 2), G.rows.slice(n));
       await ctx.close();
     }
     {
