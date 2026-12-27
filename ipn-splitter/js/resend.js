@@ -182,7 +182,7 @@ function add(e){
   if(!rec.isWallet && !bank) return err(t("mfBank"));
   const before=lastResend(rec), sameBank=rec.isWallet || bank===matchBank(rec.bank).name;
   settleSource(rec);
-  state.resend.push({...rec, name, account, bank, why, swift:sameBank?rec.swift:"", id:idFor(rec.root,attempt(rec.root)),
+  state.resend.push({...rec, byMid:rec.byMid.map(m=>({...m})), name, account, bank, why, swift:sameBank?rec.swift:"", id:idFor(rec.root,attempt(rec.root)),
     before:before?{when:day(before.seen),why:before.resend,key:before.key}:null});
   el("rs").close(); showTab("bank"); rebuild();
 }
@@ -197,14 +197,14 @@ function remove(i){ takeBack(); state.resend.splice(i,1); rebuild(); }
 function file(){
   const rows=state.resend.flatMap(r=>{
     const lines=r.parts===1 ? r.byMid
-      : [{mid:r.byMid.map(m=>m.mid).join(" / "), store:r.byMid.map(m=>m.store).filter(Boolean).join(" / "), amountP:r.amountP}];
+      : [{mid:r.byMid.map(m=>m.mid).join(" / "), store:r.byMid.map(m=>m.store).filter(Boolean).join(" / "), amountP:r.amountP, src:r}];
     return lines.map(m=>({
       mid:m.mid, store:m.store, amountP:m.amountP, holder:r.name,
       acctRaw:r.isWallet?"":r.account, acct:r.isWallet?"":normKey(r.account),
       bankName:r.bank, abbrev:"", swift:r.isWallet?"":r.swift, payout:r.isWallet?"wallet":"bankAccount",
       isWallet:r.isWallet, wallet:r.isWallet?walletDigits(r.account):"", walletRaw:r.account, walletSwift:r.isWallet?r.swift:"",
       source:label(r), grossP:0, settledP:0, extraP:0, transferP:0, vatP:0, trxP:null, trxN:0, declaredN:null,
-      trxIds:[r.id], tx:r.tx, root:r.root
+      trxIds:[r.id], tx:r.tx, root:r.root, src:m.src||m
     }));
   });
   return {name:state.resend.map(label).join(", "), ok:true, resend:true, rows};

@@ -10,6 +10,9 @@ en:{
   dir:"ltr", other:"العربية", otherLabel:"AR",
   dedOpen:"Deduct from a MID", dedBtn:"Deduct", dedAmt:"Amount to deduct", dedWhy:"Reason (optional)", dedPick:"— choose the MID —",
   dedSave:"Deduct", dedDrop:"Remove the deduction", dedBefore:"Before", dedLeft:"Goes out", dedSub:(p)=>`${p.full} − ${p.ded} deducted`,
+  amtEdit:"Amount. Type to change it", amtUndo:"Back to the uploaded amount", amtBad:(p)=>`"${p.v}" is not an amount above zero, so nothing changed.`, amtSub:(p)=>`${p.full} uploaded`,
+  mAmt:(p)=>`${p.mid} — ${p.store}: amount changed from ${p.was} to ${p.now}, in the bank file and the breakdown. The tracker keeps the uploaded amount.`,
+  mAmtUp:(p)=>`${p.mid} — ${p.store}: amount raised from ${p.was} to ${p.now}, which is ${p.diff} more than the uploaded file. The tracker keeps the uploaded amount.`,
   dedNoMid:"Choose the MID", dedNoAmt:"Type an amount above zero", dedTooBig:(p)=>`More than this MID has (${p.max})`,
   mDed:(p)=>`${p.mid} — ${p.store}: ${p.ded} deducted from ${p.full}, so ${p.net} goes out, in the bank file and the breakdown.${p.why?" Reason: "+p.why+".":""}`,
   mDedTooBig:(p)=>`${p.mid}: the deduction (${p.ded}) is more than what is loaded for it now (${p.full}). Change the deduction.`,
@@ -153,6 +156,9 @@ ar:{
   dir:"rtl", other:"English", otherLabel:"EN",
   dedOpen:"خصم من MID", dedBtn:"خصم", dedAmt:"المبلغ اللي هيتخصم", dedWhy:"السبب (اختياري)", dedPick:"— اختار الـ MID —",
   dedSave:"اخصم", dedDrop:"شيل الخصم", dedBefore:"قبل الخصم", dedLeft:"هيتحوّل", dedSub:(p)=>`${p.full} − ${p.ded} خصم`,
+  amtEdit:"المبلغ. اكتب عشان تعدّله", amtUndo:"رجّع المبلغ المرفوع", amtBad:(p)=>`«${p.v}» مش مبلغ أكبر من صفر، فمفيش حاجة اتغيّرت.`, amtSub:(p)=>`${p.full} المرفوع`,
+  mAmt:(p)=>`${p.mid} — ${p.store}: المبلغ اتعدّل من ${p.was} لـ ${p.now} في ملف البنك وملف التوزيع. التراكر فاضل بالمبلغ المرفوع.`,
+  mAmtUp:(p)=>`${p.mid} — ${p.store}: المبلغ زاد من ${p.was} لـ ${p.now}، يعني ${p.diff} أكتر من الملف المرفوع. التراكر فاضل بالمبلغ المرفوع.`,
   dedNoMid:"اختار الـ MID", dedNoAmt:"اكتب مبلغ أكبر من صفر", dedTooBig:(p)=>`أكبر من اللي للـ MID ده (${p.max})`,
   mDed:(p)=>`${p.mid} — ${p.store}: اتخصم ${p.ded} من ${p.full}، وهيتحوّل ${p.net} في ملف البنك وملف التوزيع.${p.why?" السبب: "+p.why+".":""}`,
   mDedTooBig:(p)=>`${p.mid}: الخصم (${p.ded}) أكبر من المبلغ المرفوع ليه دلوقتي (${p.full}). عدّل الخصم.`,
@@ -807,8 +813,10 @@ function rebuild(){
 
   // The checks above read the files as they are. From here on the deductions are off,
   // so the bank file, the breakdown and the totals all carry the same net amount.
-  const live = Deduct.apply(rows).filter(r=>r.amountP>0);
-  checks.push(...Deduct.checks(rows));
+  // Amounts typed in the tables come first; the deductions are taken from those.
+  const typed = Amounts.apply(rows);
+  const live = Deduct.apply(typed).filter(r=>r.amountP>0);
+  checks.push(...Amounts.checks(typed), ...Deduct.checks(typed));
 
   // --- bank records
   const groups=new Map();
@@ -818,17 +826,18 @@ function rebuild(){
     const key = r.root ? base+"||"+r.root : group==="account" ? base : base+"||"+r.mid;
     if(!groups.has(key)) groups.set(key,{acct:r.acct,holder:r.holder,acctRaw:r.acctRaw,swift:r.swift,
       isWallet:r.isWallet,wallet:r.wallet,walletSwift:r.walletSwift,
-      bankName:r.bankName,bankCanon:r.bankCanon,bankHow:r.bankHow,totalP:0,mids:new Set(),srcs:new Set(),
+      bankName:r.bankName,bankCanon:r.bankCanon,bankHow:r.bankHow,totalP:0,rows:[],mids:new Set(),srcs:new Set(),
       root:r.root||"",tx:new Set(),byMid:new Map()});
     const g=groups.get(key);
-    g.totalP+=r.amountP; g.mids.add(r.mid); g.srcs.add(r.source);
+    g.totalP+=r.amountP; g.rows.push(r); g.mids.add(r.mid); g.srcs.add(r.source);
     for(const id of (r.tx||r.trxIds||[])) g.tx.add(id);
     const m=g.byMid.get(r.mid)||{mid:r.mid,store:r.store,amountP:0}; m.amountP+=r.amountP; g.byMid.set(r.mid,m);
   }
   const bank=[];
   for(const g of groups.values()){
     const rowCapP = g.isWallet ? walletCapP : capP;
-    const parts=splitAmount(g.totalP,rowCapP,splitMode);
+    const parts=Amounts.parts(g,rowCapP,splitMode), even=splitAmount(g.totalP,rowCapP,splitMode);
+    const pinned=parts.join()!==even.join();
     const keyFor = g.isWallet ? "W|"+g.wallet : g.acct;
     const shownName = state.nameOverrides[keyFor] || g.holder;
     parts.forEach((amt,i)=>bank.push({
@@ -842,11 +851,11 @@ function rebuild(){
       bankRaw:   g.bankName, bankHow:g.bankHow,
       amountP:amt,
       part:i+1, parts:parts.length, root:g.root, tx:[...g.tx], byMid:[...g.byMid.values()],
-      swiftRaw:g.isWallet?g.walletSwift:g.swift, totalP:g.totalP, mids:[...g.mids], srcs:[...g.srcs]
+      swiftRaw:g.isWallet?g.walletSwift:g.swift, totalP:g.totalP, rows:g.rows, pinned, mids:[...g.mids], srcs:[...g.srcs]
     }));
     const label = g.isWallet ? g.wallet : g.acctRaw;
     const who2 = g.isWallet ? (shownName||g.wallet) : shownName;
-    if(parts.length>1)
+    if(parts.length>1 && !pinned)
       checks.push(["info", splitMode==="equal"?"mSplitEqual":"mSplitFill",
         {name:who2,acct:label,total:P.fmt(g.totalP),n:parts.length,each:P.fmt(parts[0])}]);
     if(g.mids.size>1)
@@ -856,15 +865,15 @@ function rebuild(){
   // --- finance breakdown, one line per MID, first-seen order
   const bdMap=new Map();
   for(const r of live){
-    if(!bdMap.has(r.mid)) bdMap.set(r.mid,{mid:r.mid,store:r.store,amountP:0,n:0});
-    const b=bdMap.get(r.mid); b.amountP+=r.amountP; b.n++;
+    if(!bdMap.has(r.mid)) bdMap.set(r.mid,{mid:r.mid,store:r.store,amountP:0,n:0,rows:[]});
+    const b=bdMap.get(r.mid); b.amountP+=r.amountP; b.n++; b.rows.push(r);
     if(!b.store) b.store=r.store;
   }
   const bd=[...bdMap.values()];
 
   // --- tie-out
   const tIn=live.reduce((s,r)=>s+r.amountP,0);
-  state.fullP=rows.reduce((s,r)=>s+Math.max(0,r.amountP),0); state.dedP=state.fullP-tIn;
+  state.fullP=rows.reduce((s,r)=>s+Math.max(0,r.amountP),0); state.dedP=live.reduce((s,r)=>s+r.dedP,0);
   const tBank=bank.reduce((s,r)=>s+r.amountP,0);
   const tBd=bd.reduce((s,r)=>s+r.amountP,0);
   if(!(tIn===tBank&&tBank===tBd))
@@ -1090,7 +1099,7 @@ function render(){
   el("t-in").textContent=P.fmt(tIn);
   el("t-bank").textContent=P.fmt(tBank);
   el("t-bd").textContent=P.fmt(tBd);
-  el("s-in").textContent=state.dedP ? t("dedSub",{full:P.fmt(state.fullP),ded:P.fmt(state.dedP)}) : t("subFiles",{f:okFiles.length,m:mids.size});
+  el("s-in").textContent=tIn+state.dedP!==state.fullP ? t("amtSub",{full:P.fmt(state.fullP)}) : state.dedP ? t("dedSub",{full:P.fmt(state.fullP),ded:P.fmt(state.dedP)}) : t("subFiles",{f:okFiles.length,m:mids.size});
   el("s-bank").textContent=t("subRecords",{n:state.bank.length});
   el("s-bd").textContent=t("subLines",{n:state.bd.length});
 
@@ -1156,7 +1165,7 @@ function renderChecks(){
   };
   // What needs a person stays open; the rest folds into one line.
   const sorted=[...state.checks].sort((a,b)=>order[a[0]]-order[b[0]]);
-  const quiet=c=>(c[0]==="info"||c[0]==="pass")&&c[1]!=="mResend"&&c[1]!=="mDed"&&c[1]!=="mDone", was=c.querySelector("details.notes"), open=!!was&&was.open;
+  const quiet=c=>(c[0]==="info"||c[0]==="pass")&&c[1]!=="mResend"&&c[1]!=="mDed"&&c[1]!=="mAmt"&&c[1]!=="mDone", was=c.querySelector("details.notes"), open=!!was&&was.open;
   const notes=sorted.filter(quiet);
   c.innerHTML=sorted.filter(x=>!quiet(x)).map(line).join("")
     +(notes.length?`<details class="notes"${open?" open":""}><summary>${esc(t("notes",{n:notes.length}))}</summary>${notes.map(line).join("")}</details>`:"");
@@ -1173,7 +1182,7 @@ function renderBank(){
   if(!state.bank.length){ pb.innerHTML=`<div class="empty">${esc(t("noRecords"))}</div>`; return; }
   const reason=esc(el("reason").value), blank=esc(t("empty"));
   const heads=["hName","hAcct","hCard","hWallet","hBank","hSwift","hAmount","hReason","hBanks"];
-  pb.innerHTML=`<div class="tbl-wrap grid-ltr"><table><thead><tr><th>#</th>`
+  pb.innerHTML=Amounts.note()+`<div class="tbl-wrap grid-ltr"><table><thead><tr><th>#</th>`
     + heads.map((h,i)=>`<th${i===6?' style="text-align:right"':''}>${esc(t(h))}</th>`).join("")
     + `<th></th></tr></thead><tbody>`
     + state.bank.map((r,i)=>{
@@ -1188,13 +1197,13 @@ function renderBank(){
           <td${r.bankName?' class="m"':' class="blank"'}>${r.bankName?esc(r.bankName):blank}${
             r.bankName&&r.bankHow&&r.bankHow!=="exact"?`<span class="was">${esc(t("wasLabel",{raw:r.bankRaw}))}</span>`:""}</td>
           <td${r.swift?' class="m"':' class="blank"'}>${r.swift?esc(r.swift):blank}</td>
-          <td class="num">${P.fmt(r.amountP)}</td>
+          <td class="num">${Amounts.cell(r,i)}</td>
           <td class="m">${reason}</td>
           <td class="blank">${blank}</td><td>${Deduct.button(r.mids)}</td></tr>`;
       }).join("")
     + `</tbody><tfoot><tr><td colspan="7">${esc(t("total"))}</td><td class="num">${P.fmt(state.totals[1])}</td><td></td><td></td><td></td></tr></tfoot></table></div>`;
 
-  Deduct.wire(pb);
+  Deduct.wire(pb); Amounts.wire(pb,state.bank,"bank");
   pb.querySelectorAll(".nm").forEach(node=>{
     node.addEventListener("blur",()=>{
       const v=node.textContent.replace(/\s+/g," ").trim(), a=node.dataset.acct;
@@ -1210,13 +1219,13 @@ function renderBd(){
   const pd=el("prev-bd");
   el("c-bd").textContent=state.bd.length||"";
   if(!state.bd.length){ pd.innerHTML=`<div class="empty">${esc(t("noRecords"))}</div>`; return; }
-  pd.innerHTML=`<div class="tbl-wrap grid-ltr"><table><thead><tr>
+  pd.innerHTML=Amounts.note()+`<div class="tbl-wrap grid-ltr"><table><thead><tr>
       <th style="width:22%">${esc(t("hMid"))}</th><th>${esc(t("hStore"))}</th>
       <th style="text-align:right;width:22%">${esc(t("hSum"))}</th><th></th></tr></thead><tbody>`
-    + state.bd.map(r=>`<tr><td class="m">${esc(r.mid)}</td><td>${esc(r.store)}</td>
-        <td class="num">${P.fmt(r.amountP)}</td><td>${Deduct.button([r.mid])}</td></tr>`).join("")
+    + state.bd.map((r,i)=>`<tr><td class="m">${esc(r.mid)}</td><td>${esc(r.store)}</td>
+        <td class="num">${Amounts.cell(r,i)}</td><td>${Deduct.button([r.mid])}</td></tr>`).join("")
     + `</tbody><tfoot><tr><td colspan="2">${esc(t("total"))}</td><td class="num">${P.fmt(state.totals[2])}</td><td></td></tr></tfoot></table></div>`;
-  Deduct.wire(pd);
+  Deduct.wire(pd); Amounts.wire(pd,state.bd,"bd");
 }
 
 /* Show what the current splitting method actually does to the biggest amount loaded. */
@@ -1224,7 +1233,7 @@ function renderSplitExample(){
   const box=el("eg-split");
   const capP=P.from(el("cap").value)||300000000;
   const mode=el("splitmode").value;
-  const over=state.bank.filter(r=>r.parts>1);
+  const over=state.bank.filter(r=>r.parts>1&&!r.pinned);
   if(!over.length){ box.removeAttribute("dir"); box.textContent=t("egSplitNone"); return; }
   box.setAttribute("dir","ltr");
   const g=over.reduce((a,b)=>b.totalP>a.totalP?b:a);
@@ -1242,7 +1251,8 @@ const LOG_KEYS=["hMid","hStore","hCount","hGross","hSettled","hExtra","hTransfer
 const LOG_HEADERS_EN=["MID","Store Name","Count of TRX","Amount","Settled amount","Extra fee",
                       "Transfer fee","Vat","Transferred amount","Date","Agent"];
 
-/* A resend is the same request, already logged once: it adds no row. */
+/* A resend is the same request, already logged once: it adds no row. An amount typed in
+   the tables is not taken here: the log and the tracker keep the uploaded one. */
 const logRows = () => Deduct.apply(allSources().flatMap(f=>f.rows)).filter(r=>!r.root);
 function logDate(){
   const v=el("tdate").value;

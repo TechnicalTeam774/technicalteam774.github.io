@@ -97,7 +97,7 @@ const pickIt = async (p, q, why) => { await p.click(await p.isVisible('#rs-more'
         const used = new Set([...src.matchAll(/\bt\(\s*"(\w+)"|errKey:"(\w+)"|"(m[A-Z]\w+)"/g)].map((m) => m[1] || m[2] || m[3]));
         document.querySelectorAll('[data-t],[data-ta],[data-tp]').forEach((n) => used.add(n.dataset.t || n.dataset.ta || n.dataset.tp));
         return ['en', 'ar'].flatMap((l) => [...used].filter((k) => k !== 'manual' && I18N[l][k] === undefined).map((k) => l + ':' + k));
-      }, ['app', 'resend', 'deduct'].map((f) => fs.readFileSync(path.join(ROOT, 'ipn-splitter/js', f + '.js'), 'utf8')).join('\n'));
+      }, ['app', 'resend', 'deduct', 'amounts'].map((f) => fs.readFileSync(path.join(ROOT, 'ipn-splitter/js', f + '.js'), 'utf8')).join('\n'));
       check('every text exists in both languages', !gaps.length, gaps);
       check('a new date starts at 1', await p.inputValue('#batch') === '1');
       return p;
@@ -220,6 +220,52 @@ const pickIt = async (p, q, why) => { await p.click(await p.isVisible('#rs-more'
       await p.click('#new-batch'); if (await p.isVisible('#new-batch')) await p.click('#new-batch');
       await load(p, book([['MID-1-1', 'Women Shoe', 77, 'Women Shoe LLC', '1234567890123']], 'c.xlsx'));
       check('a deduction does not follow the MID to the next batch', await p.evaluate(() => state.totals[0]) === 7700);
+      return p;
+    },
+    'Type an amount': async () => {
+      const p = await open(browser);
+      const type = async (tab, n, v, key) => { await p.click('#tab-' + tab); await p.fill(`#prev-${tab} tbody tr:nth-child(${n}) .amt`, v); await p.press(`#prev-${tab} tbody tr:nth-child(${n}) .amt`, key || 'Enter'); };
+      const now = () => p.evaluate(() => ({ bank: state.bank.map((r) => r.amountP), bd: state.bd.map((r) => r.amountP), t: state.totals }));
+      const tied = (a) => a.t.every((x) => x === a.bank.reduce((s, x) => s + x, 0) && x === a.bd.reduce((s, x) => s + x, 0));
+      await load(p, book(A, 'a.xlsx'));
+      const first = await now(), log0 = await p.evaluate(() => logTSV());
+      await type('bank', 5, '4,000.50'); let a = await now();
+      check('typed in the bank file: the breakdown and totals follow', a.bank[4] === 400050 && a.bd[2] === 400050 && tied(a), a);
+      await type('bd', 1, '90000'); a = await now();
+      check('typed in the breakdown: the bank file follows', a.bank[0] === 9000000 && a.bd[0] === 9000000 && tied(a), a);
+      await type('bank', 2, '2000000'); a = await now();
+      check('one part of a split transfer: the other parts stay as they were', a.bank[1] === 200000000 && a.bank[2] === first.bank[2] && a.bank[3] === first.bank[3] && a.bank.length === first.bank.length && tied(a), a);
+      await type('bank', 6, '152,900'); a = await now();
+      check('a transfer for two MIDs: the larger one takes it', a.bd[3] === 15190000 && a.bd[4] === 100000 && tied(a), a);
+      await type('bd', 5, '1,200'); a = await now();
+      check('more than uploaded is allowed, with a note', a.bank[5] === 15310000 && /raised from 1,000\.00 to 1,200\.00/.test(await p.textContent('#checks .chk.warn')) && await p.isEnabled('#dl-bank'), a);
+      check('the log keeps the uploaded amounts', await p.evaluate(() => logTSV()) === log0);
+      for (const v of ['0', '', 'abc', '-5', '4,25', '1.000,50', '5.123']) { await type('bank', 1, v); if (JSON.stringify(await now()) !== JSON.stringify(a) || !(await p.$('#prev-bank .merr'))) check('refused: ' + v, false, await now()); }
+      check('what is not an amount changes nothing and says so', JSON.stringify(await now()) === JSON.stringify(a));
+      await type('bank', 1, '90000.01', 'Tab');
+      check('Tab saves and goes to the next amount', (await now()).bank[0] === 9000001 && !(await p.$('#prev-bank .merr')) && await p.evaluate(() => document.activeElement.className === 'amt' && document.activeElement.dataset.i === '1'));
+      await type('bank', 1, '7', 'Escape'); check('Escape leaves it as it was', (await now()).bank[0] === 9000001);
+      await type('bank', 1, '٩٠٠٠٠'); check('Arabic digits are read', (await now()).bank[0] === 9000000);
+      const cut = async (amt) => { await p.click('#prev-bank tbody tr:nth-child(1) .ded'); await p.fill('#ded-amt', amt); await p.press('#ded-amt', 'Enter'); };
+      await cut('10,000'); check('a deduction comes off the typed amount', (await now()).bank[0] === 8000000);
+      await type('bank', 1, '75000'); a = await now(); check('typing over a deducted amount is what goes out', a.bank[0] === 7500000 && a.bd[0] === 7500000 && tied(a), a);
+      const f = await bank(p), d = await bd(p);
+      check('both downloaded files carry the typed amounts', f.rows[0][2] === 75000 && f.rows[1][2] === 2000000 && f.rows[4][2] === 4000.5 && f.rows[5][2] === 153100 && d[0][2] === 75000 && d[2][2] === 4000.5, [f.rows, d]);
+      await p.click('#prev-bank tbody tr:nth-child(2) .undo'); a = await now();
+      check('undo puts a split transfer back', JSON.stringify(a.bank.slice(1, 4)) === JSON.stringify(first.bank.slice(1, 4)) && tied(a), a);
+      await type('bank', 6, '900'); a = await now(); check('a cut bigger than one MID goes on to the other', a.bd.length === 4 && tied(a), a);
+      await p.click('#prev-bank tbody tr:nth-child(6) .undo'); a = await now();
+      check('…and undo brings both back', a.bd[3] === first.bd[3] && a.bd[4] === first.bd[4] && tied(a), a);
+      await type('bank', 2, '3500000'); a = await now();
+      check('a part above the bank limit is split again', a.bank.slice(1, -2).every((x) => x <= 300000000) && a.bd[1] === first.bd[1] + 350000000 - first.bank[1] && tied(a), a);
+      await p.click('#cur-yes');
+      check('once transferred, amounts are closed', !(await p.$('.amt')));
+      await p.click('#new-batch'); if (await p.isVisible('#new-batch')) await p.click('#new-batch');
+      await load(p, book([['MID-1-1', 'Women Shoe', 77, 'Women Shoe LLC', '1234567890123']], 'c.xlsx'));
+      check('a typed amount does not follow the MID to the next batch', await p.evaluate(() => state.totals[0]) === 7700);
+      await p.click('#new-batch'); if (await p.isVisible('#new-batch')) await p.click('#new-batch');
+      await pickIt(p, 'sng', 'Rejected'); await p.click('#rs-add'); await type('bank', 1, '3000'); a = await now();
+      check('a resend can be typed over too', a.bank.length === 1 && a.bank[0] === 300000 && tied(a), a);
       return p;
     },
     'Screens': async () => {
