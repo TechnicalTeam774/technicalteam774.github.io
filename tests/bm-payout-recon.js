@@ -53,6 +53,7 @@ const BASE = [TH,
   [1, 'TRS-1001', 'B-1', 'Test One', '010', 500, 3.5, 'Rejected', 'ebc', '2030-11-20', 'MID-11111-111', 'Shop Alpha', 'WRONG_COST_POSITIVE', '2030-11-21'],
   [2, 'TRS-1002', 'B-1', 'Test Two', '011', 1200.5, 3.5, 'Accepted', 'ebc', '2030-11-20', 'MID-22222-222', 'Shop Beta', 'MATCHED', '2030-11-21'],
   [3, 'TRS-1003', 'B-2', 'Test Three', '012', 75.25, 3.5, 'Returned', 'ebc', '2030-11-21', 'MID-11111-111', 'Shop Alpha', 'WRONG_COST_POSITIVE', '2030-11-21']];
+for (let i = 0; i < 12; i++) BASE.push([10 + i, 'TRS-2' + (100 + i), 'B-3', 'Test', '013', 10, 1, 'Accepted', 'ebc', '2030-11-20', 'MID-22222-222', 'Shop Beta', 'MATCHED', '2030-11-21']);   // one row on the 21st is spill, not a day
 const RET = [['Transfer Id', 'Status', 'Amount', 'Merchant Id', 'Store Name'], ['TRS-0999', 'FAILED', 300, 'MID-33333-333', 'Shop Gamma']];
 const SH = ['Balance After Txn', 'Credit', 'Debit', 'Transaction Date/Time', 'Value Date', 'Description', 'Instrument Code'];
 const line = (cr, when, desc) => [0, cr, 0, when, when.slice(0, 10), desc, 'X'];
@@ -77,6 +78,70 @@ const AUD = [['Origin', 'Operation', 'Account ID', 'Merchant ID', 'External Refe
   ['ops', 'topup', 'A', 'MID-99999-999', 'R1', 250000, 0, 0, '19-11-2030 11:00 AM', 'a@example.com', 'A', 'Deposit']];
 const csv = (rows) => rows.map((r) => r.map((v) => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v).join(',')).join('\n');
 
+/* ------------------- a holiday joined to a weekend: 6 to 9 Jan 2027, worked on Sunday the 10th ------------------- */
+async function weekend(ctx, F, tmp) {
+  const day = (d, n) => Array.from({ length: n }, (_, i) => [i, 'TRS-' + d + i, 'B', 'T', '010', 10, 1, 'Rejected', 'ebc', '2027-01-' + d, 'MID-11111-111', 'Shop Alpha', 'MATCHED', '']);
+  const T = (days) => xlsx('Transfers', [TH].concat(...days.map(([d, n]) => day(d, n))));
+  const st = F('St-Jan.csv', csv([SH, line(1, '2027-01-05 09:00:00', 'Incoming Domestic Transfer | RJT corpay TRS-X'),
+    line(10, '2027-01-06 09:00:00', 'Incoming Domestic Transfer | RJT corpay TRS-060'), line(700, '2027-01-06 12:00:00', 'LCY incoming swift | A'),
+    line(20.25, '2027-01-07 09:00:00', 'Incoming Domestic Transfer | RJT corpay TRS-070'), line(1000, '2027-01-08 20:00:00', 'Credit interest | '),
+    line(800, '2027-01-09 12:00:00', 'LCY incoming swift | B'), line(5, '2027-01-10 08:00:00', 'LCY incoming swift | C')]));
+  const au = F('Au-Jan.csv', csv([AUD[0], ['o', 'topup', 'A', 'MID-6-6', 'R', 700, 0, 0, '10-01-2027 11:00 AM', '', '', ''], ['o', 'topup', 'A', 'MID-9-9', 'R', 800, 0, 0, '10-01-2027 11:05 AM', '', '', '']]));
+  const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+  await p.clock.setFixedTime(new Date('2027-01-10T10:00:00Z'));
+  p.setDefaultTimeout(8000);
+  await p.goto('https://portal.test/bm-payout-recon/');
+  await p.evaluate(() => { localStorage.removeItem('bmpr.runs'); localStorage.removeItem('bmpr.dayticks'); }); await p.reload();
+  const picked = () => p.innerText('#picked'), press = (d) => p.click('[data-day="' + d + '"]');
+  const groups = () => p.$$eval('#pending [data-group]', (b) => b.map((x) => x.textContent));
+  check('days: nothing on record says so', /Nothing on record/.test(await p.innerText('#pending')));
+  await press('2027-01-01');
+  check('days: a Friday picks Thursday to Saturday, across the month', await picked() === '31 Dec 2026-01-02 Jan 2027', await picked());
+  await p.click('#tick');
+  check('days: what is not reconciled, weekend as one', JSON.stringify(await groups()) === JSON.stringify(['03 Jan 2027', '04 Jan 2027', '05 Jan 2027', '06 Jan 2027', '07-08-09 Jan 2027']), await groups());
+  await press('2027-01-04'); await press('2027-01-06');
+  check('days: a gap between picked days is said', /05 Jan 2027 is between/.test(await p.innerText('#gap').catch(() => '')));
+  await p.click('#clear');
+  await press('2027-01-06'); await p.click('[data-group="2027-01-07,2027-01-08,2027-01-09"]');
+  check('days: the day before a holiday joins the weekend', await picked() === '06-07-08-09 Jan 2027', await picked());
+  await p.click('#clear');
+  await p.setInputFiles('#fBase', F('transfers_4.xlsx', T([['06', 30], ['07', 20], ['08', 12], ['09', 12], ['10', 1]])));
+  await p.waitForSelector('#dBase.is-ready');
+  check('days: read from the transfers file, spill left out', await picked() === '06-07-08-09 Jan 2027', await picked());
+  await p.setInputFiles('#fStmt', st); await p.setInputFiles('#fAudit', au);
+  await p.waitForFunction(() => !document.getElementById('download').disabled && !/Reading/.test(document.getElementById('notes').textContent));
+  const sum = await p.innerText('#sum'), by = await p.innerText('#tDay');
+  check('period: four days together = 2,530.25, tied', /2,530\.25/.test(sum) && /30\.25\s+2 lines/.test(sum) && /1,500\.00\s+2 lines/.test(sum) && /Ties out/.test(sum), sum);
+  check('period: a row per day', /Wed 06 Jan 2027\s+710\.00\s+10\.00\s+700\.00\s+0\.00\s+0\.00/.test(by) && /Sat 09 Jan 2027\s+800\.00/.test(by), by);
+  check('period: a credit topped up on the first day back is matched', /MID-6-6/.test(await p.innerText('#tCr')) && /MID-9-9/.test(await p.innerText('#tCr')));
+  await press('2027-01-06');
+  check('period: a day of the file left out is said', /also has 06 Jan 2027/.test(await p.innerText('#notes')), await p.innerText('#notes'));
+  await press('2027-01-06');
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#download')]);
+  check('period: file name', dl.suggestedFilename() === 'REC BM Payout 06-07-08-09 Jan 2027 (ACC 026).xlsx', dl.suggestedFilename());
+  await p.waitForFunction(() => (JSON.parse(localStorage.getItem('bmpr.runs')) || {})['2027-01-09']);
+  check('days: done after the download, the rest still listed', JSON.stringify(await groups()) === JSON.stringify(['03 Jan 2027', '04 Jan 2027', '05 Jan 2027']), await groups());
+  check('days: no "already" note for the file just made', !(await p.$('#already')));
+  await p.setInputFiles('#fBase', F('transfers_5.xlsx', T([['07', 20], ['08', 12], ['09', 12]]))); await p.waitForSelector('#already');
+  check('days: a second time is said', /07 Jan 2027 \(REC downloaded/.test(await p.innerText('#already')) && await picked() === '07-08-09 Jan 2027', await p.innerText('#already'));
+  await p.click('#clear'); await press('2026-12-31'); await p.click('#tick');
+  check('days: a tick can be taken off', await p.evaluate(() => !Object.keys(JSON.parse(localStorage.getItem('bmpr.dayticks'))).length));
+  check('days: no script errors', !errs.length, errs);
+  await p.evaluate(() => localStorage.setItem('bmpr.dayticks', JSON.stringify({ '2027-01-02': { at: 1, by: '' } }))); await p.reload(); await press('2027-01-06');
+  await p.setViewportSize({ width: 1280, height: 900 }); await p.screenshot({ path: path.join(tmp, 'days-wide.png') });
+  await p.evaluate(() => { document.documentElement.setAttribute('data-theme', 'dark'); });
+  await p.setViewportSize({ width: 390, height: 860 }); await p.screenshot({ path: path.join(tmp, 'days-phone.png') });
+  check('days: phone width fits', await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  /* the portal's home page: 3, 4 and 5 Jan are missing after 2 Jan; up to 9 Jan */
+  await p.evaluate(() => localStorage.setItem('bmpr.dayticks', JSON.stringify({ '2027-01-02': { at: 1, by: '' } })));
+  const h = await ctx.newPage(); await h.clock.setFixedTime(new Date('2027-01-10T10:00:00Z')); await h.goto('https://portal.test/tools/');
+  await h.waitForFunction(() => window.KHome);
+  const facts = await h.evaluate(() => { KHome.render({ me: { name: 'Ed' }, entries: [], pins: [], tools: [{ id: 'bm-payout-recon', g: 'recon', n: 'BM Payout Recon', icon: 'bank' }], canUse: () => true, stat: () => '', sub: () => '', ago: () => '', heroLine: () => '', toolName: (x) => x }); return document.getElementById('kpis').textContent; });
+  check('home: last day reconciled and how many are missing', /up to 09-Jan-2027.*days not reconciled yet: 3/.test(facts), facts);
+  await h.close();
+  await p.close();
+}
+
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bpr-'));
   const F = (n, b) => { const p = path.join(tmp, n); fs.writeFileSync(p, b); return p; };
@@ -93,7 +158,7 @@ const csv = (rows) => rows.map((r) => r.map((v) => /[",\n]/.test(String(v)) ? '"
       return r.fulfill({ status: 200, headers: { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' }, body: fs.readFileSync(f) });
     });
     await ctx.addInitScript(() => {
-      localStorage.setItem('kfo.session', JSON.stringify({ v: 2, email: 'editor@example.com', name: 'Ed', role: 'Editor', via: 'google', at: Date.now(), exp: Date.now() + 3600000, tools: ['bm-payout-recon'] }));
+      localStorage.setItem('kfo.session', JSON.stringify({ v: 2, email: 'editor@example.com', name: 'Ed', role: 'Editor', via: 'google', at: Date.now(), exp: Date.parse('2031-01-01T00:00:00Z'), tools: ['bm-payout-recon'] }));
       localStorage.setItem('kfo.ui', JSON.stringify({ theme: 'light', lang: 'en' }));
       window.__csp = []; document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective));
     });
@@ -102,7 +167,7 @@ const csv = (rows) => rows.map((r) => r.map((v) => /[",\n]/.test(String(v)) ? '"
     check('download is off until the files are in', await page.isDisabled('#download'));
     await page.setInputFiles('#fBase', base);
     await page.waitForSelector('#dBase.is-ready');
-    check('the day comes from the transfers file', await page.inputValue('#day') === '2030-11-20', await page.inputValue('#day'));
+    check('the day comes from the transfers file', await page.innerText('#picked') === '20 Nov 2030', await page.innerText('#picked'));
     await page.setInputFiles('#fStmt', [s1, s2]);
     await page.setInputFiles('#fAudit', aud);
     await page.setInputFiles('#fRet', ret);
@@ -145,6 +210,7 @@ const csv = (rows) => rows.map((r) => r.map((v) => /[",\n]/.test(String(v)) ? '"
     check('an output file uploaded again is refused', /already has a "RTN" sheet/.test(await page.innerText('#kfoToast').catch(() => '')));
     check('no CSP violations', (await page.evaluate(() => window.__csp)).length === 0, await page.evaluate(() => window.__csp));
     check('no script errors', errs.length === 0, errs);
+    await weekend(ctx, F, tmp);
     await page.setViewportSize({ width: 390, height: 860 });
     const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     check('phone width: no sideways scroll', over <= 0, over);

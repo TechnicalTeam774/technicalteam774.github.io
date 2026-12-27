@@ -1,6 +1,8 @@
 /* =====================================================================
    BM Payout Recon — the logic, with no page around it.
-   BPR.run(input)        -> { rtn, credited, out, warn, total }
+   BPR.run(input)        -> { days, rtn, credited, out, warn, total, byDay }
+                            input.days: every transaction date reconciled
+                            together (a weekend, a holiday), or one day
    BPR.append(buf, tabs) -> Uint8Array: the same .xlsx with tabs added
    Money is kept in piasters (integers) throughout.
    ===================================================================== */
@@ -88,7 +90,7 @@ function internal(desc) {
 }
 
 function run(inp) {
-  var day = inp.day, st = statementOf(inp.statements), names = Object.assign({}, inp.names || {});
+  var days = inp.days.slice().sort(), last = days[days.length - 1], st = statementOf(inp.statements), names = Object.assign({}, inp.names || {});
   var all = [inp.base].concat(inp.returns || []);
   Object.assign(names, namesOf(all));
   var trs = {};
@@ -102,7 +104,7 @@ function run(inp) {
   audit.sort(function (a, b) { return a.when < b.when ? -1 : a.when > b.when ? 1 : 0; });   // the earliest top-up first
   var name = function (mid) { return names[mid] || 'N/A'; };
   var rtn = [], credited = [], out = [], warn = [];
-  var lines = st.lines.filter(function (l) { return l.cr > 0 && l.day === day; })
+  var lines = st.lines.filter(function (l) { return l.cr > 0 && days.indexOf(l.day) >= 0; })
     .map(function (l, i) { l.i = i; return l; }).sort(function (a, b) { return a.when < b.when ? -1 : a.when > b.when ? 1 : a.i - b.i; });
   lines.forEach(function (l) {
     var m = /TRS-\d+/i.exec(l.desc);
@@ -122,8 +124,9 @@ function run(inp) {
     }
     var why = internal(l.desc);
     if (why) { out.push({ why: why, amt: l.cr, line: l }); return; }
-    var hi = addDays(day, 3), hit = null;
-    audit.forEach(function (a) { if (!hit && !a.used && a.amt === l.cr && a.day >= day && a.day <= hi && a.op !== 'deduct') hit = a; });
+    var hi = addDays(l.day, 3), hit = null;   // up to 3 days later, and always the first day back at work after the period
+    if (hi <= last) hi = addDays(last, 1);
+    audit.forEach(function (a) { if (!hit && !a.used && a.amt === l.cr && a.day >= l.day && a.day <= hi && a.op !== 'deduct') hit = a; });
     if (hit) { hit.used = true; credited.push({ mid: hit.mid, store: name(hit.mid), amt: l.cr, line: l, audit: hit }); }
     else { credited.push({ mid: 'Missing MID', store: 'N/A', amt: l.cr, line: l }); warn.push({ k: 'mid', text: money(l.cr) + ' has no top-up in the Audit Logs: Missing MID. ' + l.desc }); }
   });
@@ -132,16 +135,29 @@ function run(inp) {
   if (credited.some(function (c) { return c.twin; })) warn.push({ k: 'twin', text: 'Two credits have the same amount and different MIDs: check which MID each one is.' });
   var sum = function (a) { return a.reduce(function (s, x) { return s + x.amt; }, 0); };
   var total = sum(lines.map(function (l) { return { amt: l.cr }; }));
-  if (!lines.length) warn.push({ k: 'none', text: 'No credit lines on ' + day + ' in the statement.' });
-  else if (st.last.slice(0, 10) <= day) warn.push({ k: 'cut', text: 'The statement ends at ' + st.last + ': the day may not be complete.' });
-  return { day: day, rtn: rtn, credited: credited, out: out, warn: warn, total: total, sums: { rtn: sum(rtn), credited: sum(credited), out: sum(out) }, names: names };
+  var byDay = days.map(function (d) {
+    var on = function (a) { return a.filter(function (x) { return x.line.day === d; }); };
+    var x = { day: d, n: 0, total: 0, rtn: sum(on(rtn)), credited: sum(on(credited)), out: sum(on(out)) };
+    lines.forEach(function (l) { if (l.day === d) { x.n++; x.total += l.cr; } });
+    return x;
+  });
+  var empty = byDay.filter(function (x) { return !x.n; }).map(function (x) { return x.day; });
+  if (empty.length) warn.push({ k: 'none', text: 'No credit lines on ' + empty.join(', ') + ' in the statement.' });
+  if (lines.length && st.last.slice(0, 10) <= last) warn.push({ k: 'cut', text: 'The statement ends at ' + st.last + ': the last day may not be complete.' });
+  return { days: days, byDay: byDay, rtn: rtn, credited: credited, out: out, warn: warn, total: total, sums: { rtn: sum(rtn), credited: sum(credited), out: sum(out) }, names: names };
 }
 function money(p) { var neg = p < 0; p = Math.abs(p); var s = String(Math.floor(p / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); return (neg ? '-' : '') + s + '.' + pad(p % 100); }
 
-/* the day the transfers file is for: its earliest Transfer Date */
-function dayOfBase(book) {
-  var d = '';
-  transfersOf([book]).forEach(function (r) { var x = dayOf(pick(r, ['transfer date', 'created at date'])); if (x && (!d || x < d)) d = x; });
+/* the days the transfers file is for. Its last date is usually a few transfers
+   that spilled past midnight (7 to 24 rows of hundreds): those are not a day. */
+function daysOfBase(book) {
+  var n = {};
+  transfersOf([book]).forEach(function (r) { var x = dayOf(pick(r, ['transfer date', 'created at date'])); if (x) n[x] = (n[x] || 0) + 1; });
+  var d = Object.keys(n).sort();
+  if (d.length > 1) {
+    var end = d[d.length - 1], least = Math.min.apply(null, d.slice(0, -1).map(function (x) { return n[x]; }));
+    if (n[end] * 10 < least) d.pop();
+  }
   return d;
 }
 
@@ -249,7 +265,15 @@ function tabsOf(res) {
   return [{ name: 'RTN', rows: rows(res.rtn) }, { name: 'Credited Amounts', rows: rows(res.credited) }];
 }
 var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-function fileName(day) { var p = day.split('-'); return 'REC BM Payout ' + p[2] + ' ' + MON[+p[1] - 1] + ' ' + p[0] + ' (ACC 026).xlsx'; }
+/* 13 Dec 2026 · 10-11-12 Dec 2026 · 31 Dec 2026-01 Jan 2027: month and year written once */
+function daysText(days) {
+  var d = days.slice().sort();
+  return d.map(function (x, i) {
+    var nx = d[i + 1] || '';
+    return x.slice(8) + (nx.slice(0, 7) === x.slice(0, 7) ? '' : ' ' + MON[+x.slice(5, 7) - 1] + (nx.slice(0, 4) === x.slice(0, 4) ? '' : ' ' + x.slice(0, 4)));
+  }).join('-');
+}
+function fileName(days) { return 'REC BM Payout ' + daysText(days) + ' (ACC 026).xlsx'; }
 
-root.BPR = { run: run, append: append, tabsOf: tabsOf, dayOfBase: dayOfBase, fileName: fileName, money: money, internal: internal };
+root.BPR = { run: run, append: append, tabsOf: tabsOf, daysOfBase: daysOfBase, daysText: daysText, addDays: addDays, fileName: fileName, money: money, internal: internal };
 })(window);
