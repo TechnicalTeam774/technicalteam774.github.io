@@ -23,6 +23,19 @@
 .bp-sum>div{border:1px solid var(--k-line);border-radius:var(--k-r);padding:12px;min-width:0}
 .bp-sum .v{font-family:var(--k-font-num);font-size:18px;font-weight:600;margin-top:4px;overflow-wrap:anywhere}
 .bp-sec{margin-top:16px}
+.bp-days{margin-bottom:16px}
+.bp-days .k-card-b{display:grid;gap:12px}
+.bp-cells{display:flex;flex-wrap:wrap;gap:6px}
+.bp-wk{display:inline-flex;gap:2px;padding:2px;margin:-3px 0;border:1px solid var(--k-line);border-radius:6px;background:var(--k-surface-2)}
+.bp-cell{width:36px;height:50px;border:1px solid var(--k-line);border-radius:3px;background:var(--k-surface);color:var(--k-ink-dim);font:500 12px/1 var(--k-font-num);padding:0;cursor:pointer;display:grid;gap:2px;place-items:center;align-content:center}
+.bp-cell small{font-size:12px;font-weight:400}
+.bp-cell .mk{height:12px}
+.bp-cell.done{background:var(--k-ok-bg);color:var(--k-ok);border-color:var(--k-ok)}
+.bp-cell.miss{border:1px dashed var(--k-bad);color:var(--k-bad)}
+.bp-cell[aria-pressed=true]{background:var(--k-primary);border:1px solid var(--k-primary);color:var(--k-on-primary)}
+.bp-days .k-btn[aria-pressed=true]{background:var(--k-primary);border-color:var(--k-primary);color:var(--k-on-primary)}
+.bp-cell:disabled{opacity:.45;cursor:default}
+.bp-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .bp-desc{white-space:normal!important;min-width:260px;font-size:12px;color:var(--k-ink-dim);overflow-wrap:anywhere}
 body.embedded .bp-wrap{padding-top:16px}
 body.embedded #toggles{display:none}
@@ -34,11 +47,13 @@ body.embedded #toggles{display:none}
     <div class="bp-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h18M5 10v8m4-8v8m6-8v8m4-8v8M3 20h18M12 3 3 8h18z"/></svg></div>
     <div>
       <h1>BM Payout Recon</h1>
-      <p>Banque Misr ACC 026 · adds RTN and Credited Amounts to the day's transfers file</p>
+      <p>Banque Misr ACC 026 · adds RTN and Credited Amounts to the transfers file</p>
     </div>
     <span class="k-spacer"></span>
     <div class="k-row" id="toggles"></div>
   </header>
+
+  <section class="k-card bp-days" id="days" aria-label="Days"></section>
 
   <section class="k-card">
     <div class="k-card-h"><h2>Files</h2><span class="k-spacer"></span><span class="k-sm k-faint">Read in this browser only. Nothing is uploaded.</span></div>
@@ -46,12 +61,11 @@ body.embedded #toggles{display:none}
       <button id="upAll" type="button"></button>
       <div class="up-slots up-2" style="margin-top:-14px">
         <label id="dStmt"><input type="file" id="fStmt" multiple accept=".xls,.xlsx,.csv" aria-label="Bank statement"></label>
-        <label id="dBase"><input type="file" id="fBase" accept=".xlsx" aria-label="Transfers file of the day"></label>
+        <label id="dBase"><input type="file" id="fBase" accept=".xlsx" aria-label="Transfers file"></label>
         <label id="dAudit"><input type="file" id="fAudit" accept=".xlsx,.xls,.csv" aria-label="Audit Logs"></label>
         <label id="dRet"><input type="file" id="fRet" multiple accept=".xlsx,.xls,.csv" aria-label="Return transfers"></label>
       </div>
-      <div class="k-row" style="align-items:flex-end">
-        <div class="k-field" style="flex:0 1 200px;min-width:170px"><label for="day">Transaction date</label><input type="date" id="day"></div>
+      <div class="k-row">
         <button class="k-btn k-btn-primary" type="button" id="download" disabled>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>
           Download REC (.xlsx)</button>
@@ -63,12 +77,14 @@ body.embedded #toggles{display:none}
 
   <section id="result" hidden>
     <div class="bp-sec bp-sum" id="sum"></div>
+    <section class="k-card bp-sec" id="byDay" hidden><div class="k-card-h"><h2>By day</h2></div><div class="k-tablewrap" id="tDay"></div></section>
     <section class="k-card bp-sec"><div class="k-card-h"><h2>RTN</h2><span class="k-spacer"></span><span class="k-badge k-badge-info" id="cRtn"></span></div><div class="k-tablewrap" id="tRtn"></div></section>
     <section class="k-card bp-sec"><div class="k-card-h"><h2>Credited Amounts</h2><span class="k-spacer"></span><span class="k-badge k-badge-info" id="cCr"></span></div><div class="k-tablewrap" id="tCr"></div></section>
     <section class="k-card bp-sec"><div class="k-card-h"><h2>Left out</h2><span class="k-sm k-faint">Own accounts and interest. Not in the file.</span><span class="k-spacer"></span><span class="k-badge k-badge-mute" id="cEx"></span></div><div class="k-tablewrap" id="tEx"></div></section>
   </section>
 </div>
 <script src="js/recon.js"></script>
+<script src="js/days.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

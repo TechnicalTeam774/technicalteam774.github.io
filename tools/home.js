@@ -49,6 +49,19 @@
     return { now: now.join(' · '), miss: miss.length ? L('أيام ناقصة الشهر ده: ', 'days missing this month: ') + miss.join(L('، ', ', ')) : '' };
   }
 
+  /* BM Payout Recon: the last day reconciled and the days still missing (bm-payout-recon/js/days.js).
+     Thursday, Friday and Saturday are worked on Sunday, so they count as missing only once Saturday is over. */
+  function payoutDays(today) {
+    var R = lsGet('bmpr.runs', {}) || {}, H = lsGet('bmpr.dayticks', {}) || {}, all = Object.keys(R).concat(Object.keys(H)).sort(), miss = 0;
+    if (!all.length) return { last: '', miss: 0 };
+    for (var t = Date.parse(all[0] + 'T12:00:00Z') + DAY; ; t += DAY) {
+      var d = new Date(t).toISOString().slice(0, 10), wd = new Date(t).getUTCDay(), end = new Date(t + (wd >= 4 ? 6 - wd : 0) * DAY).toISOString().slice(0, 10);
+      if (d >= today) break;
+      if (end < today && !R[d] && !H[d]) miss++;
+    }
+    return { last: all[all.length - 1], miss: miss };
+  }
+
   /* ---------- 1. needs work now ---------- */
   var openOf = function (id) { return P.canUse(id) ? id : 'activity:' + id; };
   function needs() {
@@ -124,6 +137,10 @@
     if (P.tools.some(function (t) { return t.id === 'axispay'; }))
       h += row(L('تحويل AxisPay', 'AxisPay transfer'), ax.cents ? B(KFO.money(ax.cents / 100) + ' EGP') : '—', ax.sent ? L('الشيت اتنزل ', 'Sheet downloaded ') + B(ax.sent) : ax.cents ? L('لسه ما اتنزلش', 'Not downloaded yet') : L('لسه مفيش مبلغ', 'No amount yet'));
     if (P.tools.some(function (t) { return t.id === 'nbe-online'; })) { var nb = nbeDays(today); h += row(L('مطابقة الأهلي', 'NBE reconciled'), nb.now, nb.miss); }
+    if (P.tools.some(function (t) { return t.id === 'bm-payout-recon'; })) {
+      var pd = payoutDays(today);
+      h += row(L('مطابقة Payouts بنك مصر', 'BM payouts reconciled'), pd.last ? L('لحد ', 'up to ') + B(KFO.dmy(pd.last)) : '—', pd.miss ? L('أيام لسه ما اتعملتش: ', 'days not reconciled yet: ') + B(pd.miss) : '');
+    }
     h += row(L('العمليات', 'Actions'), B(todays.length), esc(P.heroLine(Object.keys(people).length, Object.keys(tools).length)));
     if (F) {
       h += row(L('نسخة احتياطية', 'Backup'), F.lb ? B(KFO.cairo(F.lb).slice(0, 10) === today ? KFO.cairo(F.lb).slice(11, 16) : KFO.dmy(KFO.cairo(F.lb).slice(0, 10))) : '—', esc(F.lb ? P.ago(F.lb) : L('لسه ما اتعملتش', 'Not taken yet')));
