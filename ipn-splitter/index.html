@@ -150,6 +150,10 @@ dialog::backdrop{background:rgba(6,14,11,.55)}
 #rs{width:min(720px,calc(100vw - 24px))}
 #rs-q{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;font:500 16px/1.3 inherit;font-family:inherit;background:var(--card);color:var(--text)}
 #rs-q:focus,#rs .fld input:focus,#rs .fld select:focus{outline:2px solid var(--seal);outline-offset:-1px}
+#ded{width:min(560px,calc(100vw - 24px))}
+.ded-sum{display:flex;gap:8px 28px;flex-wrap:wrap;font-size:13.5px;color:var(--muted)}
+.ded-sum b{font:600 16px/1.4 var(--mono);color:var(--text);font-variant-numeric:tabular-nums}
+.act.on{border-color:var(--amber);color:var(--amber)}
 .rs-list{display:grid;gap:6px;max-height:52vh;overflow:auto}
 .rs-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text);font:inherit;text-align:start;cursor:pointer}
 .rs-row:hover{border-color:var(--seal)} .rs-row:focus-visible{outline:2px solid var(--seal)}
@@ -400,6 +404,7 @@ html[lang="ar"] .mgrid .fld select{font-family:var(--ar)}
       </div>
       <div class="now-b">
         <button class="dl ghost" type="button" id="rs-open" data-t="rsOpen"></button>
+        <button class="dl ghost" type="button" id="ded-open" data-t="dedOpen" disabled></button>
         <button class="dl ghost" type="button" id="m-open" data-t="mfOpen" aria-expanded="false" aria-controls="manual"></button>
         <button class="dl ghost" type="button" id="new-batch" data-t="newBatch" hidden></button>
       </div>
@@ -554,6 +559,21 @@ html[lang="ar"] .mgrid .fld select{font-family:var(--ar)}
         </div></div>
 </dialog>
 
+<dialog id="ded" aria-labelledby="ded-t">
+  <div class="dlg-h"><h2 id="ded-t" data-t="dedOpen"></h2><button class="xb" type="button" id="ded-x" data-ta="close">×</button></div>
+  <form class="dlg-b" id="ded-form">
+    <div class="fld"><label class="top" for="ded-mid">MID</label><select id="ded-mid"></select></div>
+    <div class="settings">
+      <div class="fld"><label class="top" for="ded-amt" data-t="dedAmt"></label><input type="text" id="ded-amt" dir="ltr" inputmode="decimal" autocomplete="off"></div>
+      <div class="fld"><label class="top" for="ded-why" data-t="dedWhy"></label><input type="text" id="ded-why" autocomplete="off" maxlength="80"></div>
+    </div>
+    <div class="ded-sum"><span><span data-t="dedBefore"></span> <b id="ded-full" dir="ltr">—</b></span><span><span data-t="dedLeft"></span> <b id="ded-net" dir="ltr">—</b></span></div>
+    <div class="merr" id="ded-err" role="alert" hidden></div>
+    <div class="now-b"><button class="dl" type="submit" data-t="dedSave"></button>
+      <button class="dl ghost" type="button" id="ded-drop" data-t="dedDrop" hidden></button></div>
+  </form>
+</dialog>
+
 <dialog id="rs" aria-labelledby="rs-t">
   <div class="dlg-h"><h2 id="rs-t" data-t="rsOpen"></h2><button class="xb" type="button" id="rs-x" data-ta="close">×</button></div>
   <div class="dlg-b" id="rs-find">
@@ -584,6 +604,7 @@ html[lang="ar"] .mgrid .fld select{font-family:var(--ar)}
 <script src="../upload.js"></script>
 <script src="../db.js"></script>
 <script src="js/app.js"></script>
+<script src="js/deduct.js"></script>
 <script src="js/resend.js"></script>
 <script src="js/tracker.js"></script>
 

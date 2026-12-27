@@ -8,6 +8,11 @@
 const I18N = {
 en:{
   dir:"ltr", other:"العربية", otherLabel:"AR",
+  dedOpen:"Deduct from a MID", dedBtn:"Deduct", dedAmt:"Amount to deduct", dedWhy:"Reason (optional)", dedPick:"— choose the MID —",
+  dedSave:"Deduct", dedDrop:"Remove the deduction", dedBefore:"Before", dedLeft:"Goes out", dedSub:(p)=>`${p.full} − ${p.ded} deducted`,
+  dedNoMid:"Choose the MID", dedNoAmt:"Type an amount above zero", dedTooBig:(p)=>`More than this MID has (${p.max})`,
+  mDed:(p)=>`${p.mid} — ${p.store}: ${p.ded} deducted from ${p.full}, so ${p.net} goes out, in the bank file and the breakdown.${p.why?" Reason: "+p.why+".":""}`,
+  mDedTooBig:(p)=>`${p.mid}: the deduction (${p.ded}) is more than what is loaded for it now (${p.full}). Change the deduction.`,
   rsOpen:"Resend a transfer", mfOpen:"Enter by hand", newBatch:"New batch", newBatchSure:(p)=>`${p.n} not sent to the tracker. Clear anyway?`,
   rsOnly:"Resend only. Nothing else is in this file:", rsMore:"Add another", rsStop:"Cancel the resend", rsQ:"Amount, name, MID or account",
   rsWhy:"Why is it going again?", rsRejected:"Rejected", rsReturned:"Returned", rsAdd:"Resend this transfer only", rsBack:"Back",
@@ -146,6 +151,11 @@ en:{
 },
 ar:{
   dir:"rtl", other:"English", otherLabel:"EN",
+  dedOpen:"خصم من MID", dedBtn:"خصم", dedAmt:"المبلغ اللي هيتخصم", dedWhy:"السبب (اختياري)", dedPick:"— اختار الـ MID —",
+  dedSave:"اخصم", dedDrop:"شيل الخصم", dedBefore:"قبل الخصم", dedLeft:"هيتحوّل", dedSub:(p)=>`${p.full} − ${p.ded} خصم`,
+  dedNoMid:"اختار الـ MID", dedNoAmt:"اكتب مبلغ أكبر من صفر", dedTooBig:(p)=>`أكبر من اللي للـ MID ده (${p.max})`,
+  mDed:(p)=>`${p.mid} — ${p.store}: اتخصم ${p.ded} من ${p.full}، وهيتحوّل ${p.net} في ملف البنك وملف التوزيع.${p.why?" السبب: "+p.why+".":""}`,
+  mDedTooBig:(p)=>`${p.mid}: الخصم (${p.ded}) أكبر من المبلغ المرفوع ليه دلوقتي (${p.full}). عدّل الخصم.`,
   rsOpen:"إعادة تحويلة", mfOpen:"تحويلة يدوي", newBatch:"باتش جديد", newBatchSure:(p)=>`${p.n} سطر متبعتش للتراكر. امسح برضو؟`,
   rsOnly:"إعادة تحويل بس، ومفيش حاجة تانية في الملف:", rsMore:"ضيف كمان واحدة", rsStop:"الغي الإعادة", rsQ:"المبلغ أو الاسم أو الـ MID أو الحساب",
   rsWhy:"هتتحول تاني ليه؟", rsRejected:"Rejected (اترفضت)", rsReturned:"Returned (رجعت)", rsAdd:"حوّل دي بس تاني", rsBack:"رجوع",
@@ -595,7 +605,7 @@ function splitAmount(totalP, capP, mode){
 }
 
 /* ============ state ============ */
-const state = { files:[], manual:[], resend:[], done:new Set(), typedNo:null, given:{}, tab:"ledger", dateTouched:false, bank:[], bd:[], checks:[], totals:[0,0,0], nameOverrides:{}, bankPicks:{},
+const state = { files:[], manual:[], resend:[], done:new Set(), typedNo:null, given:{}, ded:{}, dedResend:{}, dedP:0, fullP:0, tab:"ledger", dateTouched:false, bank:[], bd:[], checks:[], totals:[0,0,0], nameOverrides:{}, bankPicks:{},
                 ledger:{batches:[]}, batch:null, repeats:[] };
 
 /* ============ reading a workbook ============ */
@@ -712,7 +722,8 @@ function rebuild(){
 
   const sources = allSources();
   const rows = sources.flatMap(f=>f.rows);
-  if(!rows.length){ state.bank=[]; state.bd=[]; state.checks=[]; state.totals=[0,0,0]; state.batch=null; state.repeats=[]; return render(); }
+  Deduct.tidy(rows);
+  if(!rows.length){ state.fullP=state.dedP=0; state.bank=[]; state.bd=[]; state.checks=[]; state.totals=[0,0,0]; state.batch=null; state.repeats=[]; return render(); }
 
   // --- integrity: one account must belong to exactly one holder, one MID to one account
   const acctHolders={}, midAccts={};
@@ -794,7 +805,10 @@ function rebuild(){
       checks.push(["warn","mCountGap",{...who,declared:r.declaredN,actual:r.trxN}]);
   }
 
-  const live = rows.filter(r=>r.amountP>0);
+  // The checks above read the files as they are. From here on the deductions are off,
+  // so the bank file, the breakdown and the totals all carry the same net amount.
+  const live = Deduct.apply(rows).filter(r=>r.amountP>0);
+  checks.push(...Deduct.checks(rows));
 
   // --- bank records
   const groups=new Map();
@@ -850,6 +864,7 @@ function rebuild(){
 
   // --- tie-out
   const tIn=live.reduce((s,r)=>s+r.amountP,0);
+  state.fullP=rows.reduce((s,r)=>s+Math.max(0,r.amountP),0); state.dedP=state.fullP-tIn;
   const tBank=bank.reduce((s,r)=>s+r.amountP,0);
   const tBd=bd.reduce((s,r)=>s+r.amountP,0);
   if(!(tIn===tBank&&tBank===tBd))
@@ -956,7 +971,7 @@ function manualRows(){
       // against and must stay silent rather than invent a discrepancy.
       grossP:0, settledP:0, extraP:0, transferP:0, vatP:0,
       trxP:null, trxN:0, declaredN:null,
-      trxIds:[], manual:true
+      trxIds:[], manual:true, src:m
     };
     row.trxIds=[manualTxId(row)];
     return row;
@@ -1075,7 +1090,7 @@ function render(){
   el("t-in").textContent=P.fmt(tIn);
   el("t-bank").textContent=P.fmt(tBank);
   el("t-bd").textContent=P.fmt(tBd);
-  el("s-in").textContent=t("subFiles",{f:okFiles.length,m:mids.size});
+  el("s-in").textContent=state.dedP ? t("dedSub",{full:P.fmt(state.fullP),ded:P.fmt(state.dedP)}) : t("subFiles",{f:okFiles.length,m:mids.size});
   el("s-bank").textContent=t("subRecords",{n:state.bank.length});
   el("s-bd").textContent=t("subLines",{n:state.bd.length});
 
@@ -1092,6 +1107,7 @@ function render(){
   syncNo();
   renderCurrent(okFiles.length);
   Resend.bar();
+  el("ded-open").disabled=!okFiles.length||done;
 
   renderChecks();
   renderBank();
@@ -1140,7 +1156,7 @@ function renderChecks(){
   };
   // What needs a person stays open; the rest folds into one line.
   const sorted=[...state.checks].sort((a,b)=>order[a[0]]-order[b[0]]);
-  const quiet=c=>(c[0]==="info"||c[0]==="pass")&&c[1]!=="mResend"&&c[1]!=="mDone", was=c.querySelector("details.notes"), open=!!was&&was.open;
+  const quiet=c=>(c[0]==="info"||c[0]==="pass")&&c[1]!=="mResend"&&c[1]!=="mDed"&&c[1]!=="mDone", was=c.querySelector("details.notes"), open=!!was&&was.open;
   const notes=sorted.filter(quiet);
   c.innerHTML=sorted.filter(x=>!quiet(x)).map(line).join("")
     +(notes.length?`<details class="notes"${open?" open":""}><summary>${esc(t("notes",{n:notes.length}))}</summary>${notes.map(line).join("")}</details>`:"");
@@ -1159,7 +1175,7 @@ function renderBank(){
   const heads=["hName","hAcct","hCard","hWallet","hBank","hSwift","hAmount","hReason","hBanks"];
   pb.innerHTML=`<div class="tbl-wrap grid-ltr"><table><thead><tr><th>#</th>`
     + heads.map((h,i)=>`<th${i===6?' style="text-align:right"':''}>${esc(t(h))}</th>`).join("")
-    + `</tr></thead><tbody>`
+    + `<th></th></tr></thead><tbody>`
     + state.bank.map((r,i)=>{
         const cls=r.parts>1?("split"+(r.part===1?" split-first":"")):"";
         return `<tr class="${cls}"><td class="m">${i+1}</td>
@@ -1174,10 +1190,11 @@ function renderBank(){
           <td${r.swift?' class="m"':' class="blank"'}>${r.swift?esc(r.swift):blank}</td>
           <td class="num">${P.fmt(r.amountP)}</td>
           <td class="m">${reason}</td>
-          <td class="blank">${blank}</td></tr>`;
+          <td class="blank">${blank}</td><td>${Deduct.button(r.mids)}</td></tr>`;
       }).join("")
-    + `</tbody><tfoot><tr><td colspan="7">${esc(t("total"))}</td><td class="num">${P.fmt(state.totals[1])}</td><td></td><td></td></tr></tfoot></table></div>`;
+    + `</tbody><tfoot><tr><td colspan="7">${esc(t("total"))}</td><td class="num">${P.fmt(state.totals[1])}</td><td></td><td></td><td></td></tr></tfoot></table></div>`;
 
+  Deduct.wire(pb);
   pb.querySelectorAll(".nm").forEach(node=>{
     node.addEventListener("blur",()=>{
       const v=node.textContent.replace(/\s+/g," ").trim(), a=node.dataset.acct;
@@ -1195,10 +1212,11 @@ function renderBd(){
   if(!state.bd.length){ pd.innerHTML=`<div class="empty">${esc(t("noRecords"))}</div>`; return; }
   pd.innerHTML=`<div class="tbl-wrap grid-ltr"><table><thead><tr>
       <th style="width:22%">${esc(t("hMid"))}</th><th>${esc(t("hStore"))}</th>
-      <th style="text-align:right;width:22%">${esc(t("hSum"))}</th></tr></thead><tbody>`
+      <th style="text-align:right;width:22%">${esc(t("hSum"))}</th><th></th></tr></thead><tbody>`
     + state.bd.map(r=>`<tr><td class="m">${esc(r.mid)}</td><td>${esc(r.store)}</td>
-        <td class="num">${P.fmt(r.amountP)}</td></tr>`).join("")
-    + `</tbody><tfoot><tr><td colspan="2">${esc(t("total"))}</td><td class="num">${P.fmt(state.totals[2])}</td></tr></tfoot></table></div>`;
+        <td class="num">${P.fmt(r.amountP)}</td><td>${Deduct.button([r.mid])}</td></tr>`).join("")
+    + `</tbody><tfoot><tr><td colspan="2">${esc(t("total"))}</td><td class="num">${P.fmt(state.totals[2])}</td><td></td></tr></tfoot></table></div>`;
+  Deduct.wire(pd);
 }
 
 /* Show what the current splitting method actually does to the biggest amount loaded. */
@@ -1225,7 +1243,7 @@ const LOG_HEADERS_EN=["MID","Store Name","Count of TRX","Amount","Settled amount
                       "Transfer fee","Vat","Transferred amount","Date","Agent"];
 
 /* A resend is the same request, already logged once: it adds no row. */
-const logRows = () => allSources().flatMap(f=>f.rows).filter(r=>!r.root);
+const logRows = () => Deduct.apply(allSources().flatMap(f=>f.rows)).filter(r=>!r.root);
 function logDate(){
   const v=el("tdate").value;
   const d=v?new Date(v+"T00:00:00"):new Date();
@@ -1555,7 +1573,7 @@ function startNewBatch(){
   if(state.resend.length && state.files.length){ state.resend=[]; state.typedNo=null; rebuild(); return; }
   const left=window.Tracker ? Tracker.left() : 0;
   if(left && !newSure){ newSure=true; el("new-batch").textContent=t("newBatchSure",{n:left}); return; }
-  Object.assign(state,{files:[],manual:[],resend:[],nameOverrides:{},typedNo:null});
+  Object.assign(state,{files:[],manual:[],resend:[],ded:{},dedResend:{},nameOverrides:{},typedNo:null});
   if(window.Tracker) Tracker.clear();
   renderFiles(); renderManual(); showTab("ledger"); rebuild();
 }
@@ -1599,12 +1617,21 @@ function addFiles(list){
   slot.queue(incoming);
   return reading=reading.then(()=>readBatch(incoming));
 }
+/* The same bytes, not only the same name and size: two exports can share both. */
+async function sameFile(a,b){
+  if(!b || a.name!==b.name || a.size!==b.size) return false;
+  try{
+    const [x,y]=(await Promise.all([a.arrayBuffer(),b.arrayBuffer()])).map(v=>new Uint8Array(v));
+    return x.every((v,i)=>v===y[i]);
+  }catch(e){ return true; }
+}
 async function readBatch(incoming){
   const keep=(f,x)=>state.files.push({id:++fileSeq,name:f.name,size:f.size,file:f,rows:[],...x});
   for(const f of incoming){
     if(!slot.waiting(f)) continue;
     let bad = state.files.length>=MAX_FILES ? {ok:false,size:null,errKey:"errTooMany",errParams:{n:MAX_FILES}}
-      : state.files.some(x=>x.name===f.name&&x.size===f.size) ? {ok:false,errKey:"errDuplicate"} : null;
+      : null;
+    for(const x of state.files) if(!bad && await sameFile(f,x.file)) bad={ok:false,errKey:"errDuplicate"};
     if(bad){ slot.drop(f); keep(f,bad); continue; }
     try{
       const {sheets}=await slot.read(f,{as:"aoan"});
@@ -1687,7 +1714,8 @@ function setToday(){
 function start(){
   state.ledger=ledgerLoad();
   setToday(); showTab("ledger");
+  // The portal's own theme from the first paint, so the page does not flash light first.
   const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  applyTheme(prefersDark?"dark":"light");
+  applyTheme(window.KFO && KFO.effectiveTheme ? KFO.effectiveTheme() : prefersDark?"dark":"light");
   applyLang("en");
 }

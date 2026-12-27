@@ -97,7 +97,7 @@ const pickIt = async (p, q, why) => { await p.click(await p.isVisible('#rs-more'
         const used = new Set([...src.matchAll(/\bt\(\s*"(\w+)"|errKey:"(\w+)"|"(m[A-Z]\w+)"/g)].map((m) => m[1] || m[2] || m[3]));
         document.querySelectorAll('[data-t],[data-ta],[data-tp]').forEach((n) => used.add(n.dataset.t || n.dataset.ta || n.dataset.tp));
         return ['en', 'ar'].flatMap((l) => [...used].filter((k) => k !== 'manual' && I18N[l][k] === undefined).map((k) => l + ':' + k));
-      }, ['app', 'resend'].map((f) => fs.readFileSync(path.join(ROOT, 'ipn-splitter/js', f + '.js'), 'utf8')).join('\n'));
+      }, ['app', 'resend', 'deduct'].map((f) => fs.readFileSync(path.join(ROOT, 'ipn-splitter/js', f + '.js'), 'utf8')).join('\n'));
       check('every text exists in both languages', !gaps.length, gaps);
       check('a new date starts at 1', await p.inputValue('#batch') === '1');
       return p;
@@ -184,6 +184,42 @@ const pickIt = async (p, q, why) => { await p.click(await p.isVisible('#rs-more'
       await p.click('#m-add'); await bank(p); await p.click('#cur-yes');
       await pickIt(p, '2500', 'Rejected'); await p.click('#rs-add');
       check('a wallet transfer is resent to its wallet', await p.evaluate(() => state.bank.length === 1 && state.bank[0].wallet === '01012345678' && state.bank[0].swift === 'MDIGEGCX' && state.bank[0].account === ''));
+      return p;
+    },
+    'Deduct from a MID': async () => {
+      const p = await open(browser);
+      const cut = async (sel, amt) => { await p.click(sel); await p.fill('#ded-amt', amt); await p.press('#ded-amt', 'Enter'); };
+      const amounts = () => p.evaluate(() => ({ bank: state.bank.map((r) => r.amountP), bd: state.bd.map((r) => [r.mid, r.amountP]), t: state.totals }));
+      check('nothing loaded: nothing to deduct from', await p.isDisabled('#ded-open'));
+      await load(p, book(A, 'a.xlsx'));
+      await p.click('#tab-bd'); await cut('#prev-bd tbody tr:nth-child(1) .ded', '8,659.50');
+      let a = await amounts();
+      check('deducted in the breakdown: the bank file follows', a.bank[0] === 9000000 && a.bd[0][1] === 9000000, a);
+      await p.click('#tab-bank'); await cut('#prev-bank tbody tr:nth-child(5) .ded', '121.46');
+      a = await amounts();
+      check('deducted in the bank file: the breakdown follows', a.bd[2][1] === 400000 && a.bank[4] === 400000, a);
+      await p.click('#prev-bank tbody tr:nth-child(2) .ded'); await p.fill('#ded-amt', '5000000'); await p.press('#ded-amt', 'Enter');
+      a = await amounts();
+      check('a split transfer is split again on what is left', a.bank.length === 4 && a.bank[1] === 242050235, a);
+      await p.click('#prev-bank tbody tr:nth-child(4) .ded');
+      check('a transfer that pays two MIDs asks which one', (await p.$$('#ded-mid option')).length === 3);
+      await p.selectOption('#ded-mid', 'MID-5-5'); await p.fill('#ded-amt', '1000.01'); await p.press('#ded-amt', 'Enter');
+      check('more than the MID has is refused', /1,000\.00/.test(await p.textContent('#ded-err')));
+      await p.fill('#ded-amt', '400'); await p.press('#ded-amt', 'Enter');
+      a = await amounts();
+      const want = 9000000 + 242050235 + 400000 + 15230000 + 60000;
+      check('the three totals agree after every deduction', a.t.every((x) => x === want), [a.t, want]);
+      const f = await bank(p), d = await bd(p);
+      check('both downloaded files carry the net amounts', JSON.stringify(f.rows.map((r) => r[2])) === '[90000,2420502.35,4000,152900]' && JSON.stringify(d.map((r) => r[2])) === '[90000,2420502.35,4000,152300,600]', [f.rows, d]);
+      check('the breakdown file keeps its three columns', d.every((r) => r.length === 3));
+      check('no fee or breakdown warning because of a deduction', !(await p.$('#checks .chk.warn')) && !(await p.$('#checks .chk.block')), await p.textContent('#checks'));
+      await p.click('#rs-open'); await p.fill('#rs-q', 'sng'); await p.click('.rs-row'); await p.check('[name=rs-why][value=Rejected]');
+      check('a resend of it sends the net amount', /4,000\.00/.test(await p.textContent('#rs-sel'))); await p.click('#rs-x');
+      await p.click('#cur-yes');
+      check('once transferred, deductions are closed', await p.isDisabled('#ded-open') && !(await p.$('.act.ded')));
+      await p.click('#new-batch'); if (await p.isVisible('#new-batch')) await p.click('#new-batch');
+      await load(p, book([['MID-1-1', 'Women Shoe', 77, 'Women Shoe LLC', '1234567890123']], 'c.xlsx'));
+      check('a deduction does not follow the MID to the next batch', await p.evaluate(() => state.totals[0]) === 7700);
       return p;
     },
     'Screens': async () => {
