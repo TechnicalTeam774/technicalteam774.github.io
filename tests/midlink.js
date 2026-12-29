@@ -35,7 +35,7 @@ const book = (tabs) => {
 /* ---------- made-up data ---------- */
 const D = (d) => 47800 + d;                                                  // Excel days; 47800 = 12 Nov 2030
 const iso = (d) => new Date((D(d) - 25569) * 864e5).toISOString().slice(0, 10);
-const KH = ['Merchant ID', 'Account ID', 'Store Name', 'Transaction ID', 'Gateway Transaction Reference', 'Type', 'Date', 'amount', 'Card Number', 'Authorization ID', 'Reference Number'];
+const KH = ['Merchant ID', 'Account ID', 'Store Name', 'Transaction ID', 'Gateway Transaction Reference', 'Type', 'Date', 'amount', 'Card Number', 'Authorization ID', 'Reference Number', 'Card Holder Name'];
 const K = (n, ref, d, amt, card, auth, rrn) => ['MID-100-' + n, 'ACC-' + n, 'Shop ' + n, 'TX-' + ref, ref, 'PAYMENT', iso(d), amt, card, auth, rrn];
 const csv = (rows) => rows.map((r) => r.join(',')).join('\n') + '\n';
 const LOANS = csv([KH, K(1, 'CL900000000001', 1, 500, '', '', ''), K(2, 'CL900000000002', 1, 700, '', '', '')]);
@@ -44,6 +44,8 @@ const CARDS = csv([KH,
   K(3, 'G3', 1, 300, '40000033****0003', '333333', ''), K(4, 'G4', 1, 400, '40000044****0004', '444444', ''),
   K(5, 'G5', 1, 500, '40000055****0005', '555555', ''), K(6, 'G6', 1, 600, '40000066****0006', '666666', ''),
   K(7, 'G7', 1, 700, '40000077****0007', '777777', ''), K(8, 'G8', 1, 700, '40000077****0007', '777777', ''),
+  K(20, 'A1', 1, 210, '50000020****7001', '202020', '').concat('Apple Pay Digital Wallet'), K(21, 'A2', 1, 220, '50000021****7002', '212121', '').concat('Apple Pay Digital Wallet'),
+  K(22, 'A3', 1, 230, '50000022****7003', '222222', '').concat('Apple Pay Digital Wallet'), K(23, 'A4', 1, 230, '50000022****7004', '222222', '').concat('Apple Pay Digital Wallet'), K(24, 'A5', 1, 240, '50000024****7005', '242424', '').concat('Some Person'),
   K(9, 'G9', 1, 900, '40000099****0009', '999999', '634100000009')]);
 const LH = ['Breakdown Date', 'Vendor', 'Loan Number', 'Settled amount', 'Branch', 'MID', 'Merchant Name'];
 const loan = (n, amt) => [D(1), 'Vendor A', n, amt, 'Retail', 'Missing MID', 'Missing MID'];
@@ -63,6 +65,12 @@ const NBE = book([['Sheet1', sheet([NH,
   N('400000******0006', 4, 666666, 600),                // three days later
   N('400000******0007', 1, 777777, 700),                // two merchants fit
   ['BANK SHOP TOTAL', 'MER001', null, null, null, 2801]], (r) => r ? 2 : 1)]]);
+const APPLE = book([['Sheet1', sheet([NH,
+  N('500000******1001', 1, 202020, 210),                // Apple Pay, the bank's own last 4
+  N('599999******1002', 1, 212121, 220),                // Apple Pay, another first 6
+  N('500000******1003', 1, 222222, 230),                // Apple Pay, two merchants fit
+  N('500000******1005', 1, 242424, 240),                // not Apple Pay
+  N('500000******1001', 1, 202020, 211)], (r) => r ? 2 : 1)]]);   // another amount
 const BM = csv([['Merchant Name', 'Card Number', 'Authorization Code', 'RRN', 'Transaction Amount', 'Transaction Date'],
   ['BANK SHOP', '512345******1111', '000001', '634100000009', 900, iso(1)], ['BANK SHOP', '400000******0001', '012345', '634100000777', 100, iso(1)]]);
 
@@ -112,6 +120,7 @@ const BM = csv([['Merchant Name', 'Card Number', 'Authorization Code', 'RRN', 'T
     check('nothing to run and no results before the files are in', o.before.run && o.before.out === 'none', o.before);
     check('one Upload button puts each file in its own box, side by side on a phone', /TRX\.csv/.test(o.boxes.src) && /ValU\.xlsx/.test(o.boxes.fill) && o.boxes.side, o.boxes);
     check('no sideways scroll on a phone', o.wide <= 0, o.wide);
+    check('an .xlsx is not reported as another kind of file', !/xlsx/.test(o.warns), o.warns);
     check('no tab is added', o.names.join() === 'Summary,Loans,Missing MID', o.names);
     check('MID and store name go in their own columns, no other column is added', JSON.stringify(o.rows.Loans.map((r) => r.slice(5))) === JSON.stringify([['MID', 'Merchant Name'], ['MID-100-1', 'Shop 1'], ['Missing MID', 'Missing MID'], ['MID-100-2', 'Shop 2'], [null, null]]), o.rows.Loans);
     const was = VALU.find((f) => f.name === 'xl/worksheets/sheet2.xml').data, strip = (x) => x.replace(/<is>.*?<\/is>/g, '');
@@ -140,6 +149,12 @@ const BM = csv([['Merchant Name', 'Card Number', 'Authorization Code', 'RRN', 'T
     check('two merchants fit → missing, no guess', got[7] === 'Missing MID', got);
     check('the merchant\'s total line is left alone', got[8] == null, got);
     check('no Missing MID tab for a bank, though rows are missing', o.names.join() === 'Sheet1' && o.bad.length === 0, [o.names, o.bad]);
+
+    console.log('Apple Pay: the bank prints another last 4 for the same card');
+    o = await run(CARDS, 'NBE Apple.xlsx', APPLE);
+    const ap = o.rows.Sheet1.map((r) => r[6]);
+    check('code + amount + date + first 6 → MID, store and transaction, and the row says how', JSON.stringify(o.rows.Sheet1[1].slice(6)) === JSON.stringify(['MID-100-20', 'Shop 20', 'TX-A1', 'Apple Pay: Authorization Code + Amount + Date + Card First 6', '500000******1001 (Kashier 50000020****7001) · 202020 · 210.00 · ' + iso(1)]), o.rows.Sheet1[1]);
+    check('another first 6, two merchants, a card that is not Apple Pay, another amount → missing', ap.slice(2).join() === Array(4).fill('Missing MID').join(), ap);
 
     o = await run(LOANS, 'ValU2.xlsx', book([['Loans', VALU.find((f) => f.name === 'xl/worksheets/sheet2.xml').data]]));
     check('a BNPL sheet without a Missing MID tab gets one', o.names.join() === 'Loans,Missing MID' && o.rows['Missing MID'].length === 2 && o.rows.Loans[0].length === 7 && o.bad.length === 0, [o.names, o.rows]);

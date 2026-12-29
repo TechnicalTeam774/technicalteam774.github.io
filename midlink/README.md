@@ -12,6 +12,11 @@ statement, from a Kashier transactions export.
 - Bank sheets (`js/bank.js`): card number + authorization code + amount + date,
   all four. RRN + amount first when both files have an RRN (Banque Misr).
   National Bank prints the authorization code under "Trans. Batch No.".
+- Apple Pay: the bank can print a different number for the same card than
+  Kashier's export does (every Meeza one seen so far). Those match on code +
+  amount + date + first 6, only when Kashier's Card Holder Name is Apple Pay.
+- Bank sheets are read first, so only the transactions they ask for are kept
+  from Kashier's export. Its size does not matter.
 - Instalment and wallet sheets: loan number or transaction reference.
 
 Files are read inside the browser and never leave it. Large exports: save them
