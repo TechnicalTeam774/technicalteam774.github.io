@@ -95,7 +95,7 @@ async function grab(f){
 const asIn=f=>isCSV(f)?{as:'text',comma:true}:{as:'aoa'};
 /** slot: the upload box that shows the rows and the % */
 async function eachSheet(file,cb,onProg,slot){
-  file._zip=!isCSV(file)&&KEEP.can(await file.slice(0,8).arrayBuffer());
+  file._zip=!isCSV(file)&&new TextDecoder().decode(await file.slice(0,2).arrayBuffer())==='PK';
   const d=await slot.read(file,{...asIn(file),from:await grab(file),onProgress:p=>onProg(p.pct||0)});
   for(const s of d.sheets) await cb(s.name,isCSV(file)?s.rows:await READER.aoa(s,null),isCSV(file)?{r:0,c:0}:{r:s.ref?s.ref.r:0,c:s.ref?s.ref.c:0});
 }
@@ -119,8 +119,10 @@ function findHeader(rows){
 }
 
 /* ---------- index ---------- */
-async function buildIndex(files,opts,onProg){
-  const idMap=new Map(), nmMap=new Map(), amtMap=new Map(), midMap=new Map(), storeOf=new Map(), bank=MBANK.index(), methods=new Map();
+/** want: the bank keys being looked for (MBANK.wants), when the sheets to fill are all bank
+    statements: only those transactions are kept, so the export can be any size */
+async function buildIndex(files,opts,onProg,want){
+  const idMap=new Map(), nmMap=new Map(), amtMap=new Map(), midMap=new Map(), storeOf=new Map(), bank=MBANK.index(want), methods=new Map();
   let rows=0, dMin=null, dMax=null;
   /* a phone or a national id identifies a person, not a transaction — the same
      person shops at many merchants, so these keys are indexed but ranked last */
@@ -154,6 +156,7 @@ async function buildIndex(files,opts,onProg){
       if(store!=null&&store!==''&&!storeOf.has(String(mid))) storeOf.set(String(mid),store);
       MBANK.add(bank,C.bank,row,mid,store,txid,C.type>=0?row[C.type]:'',C.status>=0?row[C.status]:'');
       if(C.method>=0&&row[C.method]) methods.set(row[C.method],(methods.get(row[C.method])||0)+1);
+      if(want){ const d=C.date>=0?toDate(row[C.date]):null; if(d){ if(!dMin||d<dMin) dMin=d; if(!dMax||d>dMax) dMax=d; } return; }
       const mdg=String(mid).replace(/\D/g,'');
       if(mdg.length>=6&&!midMap.has(mdg)) midMap.set(mdg,{mid,store});
       C.flat.forEach(i=>{
@@ -326,8 +329,20 @@ const STATUSRX=/^(status|staus|match\s*status|reconcilation|reconciliation)$/i;
 const TOTALRX=/^\s*(grand\s*|sub\s*)?total\b|^\s*(ال)?[إا]جمال/i;
 const ours=(P,i)=>i===P.mid||i===P.store||i===P.tx||i===P.key||i===P.val;
 const hasText=(r,P)=>r.some((v,i)=>!ours(P,i)&&typeof v==='string'&&/[a-z\u0600-\u06FF]/i.test(v));
-const HOW={four:'كارت + كود التفويض + المبلغ + التاريخ',four1:'كارت + كود التفويض + المبلغ + التاريخ (فرق يوم)',rrn:'RRN + المبلغ'};
+const HOW={four:'كارت + كود التفويض + المبلغ + التاريخ',four1:'كارت + كود التفويض + المبلغ + التاريخ (فرق يوم)',rrn:'RRN + المبلغ',
+  apple:'Apple Pay: كود التفويض + المبلغ + التاريخ + أول 6 من الكارت',apple1:'Apple Pay: كود التفويض + المبلغ + التاريخ + أول 6 من الكارت (فرق يوم)'};
 
+/** the keys to look for when every table is a bank statement, else null (keep the whole export) */
+function bankKeys(read){
+  const w=MBANK.wants(); let any=false;
+  for(const {rr} of read){
+    const h=findHeader(rr), head=Array.from(rr[h]||[],v=>String(v==null?'':v).trim());
+    if(head.filter(Boolean).length<3) continue;
+    const B=MBANK.detect(head); if(!B) return null;
+    any=true; for(let i=h+1;i<rr.length;i++) if(rr[i]) MBANK.want(w,B,rr[i]);
+  }
+  return any?w:null;
+}
 /** one tab: every transaction row gets its result; null when the tab holds no table */
 async function matchTab(file,sn,rr,org,opts){
   if(!rr.length) return null;
@@ -346,7 +361,7 @@ async function matchTab(file,sn,rr,org,opts){
       const m=MBANK.match(IDX.bank,B,row);
       res=m.how?{mid:m.mid,store:m.store,txid:m.tx,key:HOW[m.how],val:m.val,lvl:0}
         :{mid:m.mid,store:'',key:m.mid==='CONFLICT'?'مفاتيح متعارضة':'مفيش مطابقة',val:'',lvl:3};
-      if(m.how==='four1') off++;
+      if(/1$/.test(m.how||'')) off++;
     }else{
       if(texty&&!hasText(row,P)){ out.push({row,res:null}); return; }
       res=matchRow(row.map((v,i)=>i===P.status||ours(P,i)?null:v),IDX,opts);
@@ -404,7 +419,7 @@ en:{
  sub_hist:'Every match is recorded with its date and time, along with each row that came back without a MID. The log is stored in this browser on this device and is never sent anywhere.',
  b1:'Kashier\'s file', b1d:'Transactions export that has the MID',
  b2:'Sheet to fill', b2d:'Instalment company, bank or wallet',
- w1:'<b>National Bank:</b> all four together: card number, authorization code, amount, date.',
+ w1:'<b>National Bank:</b> all four together: card number, authorization code, amount, date. Apple Pay rows whose last 4 differ: code, amount, date and first 6.',
  w2:'<b>Banque Misr:</b> RRN with the amount when both files have it, otherwise the same four.',
  w3:'<b>Instalments and wallets:</b> the loan number or transaction reference, as it is in Kashier\'s export.',
  m1:'Exact', m1d:'The transaction\'s own number only.',
@@ -446,6 +461,8 @@ const KMAP={
  'كارت + كود التفويض + المبلغ + التاريخ':'Card Number + Authorization Code + Amount + Date',
  'كارت + كود التفويض + المبلغ + التاريخ (فرق يوم)':'Card Number + Authorization Code + Amount + Date (1 day apart)',
  'RRN + المبلغ':'RRN + Amount',
+ 'Apple Pay: كود التفويض + المبلغ + التاريخ + أول 6 من الكارت':'Apple Pay: Authorization Code + Amount + Date + Card First 6',
+ 'Apple Pay: كود التفويض + المبلغ + التاريخ + أول 6 من الكارت (فرق يوم)':'Apple Pay: Authorization Code + Amount + Date + Card First 6 (1 day apart)',
  'مكتوب في الشيت من الأول':'Already in the sheet',
  'رقم التاجر لدى البنك (مستنتج)':'Bank merchant number (inferred)',
  'High':'High',
@@ -613,14 +630,17 @@ $('#run').onclick=async()=>{
     const mode=(document.querySelector('input[name=mode]:checked')||{}).value||'balanced';
     const opts={merchant:mode!=='strict',amt:mode==='wide',nameTie:mode==='wide',nameOnly:false,
                 lite:$('#optLite').checked,tol:+$('#tol').value||0,minLen:+$('#minLen').value||5};
+    /* the sheets to fill first: a bank's rows say which transactions to keep from Kashier's file */
+    const read=[];
+    for(const f of provFiles) await eachSheet(f,(sn,rr,org)=>{ read.push({f,sn,rr,org}); },p=>prog(L('قراءة ','Reading ')+f.name,p),SLOT.fill);
     btn.textContent=L('بيقرا ملف كاشير…','Reading Kashier\'s file…');
-    IDX=await buildIndex(portalFiles,opts,p=>prog(L('قراءة ملف كاشير','Reading Kashier\'s file'),p));
+    IDX=await buildIndex(portalFiles,opts,p=>prog(L('قراءة ملف كاشير','Reading Kashier\'s file'),p),bankKeys(read));
     if(!IDX.rows) throw new Error(L('ملف كاشير مفيهوش صفوف فيها Merchant ID.','Kashier\'s file has no rows with a Merchant ID.'));
     btn.textContent=L('بيطابق…','Matching…');
     const sheets=[];
     for(const f of provFiles){
       const tabs=[];
-      await eachSheet(f,async(sn,rr,org)=>{ const t=await matchTab(f,sn,rr,org,opts); if(t) tabs.push(t); },p=>prog(L('قراءة ','Reading ')+f.name,p),SLOT.fill);
+      for(const x of read) if(x.f===f){ const t=await matchTab(f,x.sn,x.rr,x.org,opts); if(t) tabs.push(t); }
       sheets.push(...pickTabs(tabs));
     }
     if(!sheets.length) throw new Error(L('مفيش جدول معاملات في الشيت.','No transactions table in the sheet.'));
@@ -660,7 +680,7 @@ function paint(){
     L('نزّل تصدير فيه Card Number و Authorization ID.','export one that has Card Number and Authorization ID.'));
   if(sum('outside')) w.push('<b>'+n(sum('outside'))+' '+L('صف من الـ Missing تاريخه بره تصدير كاشير','missing rows are dated outside Kashier\'s export')+'</b> (<bdi dir="ltr">'+iso(IDX.dMin)+' → '+iso(IDX.dMax)+'</bdi>) — '+L('نزّل فترة أوسع وارفعها تاني.','export a wider period and upload it again.'));
   if(sum('diff')) w.push('<b>'+n(sum('diff'))+' '+L('صف مكتوب فيه MID غير اللي في تصدير كاشير','rows already hold a MID that differs from Kashier\'s export')+'</b> — '+L('سبنا اللي مكتوب في الشيت. راجعهم.','the one in the sheet was kept. Check them.'));
-  if(sum('off')) w.push('<b>'+n(sum('off'))+' '+L('صف فرق التاريخ بينه وبين كاشير يوم واحد','rows are one day apart from Kashier')+'</b> — '+L('الكارت والكود والمبلغ متطابقين.','card, code and amount all agree.'));
+  if(sum('off')) w.push('<b>'+n(sum('off'))+' '+L('صف فرق التاريخ بينه وبين كاشير يوم واحد','rows are one day apart from Kashier')+'</b> — '+L('الكود والمبلغ متطابقين.','code and amount agree.'));
   if(c[4]) w.push('<b>'+n(c[4])+' '+L('صف نفس بياناته عند أكتر من تاجر','rows fit more than one merchant')+'</b> — '+L('اتسابوا Missing MID ومفيش تخمين.','left as Missing MID, nothing is guessed.'));
   if(c[2]) w.push('<b>'+n(c[2])+' '+L('صف اتخمّن بالاسم','rows guessed by name')+'</b> — '+L('راجعهم.','check them.'));
   if(new Set(S.filter(s=>!s.src._zip).map(s=>s.file)).size) w.push('<b>'+L('الملف مش xlsx','The file is not .xlsx')+'</b> — '+L('عشان الألوان والفورمات تفضل زي ما هي، احفظه من إكسل بصيغة xlsx وارفعه تاني.','to keep its colours and format, save it from Excel as .xlsx and upload it again.'));
