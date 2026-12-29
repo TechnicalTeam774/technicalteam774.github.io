@@ -35,7 +35,7 @@ const book = (tabs) => {
 /* ---------- made-up data ---------- */
 const D = (d) => 47800 + d;                                                  // Excel days; 47800 = 12 Nov 2030
 const iso = (d) => new Date((D(d) - 25569) * 864e5).toISOString().slice(0, 10);
-const KH = ['Merchant ID', 'Account ID', 'Store Name', 'Transaction ID', 'Gateway Transaction Reference', 'Type', 'Date', 'amount', 'Card Number', 'Authorization ID', 'Reference Number', 'Card Holder Name'];
+const KH = ['Merchant ID', 'Account ID', 'Store Name', 'Transaction ID', 'Gateway Transaction Reference', 'Type', 'Date', 'amount', 'Card Number', 'Authorization ID', 'Reference Number', 'Card Holder Name', 'Card Type', 'Credentials bank', 'Status'];
 const K = (n, ref, d, amt, card, auth, rrn) => ['MID-100-' + n, 'ACC-' + n, 'Shop ' + n, 'TX-' + ref, ref, 'PAYMENT', iso(d), amt, card, auth, rrn];
 const csv = (rows) => rows.map((r) => r.join(',')).join('\n') + '\n';
 const LOANS = csv([KH, K(1, 'CL900000000001', 1, 500, '', '', ''), K(2, 'CL900000000002', 1, 700, '', '', '')]);
@@ -46,6 +46,12 @@ const CARDS = csv([KH,
   K(7, 'G7', 1, 700, '40000077****0007', '777777', ''), K(8, 'G8', 1, 700, '40000077****0007', '777777', ''),
   K(20, 'A1', 1, 210, '50000020****7001', '202020', '').concat('Apple Pay Digital Wallet'), K(21, 'A2', 1, 220, '50000021****7002', '212121', '').concat('Apple Pay Digital Wallet'),
   K(22, 'A3', 1, 230, '50000022****7003', '222222', '').concat('Apple Pay Digital Wallet'), K(23, 'A4', 1, 230, '50000022****7004', '222222', '').concat('Apple Pay Digital Wallet'), K(24, 'A5', 1, 240, '50000024****7005', '242424', '').concat('Some Person'),
+  K(30, 'M1', 1, 310, '50780978****8001', '303030', '').concat('', 'MEEZA', 'nbe', 'Approved'),
+  K(31, 'M2', 1, 320, '50780978****8002', '313131', '').concat('', 'MEEZA', 'nbe', 'Rejected'), K(32, 'M3', 1, 320, '50780978****8002', '313131', '').concat('', 'MEEZA', 'nbe', 'Approved'),
+  K(33, 'M4', 1, 330, '41000000****8003', '323232', '').concat('', 'Visa', 'banque misr', 'Approved'), K(34, 'M5', 1, 330, '41000000****8003', '323232', '').concat('', 'Visa', 'nbe', 'Approved'),
+  K(35, 'M6', 20, 340, '41000000****8004', '343434', '').concat('', 'Visa', 'nbe', 'Approved').map((v) => v === 'PAYMENT' ? 'REFUND' : v),
+  K(36, 'M7', 5, 350, '41000000****8005', '353535', '').concat('', 'Visa', 'nbe', 'Approved').map((v) => v === 'PAYMENT' ? 'REVERSAL' : v),
+  K(37, 'M8', 5, 360, '41000000****8006', '363636', '').concat('', 'Visa', 'nbe', 'Approved'),
   K(9, 'G9', 1, 900, '40000099****0009', '999999', '634100000009')]);
 const LH = ['Breakdown Date', 'Vendor', 'Loan Number', 'Settled amount', 'Branch', 'MID', 'Merchant Name'];
 const loan = (n, amt) => [D(1), 'Vendor A', n, amt, 'Retail', 'Missing MID', 'Missing MID'];
@@ -71,6 +77,14 @@ const APPLE = book([['Sheet1', sheet([NH,
   N('500000******1003', 1, 222222, 230),                // Apple Pay, two merchants fit
   N('500000******1005', 1, 242424, 240),                // not Apple Pay
   N('500000******1001', 1, 202020, 211)], (r) => r ? 2 : 1)]]);   // another amount
+const POS = book([['Sheet1', sheet([NH.concat('Bank'),
+  N('507809******1001', 1, 303030, 310),                // Meeza on a phone, POS: no holder name
+  N('507809******1002', 1, 313131, 320),                // a declined try at another merchant
+  N('410000******8003', 1, 323232, 330),                // the same keys at another bank
+  N('410000******8004', 1, 343434, -340),               // a refund, 19 days later at Kashier
+  N('410000******8005', 1, 353535, 350),                // paid by the bank, reversed at Kashier
+  N('410000******8006', 1, 363636, 360),                // a payment 4 days apart
+  N('507809******1001', 1, 303030, 311)].map((x, i) => i ? x.concat('nbe') : x), (r) => r ? 2 : 1)]]);   // another amount
 const BM = csv([['Merchant Name', 'Card Number', 'Authorization Code', 'RRN', 'Transaction Amount', 'Transaction Date'],
   ['BANK SHOP', '512345******1111', '000001', '634100000009', 900, iso(1)], ['BANK SHOP', '400000******0001', '012345', '634100000777', 100, iso(1)]]);
 
@@ -153,8 +167,29 @@ const BM = csv([['Merchant Name', 'Card Number', 'Authorization Code', 'RRN', 'T
     console.log('Apple Pay: the bank prints another last 4 for the same card');
     o = await run(CARDS, 'NBE Apple.xlsx', APPLE);
     const ap = o.rows.Sheet1.map((r) => r[6]);
-    check('code + amount + date + first 6 → MID, store and transaction, and the row says how', JSON.stringify(o.rows.Sheet1[1].slice(6)) === JSON.stringify(['MID-100-20', 'Shop 20', 'TX-A1', 'Apple Pay: Authorization Code + Amount + Date + Card First 6', '500000******1001 (Kashier 50000020****7001) · 202020 · 210.00 · ' + iso(1)]), o.rows.Sheet1[1]);
+    check('code + amount + date + first 6 → MID, store and transaction, and the row says how', JSON.stringify(o.rows.Sheet1[1].slice(6)) === JSON.stringify(['MID-100-20', 'Shop 20', 'TX-A1', 'Meeza / Apple Pay: Authorization Code + Amount + Date + Card First 6', '500000******1001 (Kashier 50000020****7001) · 202020 · 210.00 · ' + iso(1)]), o.rows.Sheet1[1]);
     check('another first 6, two merchants, a card that is not Apple Pay, another amount → missing', ap.slice(2).join() === Array(4).fill('Missing MID').join(), ap);
+
+    console.log('POS: Meeza, refunds, declined and other banks');
+    o = await run(CARDS, 'NBE POS.xlsx', POS);
+    const ps = o.rows.Sheet1.map((r) => r[7]);
+    check('a Meeza row with another last 4 matches without a holder name', ps[1] === 'MID-100-30', ps);
+    check('a declined transaction and another bank\'s never compete', ps[2] === 'MID-100-32' && ps[3] === 'MID-100-34' && /1.{0,40}مرفوض/.test(o.warns) && /1.{0,40}لبنك تاني/.test(o.warns), [ps, o.warns]);
+    check('a refund on another date matches, and the row shows both dates', ps[4] === 'MID-100-35' && o.rows.Sheet1[4][9] === 'TX-M6' && o.rows.Sheet1[4][10] === 'Card Number + Authorization Code + Amount (refund or reversal, another date)' && o.rows.Sheet1[4][11].includes(iso(1) + ' (Kashier ' + iso(20) + ')'), o.rows.Sheet1[4]);
+    check('paid by the bank but reversed at Kashier → MID, and the page says so', ps[5] === 'MID-100-36' && /Reversal/.test(o.warns), [ps, o.warns]);
+    check('a payment on another date, or another amount → missing', ps[6] === 'Missing MID' && ps[7] === 'Missing MID', ps);
+    check('a complete file is not reported as cut', !/65,536/.test(o.warns), o.warns);
+
+    const cut = await ctx.newPage(); await cut.goto('https://portal.test/midlink/'); await cut.waitForFunction(() => window.KEEP && window.MBANK);
+    const xls = Buffer.from(await cut.evaluate((h) => {                          // an .xls filled to its last row
+      const rows = [h]; for (let i = 1; i < 65536; i++) rows.push(['MID-1-1', 'ACC', 'Shop', 'TX-' + i]);
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'T'); return XLSX.write(wb, { type: 'base64', bookType: 'biff8' });
+    }, KH), 'base64');
+    await cut.setInputFiles('#fileA', { name: 'TRX.xls', mimeType: 'application/octet-stream', buffer: xls });
+    await cut.setInputFiles('#fileB', { name: 'NBE.xlsx', mimeType: 'application/octet-stream', buffer: await zip(cut, POS) });
+    await cut.waitForFunction(() => !document.querySelector('#run').disabled); await cut.click('#run'); await cut.waitForSelector('#out.on');
+    const cw = await cut.textContent('#warns'); await cut.close();
+    check('an .xls filled to row 65,536 is reported as cut', /TRX\.xls/.test(cw) && /65,536/.test(cw), cw);
 
     o = await run(LOANS, 'ValU2.xlsx', book([['Loans', VALU.find((f) => f.name === 'xl/worksheets/sheet2.xml').data]]));
     check('a BNPL sheet without a Missing MID tab gets one', o.names.join() === 'Loans,Missing MID' && o.rows['Missing MID'].length === 2 && o.rows.Loans[0].length === 7 && o.bad.length === 0, [o.names, o.rows]);
