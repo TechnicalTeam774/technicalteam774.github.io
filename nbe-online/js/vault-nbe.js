@@ -38,7 +38,7 @@
           x.synced = d.status; dirty = true; return;
         }
         if (!d) add.push({ fkey: key, fdate: /^\d{4}-\d{2}-\d{2}$/.test(x.sd || '') ? x.sd : null, amount: typeof x.net === 'number' ? x.net : null, merchant: x.name || '',
-          row: { id: x.id, sd: x.sd, mid: x.mid, raw: x.raw, name: x.name, card: x.card, td: x.td, appr: x.appr, amt: x.amt, net: x.net, found: x.found, by: x.by } });
+          row: { id: x.id, sd: x.sd, mid: x.mid, raw: x.raw, name: x.name, card: x.card, td: x.td, appr: x.appr, amt: x.amt, net: x.net, found: x.found, by: x.by, twice: x.twice } });
         if (!d ? st !== 'open' : d.status !== st) { var res = {}; RES.forEach(function (f) { if (x[f] !== undefined) res[f] = x[f]; }); chg.push({ fkey: key, status: st, result: res }); }
         if (x.synced !== st) { x.synced = st; dirty = true; }
       });

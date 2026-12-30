@@ -15,8 +15,8 @@
   var signed = function (c) { return c > 0 ? '+' + fm(c) : c < 0 ? '−' + fm(-c) : fm(0); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (m) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]; }); };
   var norm = function (s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9\u0600-\u06FF]/g, ''); };
-  var LAB = { ok: ['ok', 'Matched'], unpaid: ['bad', 'Not paid by the bank'], bank: ['warn', 'Missing from merchant statement'], diff: ['bad', 'Amount differs'], nocover: ['mute', 'Not in bank statement'] };
-  var ORD = { unpaid: 0, diff: 1, bank: 2, nocover: 3, ok: 4 };
+  var LAB = { ours: ['warn', 'Received, not in Kashier’s export'], ok: ['ok', 'Matched'], unpaid: ['bad', 'Not paid by the bank'], bank: ['warn', 'Missing from merchant statement'], diff: ['bad', 'Amount differs'], nocover: ['mute', 'Not in bank statement'] };
+  var ORD = { ours: -1, unpaid: 0, diff: 1, bank: 2, nocover: 3, ok: 4 };
   var last = null;
 
   /** the bank cuts long names: two names are the same when one starts with the other */
@@ -27,9 +27,10 @@
     res.forEach(function (R) {
       sds.push(R.sd); vds.push(R.vd);
       R.lines.forEach(function (l) {
-        var g = by[l.mid] || (by[l.mid] = { mid: l.mid, raw: l.raw, ms: null, bank: null, cr: 0, n: 0, bnames: {}, mnames: {}, days: [], tx: [], credits: [] });
+        var g = by[l.mid] || (by[l.mid] = { mid: l.mid, raw: l.raw, ms: null, bank: null, cr: 0, n: 0, bnames: {}, mnames: {}, days: [], tx: [], credits: [], ours: 0 });
         if (l.ms !== null) g.ms = (g.ms || 0) + l.ms;
         if (l.bank !== null) g.bank = (g.bank || 0) + l.bank;
+        if (l.st === 'ours') { g.ours += l.diff; g.oursHint = l.hint; }
         g.cr += l.cr; g.n += l.n;
         l.tx.forEach(function (t) { var nm = t.bname || t.kname; if (nm) g.mnames[nm] = 1; g.tx.push(t); });   /* Kashier's export: the matched merchant's name */
         l.credits.forEach(function (c) { if (c.name) g.bnames[c.name] = 1; g.credits.push(c); });
@@ -41,13 +42,16 @@
       if (!covered) st = 'nocover';
       else if (g.ms !== null && g.bank !== null) st = g.ms === g.bank ? 'ok' : 'diff';
       else st = g.ms !== null ? 'unpaid' : 'bank';
-      g.st = st; g.diff = (g.ms || 0) - (g.bank || 0);
+      g.diff = (g.ms || 0) - (g.bank || 0);
+      if (g.ours && g.diff === g.ours && (st === 'diff' || st === 'bank')) st = 'ours';   /* the whole difference is rows already received (js/recv-nbe.js) */
+      g.st = st;
       var bn = Object.keys(g.bnames), mn = Object.keys(g.mnames);
       g.bname = bn[0] || mn[0] || '';
       g.nameOff = bn.length && mn.length && !bn.some(function (b) { return mn.some(function (m) { return sameName(b, m); }); }) ? { bank: bn.join(' · '), ms: mn.join(' · ') } : null;
       var off = g.days.filter(function (d) { return d.st !== 'ok' && d.st !== 'nocover'; });
       var h = '';
-      if (st === 'ok' && off.length) h = 'Matched over the ' + res.length + ' days: the bank paid it on another day of the same period (' + off.map(function (d) { return dd(d.sd); }).join(', ') + ').';
+      if (st === 'ours') h = g.oursHint;
+      else if (st === 'ok' && off.length) h = 'Matched over the ' + res.length + ' days: the bank paid it on another day of the same period (' + off.map(function (d) { return dd(d.sd); }).join(', ') + ').';
       else if (st === 'diff') h = g.cr && Math.abs(g.diff) === Math.abs(g.cr) ? 'The difference equals the refunds (negative lines) in the statements: ' + fm(Math.abs(g.cr)) + '.' : g.diff > 0 ? 'Over the ' + res.length + ' days the bank paid ' + fm(g.diff) + ' less than the statements.' : 'Over the ' + res.length + ' days the bank paid ' + fm(-g.diff) + ' more than the statements.';
       else if (st === 'unpaid') h = 'In the statements of ' + g.days.filter(function (d) { return d.st === 'unpaid' || d.st === 'diff'; }).map(function (d) { return dd(d.sd); }).join(', ') + ', no settlement on any of the value dates.';
       else if (st === 'bank') h = 'The bank settled it, but it is in none of the ' + res.length + ' merchant statements.';
@@ -56,7 +60,7 @@
       return g;
     });
     lines.sort(function (a, b) { return ORD[a.st] - ORD[b.st] || (a.raw < b.raw ? -1 : a.raw > b.raw ? 1 : 0); });
-    var count = { ok: 0, unpaid: 0, bank: 0, diff: 0, nocover: 0 }; lines.forEach(function (l) { count[l.st]++; });
+    var count = { ok: 0, unpaid: 0, bank: 0, diff: 0, nocover: 0, ours: 0 }; lines.forEach(function (l) { count[l.st]++; });
     var msNet = res.reduce(function (a, R) { return a + R.msNet; }, 0), bankNet = res.reduce(function (a, R) { return a + R.bankNet; }, 0);
     var tieMs = lines.reduce(function (a, l) { return a + (l.ms || 0); }, 0), tieBk = lines.reduce(function (a, l) { return a + (l.bank || 0); }, 0);
     return { ch: L.ch, sds: sds, vds: vds, lines: lines, count: count, msNet: msNet, bankNet: bankNet, tied: tieMs === msNet && tieBk === bankNet, covered: covered, days: res.length,
@@ -66,7 +70,8 @@
   function card(W) {
     var c = W.count, exc = c.unpaid + c.bank + c.diff, all = W.lines.length;
     var span = dd(W.sds[0]) + ' → ' + dd(W.sds[W.sds.length - 1]);
-    var badge = !W.covered ? '<span class="k-badge k-badge-mute">Bank statement doesn’t cover these days</span>' : exc ? '<span class="k-badge k-badge-bad">' + exc + ' to follow up</span>' : '<span class="k-badge k-badge-ok">All matched</span>';
+    var badge = !W.covered ? '<span class="k-badge k-badge-mute">Bank statement doesn’t cover these days</span>' : exc ? '<span class="k-badge k-badge-bad">' + exc + ' to follow up</span>' : c.ours ? '' : '<span class="k-badge k-badge-ok">All matched</span>';
+    if (c.ours) badge += '<span class="k-badge k-badge-warn">' + c.ours + ' received, not in Kashier’s export</span>';
     if (W.covered && W.covered < W.days) badge += '<span class="k-badge k-badge-warn">Bank covers ' + W.covered + ' of ' + W.days + ' days</span>';
     var st = function (k, v, m) { return '<div class="k-stat"><div class="k-k">' + esc(k) + '</div><div class="k-v">' + esc(v) + '</div><div class="k-m">' + esc(m || '') + '</div></div>'; };
     var h = '<div class="k-card" id="nbWkCard"><div class="k-card-h"><div><div class="k-eyebrow">' + esc(NBE.CH[W.ch].name) + ' · ' + W.days + ' days together (weekend)</div><h2 style="margin-top:2px;font-size:15px">' + esc(span) + '</h2></div>' + badge +

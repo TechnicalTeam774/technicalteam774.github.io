@@ -38,7 +38,7 @@
       /* the day's difference (statement − bank) and the MIDs behind it, for the Finance email */
       if (D.covered) {
         var ex = (D.lines || []).filter(function (l) { return l.st === 'unpaid' || l.st === 'diff' || l.st === 'bank'; });
-        var dif = (D.msNet || 0) - (D.bankNet || 0);
+        var dif = (D.msNet || 0) - (D.bankNet || 0) - (D.lines || []).reduce(function (a, l) { return a + (l.st === 'ours' ? l.diff : 0); }, 0);   /* rows we left out are not Finance's difference (js/recv-nbe.js) */
         if (dif || ex.length) out.gaps.push({ sd: D.sd, vd: D.vd, dif: dif, lines: ex });
       }
       (D.nm || []).forEach(function (t) { out.nmTx++; out.nmTot += t.net || 0; var m = String(t.midRaw || t.mid || ''); if (m && !mids[m]) { mids[m] = 1; out.nmMids.push(m); } });

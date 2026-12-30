@@ -48,6 +48,23 @@
     return { keep: keep, dropped: out };
   }
 
+  /** a row left out as a duplicate, while the bank paid (or debited) its MID that day for both copies: put it back (Jimy 2026-12-30) */
+  function paidTwice(ms, bk, vdOf) {
+    var by = {}, n = 0;
+    (ms.dups || []).forEach(function (t) { var k = t.sd + '|' + t.mid; (by[k] = by[k] || []).push(t); });
+    Object.keys(by).forEach(function (k) {
+      var g = by[k], sd = g[0].sd, mid = g[0].mid, vd = vdOf(sd), seen = false, bank = 0, net = 0, add = 0;
+      bk.lines.forEach(function (l) { if (l.mid === mid && l.vd === vd) { seen = true; bank += l.amt; } });
+      ms.tx.forEach(function (t) { if (t.sd === sd && t.mid === mid) net += t.net; });
+      g.forEach(function (t) { add += t.net; });
+      if (!seen || !add || net + add !== bank) return;
+      g.forEach(function (t) { t.twice = 1; delete t.dropWhy; ms.tx.push(t); n++; });
+      ms.dups = ms.dups.filter(function (t) { return !t.twice; });
+    });
+    if (n) ms.notes.push(['ok', n + ' of the rows left out as duplicates ' + (n > 1 ? 'were' : 'was') + ' put back: the bank’s total for the MID counts both copies.']);
+    return n;
+  }
+
   /** remember row IDs from the file's comments: this browser always, the team list when Owner/Admin */
   function learn(rows) {
     var cur = list(), add = 0, now = Date.now(), me = (KFO.session() || {}).email || '';
@@ -80,7 +97,7 @@
     });
     /* duplicate copies: keep one that is already worked on (matched / sent to Finance), else the lowest row ID */
     var groups = {};
-    Object.keys(reg).forEach(function (k) { var x = reg[k]; if (!x || x.state === 'dropped') return; var g = lineKey(x); if (g) (groups[x.ch + '|' + g] = groups[x.ch + '|' + g] || []).push(k); });
+    Object.keys(reg).forEach(function (k) { var x = reg[k]; if (!x || x.state === 'dropped' || x.twice) return; var g = lineKey(x); if (g) (groups[x.ch + '|' + g] = groups[x.ch + '|' + g] || []).push(k); });
     Object.keys(groups).forEach(function (g) {
       var ks = groups[g]; if (ks.length < 2) return;
       var worked = ks.filter(function (k) { return reg[k].state !== 'open'; });
@@ -101,6 +118,6 @@
     return s;
   }
 
-  window.NBDROP = { lineKey: lineKey, fromComment: fromComment, why: why, fileDups: fileDups, learn: learn, load: load, clean: clean, summary: summary, list: list };
+  window.NBDROP = { lineKey: lineKey, fromComment: fromComment, why: why, fileDups: fileDups, paidTwice: paidTwice, learn: learn, load: load, clean: clean, summary: summary, list: list };
   load().then(clean, clean);
 })();
