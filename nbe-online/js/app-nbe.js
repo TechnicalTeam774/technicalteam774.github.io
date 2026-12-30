@@ -67,7 +67,7 @@ var ALIAS = {
   card: ['cardholderno', 'cardholdernumber', 'cardno'], tdate: ['transdate', 'trandate', 'transactiondate'],
   batch: ['transbatchno', 'transactionbatchno'], appr: ['transapprovalno', 'transactionapprovalno', 'approvalno', 'approvalcode'],
   amt: ['transamount', 'transactionamount'], comm: ['transcommission', 'transactioncommission'],
-  net: ['transnetvalue', 'transactionnetvalue'], statNet: ['stattotalnetbalance'],
+  net: ['transnetvalue', 'transactionnetvalue'], statNet: ['stattotalnetbalance'], arn: ['arn'],
   kid: ['id'], kmid: ['merchantid'], ktx: ['kashiertransactionid'], status: ['status'], cmt: ['comments', 'comment']
 };
 /* the installment (TKST) file as NBE sends it: MerName, Add1, StatDate, MerNo_Mer4, Curency, CardHolderNo, TransDate, BatchNo, ApprovalNo, Amount, Commission, NetValue, TotalBal.
@@ -166,20 +166,24 @@ async function googleToken(interactive) {
   if (P && P.googleToken) return P.googleToken(interactive);
   throw new Error('Open NBE Reconciliation from the portal (signed in with Google) to load the sheet, or add the file below.');
 }
-async function loadProcessor() {
-  var pick = $('srcDate').value;
-  if (pick) return loadSaved(pick);
-  var ch = S.ch, tab = CH[ch].tab, btn = $('srcLoad'), saved = '';
-  btn.disabled = true; S.loading = true; $('srcInfo').textContent = 'Loading…';
-  try {
-    var tok = await googleToken(true);
+/** the processor's latest run for one channel: { sd, meta, rows } (rows: header first) */
+async function readProcessor(ch, interactive) {
+    var tab = CH[ch].tab, tok = await googleToken(interactive);
     var ranges = ["'Merchant Statement Processor'!A1:B10", tab + '!A1:L'];
     var url = 'https://sheets.googleapis.com/v4/spreadsheets/' + encodeURIComponent(procId()) + '/values:batchGet?' + ranges.map(function (r) { return 'ranges=' + encodeURIComponent(r); }).join('&') + '&valueRenderOption=FORMATTED_VALUE';
     var r = await fetch(url, { headers: { Authorization: 'Bearer ' + tok } });
     if (!r.ok) throw new Error(r.status === 403 ? 'Your Google account can’t open the Merchant Statement Processor sheet. Ask its owner to share it with you.' : r.status === 404 ? 'The Merchant Statement Processor sheet was not found. Check its link in Settings.' : r.status === 401 ? 'Google sign-in expired. Sign in again from the portal.' : 'Google Sheets answered ' + r.status + '.');
     var j = await r.json(), vr = j.valueRanges || [];
     var meta = {}; ((vr[0] && vr[0].values) || []).forEach(function (x) { if (x[0]) meta[nk(x[0])] = x[1] || ''; });
-    var rows = (vr[1] && vr[1].values) || [];
+    return { sd: pdate(meta.statementdate || ''), meta: meta, rows: (vr[1] && vr[1].values) || [] };
+}
+async function loadProcessor() {
+  var pick = $('srcDate').value;
+  if (pick) return loadSaved(pick);
+  var ch = S.ch, tab = CH[ch].tab, btn = $('srcLoad'), saved = '';
+  btn.disabled = true; S.loading = true; $('srcInfo').textContent = 'Loading…';
+  try {
+    var got = await readProcessor(ch, true), meta = got.meta, rows = got.rows;
     var data = rows.length > 1 ? rows.length - 1 : 0;
     if (!data) throw new Error('The ' + tab + ' tab is empty' + (meta.statementdate ? ' (processor date ' + meta.statementdate + ')' : '') + '.');
     var want = new RegExp(tab + ':\\s*([\\d,]+)\\s*rows', 'i').exec(meta.status || ''), told = want ? +want[1].replace(/,/g, '') : null;
@@ -187,7 +191,7 @@ async function loadProcessor() {
     var fz = S.f[ch];
     fz.ms = fz.ms.filter(function (x) { return !x.fromSheet; });
     if (fz.ms.some(function (x) { return x.data && x.data.sig === sig; })) { KFO.toast('That statement is already added', 'warn'); return; }
-    var sd = pdate(meta.statementdate || '');
+    var sd = got.sd;
     fz.ms.push({ id: uid(), name: 'Merchant Statement Processor · ' + tab + (sd ? ' · ' + dd(sd) : ''), size: u8.length, fromSheet: true, meta: { sd: sd, status: meta.status || '', type: meta.processtype || '', rows: data, told: told }, data: { sig: sig, csv: true, sheets: [{ name: tab, rows: rows }] } });
     KFO.log('Loaded from the sheet', 'Merchant Statement Processor · ' + tab + ' · ' + data + ' rows' + (sd ? ' · ' + dd(sd) : ''));
     saved = await saveStatement(ch, sd, rows, sig, 'Merchant Statement Processor · ' + tab);
@@ -251,11 +255,8 @@ async function saveStatement(ch, sd, rows, sig, source) {
     return 'Saved ' + dd(sd) + ' in the team database' + (have ? ' (replaced the earlier copy)' : '') + ', so it can be picked later.';
   } catch (e) { var m = stErr(e); return m ? 'Not saved in the database: ' + m : ''; }
 }
-async function loadSaved(sd) {
-  var ch = S.ch, btn = $('srcLoad');
-  if (!dbOn()) { KFO.toast('Open NBE Reconciliation from the portal to use saved statements.', 'bad'); return; }
-  btn.disabled = true; S.loading = true; $('srcInfo').textContent = 'Loading ' + dd(sd) + '…';
-  try {
+/** one date kept by the team (database, or the Drive archive), tied out: { r, rows, sig }; null when that date was not kept */
+async function readSaved(ch, sd) {
     var got = await KDB.select('statements', { select: 'sdate,rows_n,net_cents,sig,body,source,saved_by,saved_at', tool: 'eq.nbe-online', channel: 'eq.' + ch, sdate: 'eq.' + sd });
     var r = got[0], rows;
     if (r) rows = JSON.parse(await unGzB64(r.body));
@@ -263,16 +264,26 @@ async function loadSaved(sd) {
       var a = await NV.loadArchived(ch, sd); rows = a.rows;
       r = { rows_n: a.n, net_cents: a.net, sig: '', source: 'Drive archive · ' + CH[ch].tab, saved_by: '' };
     }
-    if (!r) throw new Error('No saved statement for ' + dd(sd) + '.');
+    if (!r) return null;
     var u8 = new TextEncoder().encode(JSON.stringify(rows)), sig = hash(u8);
     /* tie-out: the copy must match what was saved */
     if (rows.length - 1 !== r.rows_n || (r.sig && sig !== r.sig) || (r.net_cents !== null && r.net_cents !== undefined && stNet(rows) !== Number(r.net_cents)))
       throw new Error('The saved copy of ' + dd(sd) + ' does not tie out (' + (rows.length - 1) + ' rows vs ' + r.rows_n + ' saved). Load it from the sheet again.');
+    return { r: r, rows: rows, sig: sig, size: u8.length };
+}
+async function loadSaved(sd) {
+  var ch = S.ch, btn = $('srcLoad');
+  if (!dbOn()) { KFO.toast('Open NBE Reconciliation from the portal to use saved statements.', 'bad'); return; }
+  btn.disabled = true; S.loading = true; $('srcInfo').textContent = 'Loading ' + dd(sd) + '…';
+  try {
+    var got = await readSaved(ch, sd);
+    if (!got) throw new Error('No saved statement for ' + dd(sd) + '.');
+    var r = got.r, rows = got.rows, sig = got.sig;
     var fz = S.f[ch];
     fz.ms = fz.ms.filter(function (x) { return !x.fromSheet; });
     if (fz.ms.some(function (x) { return x.data && x.data.sig === sig; })) { KFO.toast('That statement is already added', 'warn'); return; }
     var by = String(r.saved_by || '').split('@')[0];
-    fz.ms.push({ id: uid(), name: (r.source || 'Merchant Statement Processor · ' + CH[ch].tab) + ' · ' + dd(sd) + ' (saved)', size: u8.length, fromSheet: true,
+    fz.ms.push({ id: uid(), name: (r.source || 'Merchant Statement Processor · ' + CH[ch].tab) + ' · ' + dd(sd) + ' (saved)', size: got.size, fromSheet: true,
                  meta: { sd: sd, status: 'Saved copy' + (by ? ' by ' + by : '') + ' · net ' + KFO.money(Number(r.net_cents || 0) / 100), type: '', rows: rows.length - 1, told: r.rows_n },
                  data: { sig: sig, csv: true, sheets: [{ name: CH[ch].tab, rows: rows }] } });
     KFO.log('Loaded a saved statement', CH[ch].tab + ' · ' + dd(sd) + ' · ' + (rows.length - 1) + ' rows');
@@ -289,9 +300,12 @@ function kindOf(t) {
   }
   return any && inst ? 'tkst' : 'ms';
 }
-function build() {
-  var ch = S.ch, C = CH[ch], fz = F();
-  var res = { ch: ch, rows: [], mids: [], by: {}, sdates: {}, drop: { cur: {}, other: 0, totals: 0, notInst: 0, psp: {} }, checks: [], dup: 0, files: [] };
+/** a statement line, however its source writes it (the bank's csv or the sheet) */
+function lineKey(sd, mid, card, td, appr, net) { return [sd, mid, String(card || '').replace(/\s+/g, ''), td, String(appr || '').trim().replace(/^0+(?=.)/, ''), net].join('~'); }
+/** ch0, fz0: another channel / other files than the boxes (js/recv-nbe.js reads the received statements with it) */
+function build(ch0, fz0) {
+  var ch = ch0 || S.ch, C = CH[ch], fz = fz0 || F();
+  var res = { ch: ch, rows: [], mids: [], by: {}, sdates: {}, drop: { cur: {}, other: 0, totals: 0, notInst: 0, psp: {} }, checks: [], dup: 0, twice: [], ask: [], items: [], files: [] };
   var ties = {}, seen = {}, dups = [], ex = exclSet();
   var take = function (it) {
     ties[it.tieKey].got += it.net;
@@ -336,8 +350,16 @@ function build() {
       var key = out.slice(3, 12).join('|'), it = { out: out, amt: cents(g('amt')), comm: cents(g('comm')), net: cents(g('net')), sd: sd, bk: mid + '|' + fe.kind, mid: midRaw, kind: fe.kind, tieKey: tieKey };
       var tie = ties[tieKey] || (ties[tieKey] = { want: null, got: 0, kept: false, mid: midRaw, name: sv(g('name')) });
       tie.kept = true;
-      if (seen[key]) { it.dup = true; dups.push(it); res.rows.push(it); continue; }
-      seen[key] = 1; res.rows.push(it); n++;
+      /* …unless the bank's file gives each its own ARN: two transactions that look alike, both real (Jimy 2026-12-30).
+         The Google Sheet has no ARN column: S.twice is what the bank's file in Drive said about that line (js/recv-nbe.js) */
+      var arn = String(sv(g('arn'))).replace(/\D/g, ''), sn = seen[key]; if (arn.length < 15) arn = '';
+      it.nm = mid; it.arn = arn; it.ck = lineKey(sd, mid, sv(g('card')), pdate(g('tdate')), sv(appr), it.net); res.items.push(it);
+      if (sn) {
+        if ((arn && !sn.blank && !sn.arns[arn]) || sn.n < ((S.twice || {})[it.ck] || 1)) { sn.n++; res.twice.push(it); }
+        else { it.dup = true; dups.push(it); res.rows.push(it); if (!arn || sn.blank) res.ask.push(it); continue; }
+      } else sn = seen[key] = { n: 1, arns: {}, blank: false };
+      if (arn) sn.arns[arn] = 1; else sn.blank = true;
+      res.rows.push(it); n++;
       if (isCR(g('amt')) || isCR(g('net'))) { res.crN = (res.crN || 0) + 1; res.crT = (res.crT || 0) + it.net; }
       take(it);
     }
@@ -370,7 +392,8 @@ function build() {
   if (res.sciAppr) res.checks.push(['bad', res.sciAppr + ' approval code' + (res.sciAppr > 1 ? 's are' : ' is') + ' written like 9.38E+04 in the file: Excel cut the digits when the file was saved, so the real code can’t be read back. Use the merchant statement as it came from the bank (not opened and saved in Excel).']);
   if (res.rawTk) res.checks.push(['ok', res.rawTk + ' installment file' + (res.rawTk > 1 ? 's' : '') + ' in the bank’s TKST layout ' + (res.rawTk > 1 ? 'were' : 'was') + ' turned into merchant statement rows (name and address from the MID’s total line, currency EGP).']);
   if (cut.length) res.checks.push(['warn', cut.length + ' repeated row' + (cut.length > 1 ? 's were' : ' was') + ' left out of the file (same MID, card, date, approval, amount and commission as a row above it), ' + KFO.money(cut.reduce(function (a, d) { return a + d.amt; }, 0) / 100) + ':<br>' + cut.slice(0, 20).map(dupLine).join('<br>') + (cut.length > 20 ? '<br>+ ' + (cut.length - 20) + ' more' : '')]);
-  if (real.length) res.checks.push(['warn', real.length + ' of them ' + (real.length > 1 ? 'are' : 'is') + ' counted twice in the bank’s own total line too, so the bank may have paid ' + (real.length > 1 ? 'them' : 'it') + ' twice — left out all the same:<br>' + real.slice(0, 20).map(dupLine).join('<br>')]);
+  if (real.length) res.checks.push(['warn', real.length + ' of them ' + (real.length > 1 ? 'are' : 'is') + ' counted twice in the bank’s own total line too, so the bank may have paid ' + (real.length > 1 ? 'them' : 'it') + ' twice — left out all the same; step 2 compares with the bank statement and gives the row back if both were paid:<br>' + real.slice(0, 20).map(dupLine).join('<br>')]);
+  if (res.twice.length) res.checks.push(['ok', res.twice.length + ' row' + (res.twice.length > 1 ? 's look' : ' looks') + ' repeated but the bank’s file gives ' + (res.twice.length > 1 ? 'each its' : 'it its') + ' own reference (ARN), so ' + (res.twice.length > 1 ? 'they are separate transactions' : 'it is a separate transaction') + ' and kept in the file:<br>' + res.twice.slice(0, 20).map(dupLine).join('<br>')]);
   var psp = Object.keys(res.drop.psp);
   if (psp.length) res.checks.push(['info', 'PSP MIDs left out of the file (MIDs list in Settings): ' + psp.map(function (k) { var x = res.drop.psp[k]; return esc(x.raw) + ' · ' + x.n + ' row' + (x.n > 1 ? 's' : '') + ' · ' + fm(x.net); }).join(' — ') + '.']);
   if (res.drop.notInst) res.checks.push(['warn', res.drop.notInst + ' row(s) in the installment files are not installment MIDs and were left out.']);
@@ -403,6 +426,7 @@ function renderBuild() {
     S.lastBuild = null; return;
   }
   var b = build(); S.lastBuild = b;
+  if (window.NBRECV && b.ask.length) NBRECV.repeats(b);   /* a repeat with no ARN to tell: ask the bank's file in Drive */
   if (window.NBEMail) NBEMail.paintMissing();   /* a statement file added by hand closes its "didn’t arrive" day */
   var tot = b.mids.reduce(function (a, x) { a.n += x.n; a.amt += x.amt; a.comm += x.comm; a.net += x.net; return a; }, { n: 0, amt: 0, comm: 0, net: 0 });
   var nMs = b.mids.filter(function (x) { return x.kind === 'ms'; }), nTk = b.mids.filter(function (x) { return x.kind === 'tkst'; });
@@ -455,7 +479,7 @@ async function downloadBuild() {
 /* ======================= 2 · reconciliation ======================= */
 /* files: the month card (js/auto-nbe.js) reads them one by one; otherwise what is in step 2's box */
 function msTx(ch, files) {
-  var C = CH[ch], out = { tx: [], notes: [], kashier: false, outside: 0, nodate: 0, dupTx: 0, excl: {}, drop: [] }, ex = exclSet();
+  var C = CH[ch], out = { tx: [], notes: [], kashier: false, outside: 0, nodate: 0, dupTx: 0, excl: {}, drop: [], dups: [] }, ex = exclSet();
   var ids = {};
   (files || S.f[ch].rm).forEach(function (fe) {
     if (!fe.data) return;
@@ -490,7 +514,7 @@ function msTx(ch, files) {
     }
   });
   if (window.NBDROP) {
-    var fd = NBDROP.fileDups(out.tx); out.tx = fd.keep;
+    var fd = NBDROP.fileDups(out.tx); out.tx = fd.keep; out.dups = fd.dropped;
     fd.dropped.forEach(function (t) { out.drop.push({ why: 'dup', kid: t.kid, mid: t.midRaw, sd: t.sd, net: t.net }); });
     NBDROP.learn(out.drop.filter(function (d) { return d.cmt; }));
     var dn = { dup: [0, 0], psp: [0, 0] }; out.drop.forEach(function (d) { dn[d.why][0]++; dn[d.why][1] += d.net; });
@@ -542,8 +566,8 @@ function bankData(ch, files) {
   if (a4 && !files) { var st = settings(); if (st.acct[ch] !== a4.slice(-4)) { st.acct[ch] = a4.slice(-4); lsSet(SETTINGS, st); } }
   return out;
 }
-var ORDER = { unpaid: 0, diff: 1, bank: 2, nocover: 3, ok: 4 };
-var LABEL = { ok: ['ok', 'Matched'], unpaid: ['bad', 'Not paid by the bank'], bank: ['warn', 'Missing from merchant statement'], diff: ['bad', 'Amount differs'], nocover: ['mute', 'Not in bank statement'] };
+var ORDER = { ours: -1, unpaid: 0, diff: 1, bank: 2, nocover: 3, ok: 4 };
+var LABEL = { ours: ['warn', 'Received, not in Kashier’s export'], ok: ['ok', 'Matched'], unpaid: ['bad', 'Not paid by the bank'], bank: ['warn', 'Missing from merchant statement'], diff: ['bad', 'Amount differs'], nocover: ['mute', 'Not in bank statement'] };
 function reconcile(ch, ms, bk) {
   var sds = uniq(ms.tx.map(function (t) { return t.sd; })).sort();
   return sds.map(function (sd) {
@@ -580,7 +604,7 @@ function reconcile(ch, ms, bk) {
       return L;
     });
     lines.sort(function (a, b) { return ORDER[a.st] - ORDER[b.st] || (a.raw < b.raw ? -1 : a.raw > b.raw ? 1 : 0); });
-    var count = { ok: 0, unpaid: 0, bank: 0, diff: 0, nocover: 0 };
+    var count = { ok: 0, unpaid: 0, bank: 0, diff: 0, nocover: 0, ours: 0 };
     lines.forEach(function (l) { count[l.st]++; });
     var msNet = lines.reduce(function (a, l) { return a + (l.ms || 0); }, 0), bankNet = lines.reduce(function (a, l) { return a + (l.bank || 0); }, 0);
     var nmTot = nm.reduce(function (a, t) { return a + t.net; }, 0), bankCr = 0, bankDr = 0;
@@ -654,13 +678,17 @@ function renderRec() {
     if (window.NBDONE) NBDONE.wire(box);
     return;
   }
-  var bk = memo && memo.bk ? memo.bk : bankData(ch), res = memo && memo.res ? memo.res : reconcile(ch, ms, bk);
+  var bk = memo && memo.bk ? memo.bk : bankData(ch);
+  if (!(memo && memo.res) && window.NBDROP && NBDROP.paidTwice(ms, bk, function (sd) { return S.vd[ch][sd] || addDays(sd, -1); })) saveNm(ch, ms);   /* a "duplicate" the bank paid as well is a real row */
+  var res = memo && memo.res ? memo.res : reconcile(ch, ms, bk);
   S.last = { ch: ch, ms: ms, bk: bk, res: res };
   var notes = ms.notes.concat(bk.notes);
   bk.meta.forEach(function (x) { if (x.from || x.to) notes.unshift(['info', 'Bank statement' + (x.acct ? ' for the account ending ' + esc(x.acct.slice(-4)) : '') + ': transactions from ' + dd(x.from) + ' to ' + dd(x.to) + '.']); });
   if (!ms.tx.length) notes.push(['bad', 'No NBE ' + C.name + ' rows found in the merchant statement.']);
   var vds = uniq(bk.lines.filter(function (c) { return c.inScope; }).map(function (c) { return c.vd; })).sort();
+  if (!memo || !memo.res) { saveRuns(ch, res); if (window.NBRECV) NBRECV.check(S.last); }
   var h = done + notesHtml(notes);
+  if (window.NBRECV) h += NBRECV.html(S.last);   /* differences checked against the statements already received (js/recv-nbe.js) */
   if (window.NBWK) h += NBWK.html(S.last);   /* weekend: the days together (js/weekend-nbe.js) */
   res.forEach(function (R, ri) { h += dayCard(R, ri, vds); });
   if (res.length) h += '<div class="nb-actions"><button class="k-btn" type="button" id="rXl">Download results (Excel)</button><span class="k-sm k-faint">Summary, follow-up, all MIDs, not matched, ' + (ch === 'pos' ? 'chargebacks, ' : '') + 'other bank lines and the bank settlements.</span></div>';
@@ -671,7 +699,7 @@ function renderRec() {
   if (window.NBDONE) NBDONE.wire(box);
   if (window.NBR) NBR.paint(S.last);
   if (window.NBRTN) NBRTN.paint(S.last);
-  if (!memo || !memo.res) saveRuns(ch, res);
+  if (window.NBRECV) NBRECV.wire(box);
   S.memo = { sig: sig, ms: ms, bk: bk, res: res };
 }
 /** Kashier's export alone already says which transactions are NOT_MATCHED */
@@ -683,7 +711,8 @@ function nmNotice(ms) {
 function dayCard(R, ri, vds) {
   var c = R.count, exc = c.unpaid + c.bank + c.diff, all = R.lines.length;
   var badge = !R.covered ? '<span class="k-badge k-badge-mute">Bank statement doesn’t cover this day</span>'
-    : exc ? '<span class="k-badge k-badge-bad">' + exc + ' to follow up</span>' : '<span class="k-badge k-badge-ok">All matched</span>';
+    : exc ? '<span class="k-badge k-badge-bad">' + exc + ' to follow up</span>' : c.ours ? '' : '<span class="k-badge k-badge-ok">All matched</span>';
+  if (c.ours) badge += '<span class="k-badge k-badge-warn">' + c.ours + ' received, not in Kashier’s export</span>';
   var h = '<div class="k-card"><div class="k-card-h"><div><div class="k-eyebrow">' + esc(CH[R.ch].name) + ' statement</div><h2 style="margin-top:2px;font-size:15px">' + dd(R.sd) + '</h2></div>' + badge + (R.nm.length ? '<span class="k-badge k-badge-warn">' + R.nm.length + ' not matched in Kashier</span>' : '') + '<span class="k-spacer"></span>' +
     '<label class="nb-vd">Bank value date ' + vdSelect(R, vds) + (R.auto ? '' : '<button type="button" class="nb-link" data-vdreset="' + R.sd + '">Reset</button>') + '</label></div>';
   h += '<div class="k-card-b"><div class="k-stats">' +
@@ -694,7 +723,7 @@ function dayCard(R, ri, vds) {
   var kk = Object.keys(R.kst), cb = cbOf(R), rest = restOf(R);
   if (kk.length) h += '<div class="k-sm k-faint" style="margin-top:12px">Kashier status: ' + kk.sort().map(function (k) { return esc(k) + ' ' + KFO.num(R.kst[k]); }).join(' · ') + '</div>';
   h += '</div>';
-  var ex = R.lines.filter(function (l) { return l.st !== 'ok'; });
+  var ex = R.lines.filter(function (l) { return l.st !== 'ok' && l.st !== 'ours'; });   /* 'ours' is not the bank's to answer: it has its own card on top */
   if (ex.length) {
     var canMail = ex.some(function (l) { return l.st !== 'nocover'; });
     h += '<div class="k-card-h" style="border-top:1px solid var(--k-line)"><b style="font-size:13.5px">Follow up with the bank</b><span class="k-sm k-faint">Click a MID to see its transactions.</span><span class="k-spacer"></span>' + (canMail ? '<button class="k-btn k-btn-sm" type="button" data-dlday="' + R.sd + '">Download the sheet</button><button class="k-btn k-btn-sm k-btn-primary" type="button" data-mailday="' + R.sd + '">Email the bank</button>' : '') + '</div>' + table(ex, ri, 'ex', true);
@@ -832,6 +861,7 @@ function saveNm(ch, ms) {
     var k = ch + '|' + (t.kid || [t.sd, t.mid, t.card, t.td, t.appr, t.amt].join('~'));
     if (reg[k]) return;
     reg[k] = { ch: ch, id: t.kid, sd: t.sd, mid: t.mid, raw: t.midRaw, name: t.bname || t.kname, card: t.card, td: t.td, appr: t.appr, amt: t.amt, net: t.net, found: now, state: 'open', by: me };
+    if (t.twice) reg[k].twice = 1;
     var f = fresh[t.sd] || (fresh[t.sd] = { n: 0, t: 0 }); f.n++; f.t += t.net; dirty = true;
   });
   Object.keys(fresh).sort().forEach(function (d) { logs.push(['Not matched found', CH[ch].name + ' ' + dd(d) + ': ' + fresh[d].n + ' transaction' + (fresh[d].n > 1 ? 's' : '') + ' · ' + fm(fresh[d].t)]); });
@@ -875,7 +905,7 @@ function runOf(ch, R) {
   var ex = R.lines.filter(function (l) { return l.st !== 'ok'; }).map(function (l) { return { st: l.st, mid: l.raw, name: l.bname, kname: l.knames.join(' · '), ms: l.ms, bank: l.bank, diff: l.ms === null || l.bank === null ? null : l.diff, note: l.hint }; });
   var rest = restOf(R), cb = cbOf(R);
   var oc = rest.filter(function (o) { return o.amt > 0; }).reduce(function (a, o) { return a + o.amt; }, 0), od = rest.filter(function (o) { return o.amt < 0; }).reduce(function (a, o) { return a - o.amt; }, 0);
-  return { ch: ch, sd: R.sd, vd: R.vd, ms: R.msNet, bank: R.bankNet, bankCr: R.bankCr, bankDr: R.bankDr, mids: R.lines.length, ok: R.count.ok, unpaid: R.count.unpaid, diff: R.count.diff, bankOnly: R.count.bank, nmN: R.nm.length, nmTot: R.nmTot, other: rest.length, otherCr: oc, otherDr: od, cb: cb.length, cbTot: cbSum(cb), ex: ex };
+  return { ch: ch, sd: R.sd, vd: R.vd, ms: R.msNet, bank: R.bankNet, bankCr: R.bankCr, bankDr: R.bankDr, mids: R.lines.length, ok: R.count.ok, unpaid: R.count.unpaid, diff: R.count.diff + (R.count.ours || 0), bankOnly: R.count.bank, nmN: R.nm.length, nmTot: R.nmTot, other: rest.length, otherCr: oc, otherDr: od, cb: cb.length, cbTot: cbSum(cb), ex: ex };
 }
 function saveRuns(ch, res) {
   var now = Date.now(), me = who();
@@ -900,9 +930,10 @@ function saveRuns(ch, res) {
     });
     R.lines.forEach(function (l) {
       var k = ch + '|' + R.sd + '|' + l.mid, c = cases[k];
-      if (l.st === 'ok' || l.st === 'nocover') {
-        if (c && l.st === 'ok' && c.state === 'open') { c.state = 'void'; dirty.cases = true; }
-        else if (c && l.st === 'ok' && c.state === 'sent') { c.state = 'resolved'; c.resolvedAt = now; c.resolvedBy = 'reconciliation'; dirty.cases = true; logs.push(['Follow-up resolved', CH[ch].name + ' ' + dd(R.sd) + ' · MID ' + bankMid(c.raw) + ' now matches']); }
+      var good = l.st === 'ok' || l.st === 'ours';   /* 'ours': the statement was received, nothing to ask the bank */
+      if (good || l.st === 'nocover') {
+        if (c && good && c.state === 'open') { c.state = 'void'; dirty.cases = true; }
+        else if (c && good && c.state === 'sent') { c.state = 'resolved'; c.resolvedAt = now; c.resolvedBy = 'reconciliation'; dirty.cases = true; logs.push(['Follow-up resolved', CH[ch].name + ' ' + dd(R.sd) + ' · MID ' + bankMid(c.raw) + (l.st === 'ours' ? ' was in the statement already received' : ' now matches')]); }
         if (c && l.st === 'ok' && c.pair) { delete c.pair; delete c.how; dirty.cases = true; }   /* it matches by itself: its pair is looked at again */
         return;
       }
@@ -1157,7 +1188,7 @@ $('srcDate').addEventListener('change', paintDates);
 (function whoAmI() { var s = KFO.session(); $('who').textContent = s ? s.email : ''; })();
 KFO.mountToggles('#toggles', { lang: false });
 migrate();
-window.NBE = { cbOf: cbOf, cbHtml: cbHtml, cbTab: cbTab, toolDays: toolDays, addFiles: addFiles, files: F, lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, openMail: openMail, markSent: markSent, asCame: asCame, saved: function (c) { return (ST.list[c] || []).concat(Object.keys((ST.arc || {})[c] || {}).map(function (d) { return { sdate: d }; })); }, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, nmRows: function (c) { return nmList(c); }, nmResolve: function (keys) { var reg = lsGet(NM, {}) || {}, t = Date.now(), n = 0; keys.forEach(function (k) { if (reg[k] && reg[k].state === 'open') { reg[k].state = 'resolved'; reg[k].resolvedAt = t; reg[k].resolvedBy = who(); n++; } }); if (n) { lsSet(NM, reg); if (window.NV) NV.sync(S.ch); if (window.NMS) NMS.sync(S.ch, false); KFO.log('Not matched → resolved', n + ' transaction' + (n > 1 ? 's' : '')); } renderBadges(); if (S.tab === 'follow') renderFollow(); return n; }, nmMark: function (keys, y) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) { reg[k].sheetAt = t; reg[k].sheetY = y; delete reg[k].offSheet; } }); lsSet(NM, reg); }, nmOff: function (keys) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) reg[k].offSheet = t; }); lsSet(NM, reg); }, msTx: msTx, bankData: bankData, bankTable: bankTable, match: reconcile, runOf: runOf, saveNm: saveNm, bankMid: bankMid, setCh: setCh, setTab: setTab, nmid: nmid, exclSet: exclSet, pdate: pdate, cents: cents };
+window.NBE = { readProcessor: readProcessor, readSaved: function (ch, sd) { return dbOn() ? readSaved(ch, sd) : Promise.resolve(null); }, saveRuns: saveRuns, renderRec: renderRec, OUT_HDR: OUT_HDR, cbOf: cbOf, cbHtml: cbHtml, cbTab: cbTab, toolDays: toolDays, addFiles: addFiles, files: F, lsGet: lsGet, lsSet: lsSet, NM: NM, dd: dd, CH: CH, googleToken: googleToken, readFile: readFile, msTable: msTable, colIsMdy: colIsMdy, refresh: function () { renderBadges(); if (S.tab === 'follow') renderFollow(); }, state: S, saveStatement: saveStatement, listSaved: listSaved, hash: hash, render: render, build: build, reconcile: function () { return S.last; }, csv: function () { return S.lastBuild ? csvText(S.lastBuild.rows) : ''; }, xlsxRows: xlsxRows, openMail: openMail, markSent: markSent, asCame: asCame, saved: function (c) { return (ST.list[c] || []).concat(Object.keys((ST.arc || {})[c] || {}).map(function (d) { return { sdate: d }; })); }, cases: function () { return lsGet(CASES, {}); }, nm: function () { return lsGet(NM, {}); }, nmRows: function (c) { return nmList(c); }, nmResolve: function (keys) { var reg = lsGet(NM, {}) || {}, t = Date.now(), n = 0; keys.forEach(function (k) { if (reg[k] && reg[k].state === 'open') { reg[k].state = 'resolved'; reg[k].resolvedAt = t; reg[k].resolvedBy = who(); n++; } }); if (n) { lsSet(NM, reg); if (window.NV) NV.sync(S.ch); if (window.NMS) NMS.sync(S.ch, false); KFO.log('Not matched → resolved', n + ' transaction' + (n > 1 ? 's' : '')); } renderBadges(); if (S.tab === 'follow') renderFollow(); return n; }, nmMark: function (keys, y) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) { reg[k].sheetAt = t; reg[k].sheetY = y; delete reg[k].offSheet; } }); lsSet(NM, reg); }, nmOff: function (keys) { var reg = lsGet(NM, {}) || {}, t = Date.now(); keys.forEach(function (k) { if (reg[k]) reg[k].offSheet = t; }); lsSet(NM, reg); }, msTx: msTx, bankData: bankData, bankTable: bankTable, match: reconcile, runOf: runOf, saveNm: saveNm, bankMid: bankMid, setCh: setCh, setTab: setTab, nmid: nmid, exclSet: exclSet, pdate: pdate, cents: cents };
 var t0 = 'build', c0 = 'online';
 try { t0 = sessionStorage.getItem('nbe.tab') || 'build'; c0 = sessionStorage.getItem('nbe.ch') || (location.hash === '#pos' ? 'pos' : 'online'); } catch (e) {}
 S.ch = CH[c0] ? c0 : 'online';

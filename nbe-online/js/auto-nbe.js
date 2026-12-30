@@ -36,7 +36,7 @@
     return Number(Number(o).toExponential((SCI.exec(s)[2] || '').length)) === Number(s) ? 2 : 0;
   }
   function openLines(ch, reg) {
-    var by = {}; keysOf(reg).forEach(function (k) { var x = reg[k]; if (!x || x.ch !== ch || x.state !== 'open') return; var g = loose(x); if (g) (by[g] = by[g] || []).push(k); });
+    var by = {}; keysOf(reg).forEach(function (k) { var x = reg[k]; if (!x || x.ch !== ch || x.state !== 'open' || x.twice) return; var g = loose(x); if (g) (by[g] = by[g] || []).push(k); });   /* twice: the bank paid two lines that look the same, so the other one matching does not settle this one */
     return by;
   }
   function sameLine(ch, txs, reg) {
