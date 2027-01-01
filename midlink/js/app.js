@@ -334,7 +334,8 @@ const ours=(P,i)=>i===P.mid||i===P.store||i===P.tx||i===P.key||i===P.val;
 const hasText=(r,P)=>r.some((v,i)=>!ours(P,i)&&typeof v==='string'&&/[a-z\u0600-\u06FF]/i.test(v));
 const HOW={four:'كارت + كود التفويض + المبلغ + التاريخ',four1:'كارت + كود التفويض + المبلغ + التاريخ (فرق يوم)',rrn:'RRN + المبلغ',
   back:'كارت + كود التفويض + المبلغ (ريفاند أو إلغاء بتاريخ تاني)',
-  phone:'Meeza / Apple Pay: كود التفويض + المبلغ + التاريخ + أول 6 من الكارت',phone1:'Meeza / Apple Pay: كود التفويض + المبلغ + التاريخ + أول 6 من الكارت (فرق يوم)'};
+  refund:'ريفاند: أول 6 من الكارت + المبلغ + التاريخ (كود التفويض مختلف)',
+  six:'كود التفويض + المبلغ + التاريخ + أول 6 من الكارت',six1:'كود التفويض + المبلغ + التاريخ + أول 6 من الكارت (فرق يوم)'};
 
 /** the keys to look for when every table is a bank statement, else null (keep the whole export) */
 function bankKeys(read){
@@ -353,7 +354,7 @@ async function matchTab(file,sn,rr,org,opts){
   const h=findHeader(rr), head=Array.from(rr[h]||[],v=>String(v==null?'':v).trim());
   if(head.filter(Boolean).length<3) return null;
   const B=MBANK.detect(head), bnpl=!B&&isBnpl(head), P=planCols(head,rr,h,bnpl), out=[], counts=[0,0,0,0,0];
-  let outside=0, diff=0, off=0, undone=0;
+  let outside=0, diff=0, off=0, undone=0, loose=0;
   const body=rr.slice(h+1).map(r=>r||[]), full=body.filter(r=>r.some(v=>v!=null&&String(v).trim()!==''));
   const texty=full.length>0&&full.filter(r=>hasText(r,P)).length>=full.length*.5;
   const lo=IDX.dMin&&MBANK.day(IDX.dMin), hi=IDX.dMax&&MBANK.day(IDX.dMax);
@@ -367,6 +368,7 @@ async function matchTab(file,sn,rr,org,opts){
         :{mid:m.mid,store:'',key:m.mid==='CONFLICT'?'مفاتيح متعارضة':'مفيش مطابقة',val:'',lvl:3};
       if(/1$/.test(m.how||'')) off++;
       if(m.undone) undone++;
+      if(m.check) loose++;
     }else{
       if(texty&&!hasText(row,P)){ out.push({row,res:null}); return; }
       res=matchRow(row.map((v,i)=>i===P.status||ours(P,i)?null:v),IDX,opts);
@@ -399,7 +401,7 @@ async function matchTab(file,sn,rr,org,opts){
         if(e&&e.mids.size===1){ counts[3]--; counts[1]++;
           o.res={mid:[...e.mids][0],store:e.store,key:'رقم التاجر لدى البنك (مستنتج)',val:k,lvl:1}; break; } } });
   }
-  return {file:file.name,src:file,name:sn,head,headRow:h,org,rows:out,counts,all:rr,P,bank:B,bnpl,outside,diff,off,undone};
+  return {file:file.name,src:file,name:sn,head,headRow:h,org,rows:out,counts,all:rr,P,bank:B,bnpl,outside,diff,off,undone,loose};
 }
 /** which tabs of a file are the tables to fill, and which one is its old "missing" tab */
 function pickTabs(tabs){
@@ -424,7 +426,7 @@ en:{
  sub_hist:'Every match is recorded with its date and time, along with each row that came back without a MID. The log is stored in this browser on this device and is never sent anywhere.',
  b1:'Kashier\'s file', b1d:'Transactions export that has the MID',
  b2:'Sheet to fill', b2d:'Instalment company, bank or wallet',
- w1:'<b>National Bank:</b> all four together: card number, authorization code, amount, date. Meeza and Apple Pay rows whose last 4 differ: code, amount, date and first 6. Refunds: card, code and amount, even on another date.',
+ w1:'<b>National Bank:</b> all four together: card number, authorization code, amount, date. If the last 4 differ: code, amount, date and first 6. Refunds: even on another date, and by first 6, amount and date when the code differs.',
  w2:'<b>Banque Misr:</b> RRN with the amount when both files have it, otherwise the same four.',
  w3:'<b>Instalments and wallets:</b> the loan number or transaction reference, as it is in Kashier\'s export.',
  m1:'Exact', m1d:'The transaction\'s own number only.',
@@ -466,9 +468,10 @@ const KMAP={
  'كارت + كود التفويض + المبلغ + التاريخ':'Card Number + Authorization Code + Amount + Date',
  'كارت + كود التفويض + المبلغ + التاريخ (فرق يوم)':'Card Number + Authorization Code + Amount + Date (1 day apart)',
  'RRN + المبلغ':'RRN + Amount',
+ 'ريفاند: أول 6 من الكارت + المبلغ + التاريخ (كود التفويض مختلف)':'Refund: Card First 6 + Amount + Date (authorization code differs)',
  'كارت + كود التفويض + المبلغ (ريفاند أو إلغاء بتاريخ تاني)':'Card Number + Authorization Code + Amount (refund or reversal, another date)',
- 'Meeza / Apple Pay: كود التفويض + المبلغ + التاريخ + أول 6 من الكارت':'Meeza / Apple Pay: Authorization Code + Amount + Date + Card First 6',
- 'Meeza / Apple Pay: كود التفويض + المبلغ + التاريخ + أول 6 من الكارت (فرق يوم)':'Meeza / Apple Pay: Authorization Code + Amount + Date + Card First 6 (1 day apart)',
+ 'كود التفويض + المبلغ + التاريخ + أول 6 من الكارت':'Authorization Code + Amount + Date + Card First 6',
+ 'كود التفويض + المبلغ + التاريخ + أول 6 من الكارت (فرق يوم)':'Authorization Code + Amount + Date + Card First 6 (1 day apart)',
  'مكتوب في الشيت من الأول':'Already in the sheet',
  'رقم التاجر لدى البنك (مستنتج)':'Bank merchant number (inferred)',
  'High':'High',
@@ -687,6 +690,7 @@ function paint(){
   if(cut.length) w.push('<b>'+L('ملف كاشير ناقص: ','Kashier\'s file is not complete: ')+cut.map(f=>esc(f.name)).join(' · ')+'</b> — '+
     L('صيغة xls آخرها 65,536 صف وإكسل بيمسح الباقي وهو بيحفظ. ارفع ملف كاشير الأصلي، أو احفظه xlsx أو CSV.','an .xls sheet ends at 65,536 rows and Excel drops the rest when it saves. Upload Kashier\'s original file, or save it as .xlsx or CSV.'));
   if(sum('undone')) w.push('<b>'+n(sum('undone'))+' '+L('صف البنك دافعه وعند كاشير Reversal أو Void','rows the bank paid but Kashier has as a reversal or void')+'</b> — '+L('الـ MID صح، راجع العملية قبل ما تتحاسب.','the MID is right, check the transaction before it is settled.'));
+  if(sum('loose')) w.push('<b>'+n(sum('loose'))+' '+L('ريفاند اتلقى بأول 6 أرقام والمبلغ والتاريخ','refunds found by first 6, amount and date')+'</b> — '+L('كود التفويض مختلف بين البنك وكاشير، راجعهم.','the authorization code differs between the bank and Kashier, check them.'));
   if(left.declined||left.bank) w.push(L('اتشال من ملف كاشير قبل الماتش: ','Left out of Kashier\'s file before matching: ')+'<b>'+n(left.declined)+'</b> '+L('مرفوض','declined')+' · <b>'+n(left.bank)+'</b> '+L('لبنك تاني','from another bank')+'.');
   if(sum('outside')) w.push('<b>'+n(sum('outside'))+' '+L('صف من الـ Missing تاريخه بره تصدير كاشير','missing rows are dated outside Kashier\'s export')+'</b> (<bdi dir="ltr">'+iso(IDX.dMin)+' → '+iso(IDX.dMax)+'</bdi>) — '+L('نزّل فترة أوسع وارفعها تاني.','export a wider period and upload it again.'));
   if(sum('diff')) w.push('<b>'+n(sum('diff'))+' '+L('صف مكتوب فيه MID غير اللي في تصدير كاشير','rows already hold a MID that differs from Kashier\'s export')+'</b> — '+L('سبنا اللي مكتوب في الشيت. راجعهم.','the one in the sheet was kept. Check them.'));

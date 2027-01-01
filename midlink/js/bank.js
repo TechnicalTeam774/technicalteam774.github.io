@@ -3,11 +3,12 @@
    card number (first 6 + last 4), authorization code, amount and date.
    Where the statement carries an RRN and Kashier's export has it too (Banque
    Misr), RRN + amount is tried first. National Bank statements have no RRN.
-   Meeza and Apple Pay: the bank can print another number for the same card than
-   Kashier has (phones paying on a POS or online), so the last 4 differ. Those rows
-   match on the code, amount, date and first 6.
+   The last 4 never block a match: on phones the bank prints another number for the
+   same card than Kashier has. When they differ, the code, amount, date and first 6 do.
    Refunds and reversals can carry another day at Kashier than at the bank: the card,
    code and amount find them, the closest day first.
+   A refund whose code is not the same on both sides is found by its first 6, amount
+   and date, when one merchant fits and no other row of the sheet can claim it.
    Declined transactions and, for a National Bank sheet, other banks' are left out.
    Nothing is guessed: two merchants for the same keys = no MID. */
 (function (root) {
@@ -19,8 +20,8 @@
     amt: ['transactionamount', 'transamount', 'tranamount', 'trxamount', 'txnamount', 'grossamount', 'amount'],
     date: ['transactiondate', 'transdate', 'trandate', 'trxdate', 'txndate', 'date'],
     holder: ['cardholdername'],
-    type: ['cardtype'],
     bank: ['credentialsbank', 'bank'],
+    kind: ['transactiontype', 'trxtype', 'operationtype', 'operation'],
     rrn: ['rrn', 'bankrrn', 'retrievalreferencenumber', 'retrievalreference', 'referencenumber', 'referenceno']
   };
   /* National Bank's statement puts the authorization code under "Trans. Batch No." */
@@ -65,18 +66,20 @@
 
   /* ---------- the keys of the sheet to fill, so a big export keeps only its rows ---------- */
   var bankOf = function (v) { return String(v == null ? '' : v).trim().toLowerCase(); };
-  function wants() { return { four: new Set(), rrn: new Set(), banks: new Set() }; }
+  function wants() { return { four: new Set(), rrn: new Set(), banks: new Set(), back: new Map() }; }
   function want(w, m, row) {
     var c = m.amt >= 0 ? cents(row[m.amt]) : 0, a = m.auth >= 0 ? auth(row[m.auth]) : '', r = m.rrn >= 0 ? rrn(row[m.rrn]) : '';
     if (!c) return;
     w.banks.add(bankOf(m.bank >= 0 ? row[m.bank] : ''));
     if (a) w.four.add(a + '|' + c);
+    var k = m.card >= 0 && card(row[m.card]);
+    if (k && k.six && isBack(m, row)) { var b = k.six + '|' + c; w.back.set(b, (w.back.get(b) || 0) + 1); }
     if (r) w.rrn.add(r + '|' + c);
   }
 
   /* ---------- Kashier's side ---------- */
   /** w: from wants(), or nothing to keep every row */
-  function index(w) { return { four: new Map(), rrn: new Map(), rows: 0, w: w || null, nbe: !!w && w.banks.size === 1 && w.banks.has('nbe'), left: { declined: 0, bank: 0 } }; }
+  function index(w) { return { four: new Map(), rrn: new Map(), back: new Map(), rows: 0, w: w || null, nbe: !!w && w.banks.size === 1 && w.banks.has('nbe'), left: { declined: 0, bank: 0 } }; }
   var put = function (map, k, t) { var a = map.get(k); if (a) a.push(t); else map.set(k, [t]); };
   function add(ix, cols, row, mid, store, tx, type, status) {
     var g = function (f) { return cols[f] >= 0 ? row[cols[f]] : null; };
@@ -87,10 +90,12 @@
     var four = !!(a && k && d != null); if (four) ix.rows++;
     if (four && w && !w.four.has(a + '|' + c)) four = false;
     if (r && w && !w.rrn.has(r + '|' + c)) r = '';
-    if (!four && !r) return;
-    var t = { mid: String(mid), store: store, tx: String(tx == null ? '' : tx).trim(), back: /refund|reversal|void/i.test(String(type || '')), card: k, day: d, phone: /apple\s*pay/i.test(String(g('holder') || '')) || /meeza/i.test(String(g('type') || '')), pan: show(g('card')) };
+    var undo = /refund|reversal|void/i.test(String(type || '')), b = undo && w && k && k.six && d != null && w.back.has(k.six + '|' + c) ? k.six + '|' + c : '';
+    if (!four && !r && !b) return;
+    var t = { mid: String(mid), store: store, tx: String(tx == null ? '' : tx).trim(), back: undo, card: k, day: d, claimed: four, pan: show(g('card')) };
     if (four) put(ix.four, a + '|' + c, t);
     if (r) put(ix.rrn, r + '|' + c, t);
+    if (b) put(ix.back, b, t);
   }
 
   /* ---------- the bank's side ---------- */
@@ -102,7 +107,10 @@
     var x = l.filter(function (t) { return t.back === back; }); if (x.length) l = x;
     return l.map(function (t) { return t.tx; }).filter(function (x, i, a) { return x && a.indexOf(x) === i; }).join(' / ');
   }
-  var isBack = function (v) { return typeof v === 'number' ? v < 0 : /\bCR\b|^\s*[-(]/i.test(String(v == null ? '' : v)); };
+  var isBack = function (m, row) {
+    var v = row[m.amt];
+    return (typeof v === 'number' ? v < 0 : /\bCR\b|^\s*[-(]/i.test(String(v == null ? '' : v))) || (m.kind >= 0 && /refund|reversal|void/i.test(String(row[m.kind] || '')));
+  };
   var show = function (v) { return String(v == null ? '' : v).trim(); };
   var iso = function (d) { return new Date(d * 864e5).toISOString().slice(0, 10); };
   /** false = not a transaction line (merchant totals carry neither card nor code) */
@@ -111,7 +119,7 @@
     return !!(c || (a && /\d/.test(a) && m.amt >= 0 && cents(row[m.amt])));
   }
   function match(ix, m, row) {
-    var g = function (f) { return m[f] >= 0 ? row[m[f]] : null; }, c = cents(g('amt')), none = { mid: 'NOT FOUND' }, clash = false, back = isBack(g('amt')), money = (c / 100).toFixed(2);
+    var g = function (f) { return m[f] >= 0 ? row[m[f]] : null; }, c = cents(g('amt')), none = { mid: 'NOT FOUND' }, clash = false, back = isBack(m, row), money = (c / 100).toFixed(2);
     if (!c) return none;
     var r = rrn(g('rrn'));
     if (r) {
@@ -123,12 +131,12 @@
     if (k && a && d != null) {
       var same = ix.four.get(a + '|' + c) || [];
       var full = function (t) { return t.card.four === k.four && (!t.card.six || !k.six || t.card.six === k.six); };
-      var phone = function (t) { return t.phone && t.card.four !== k.four && k.six && t.card.six === k.six; };
+      var six = function (t) { return t.card.four !== k.four && k.six && t.card.six === k.six; };
       /* [name, transactions, days apart allowed] */
       var tries = [
         ['four', same.filter(full), 1],
-        ['phone', same.filter(phone), 1],
-        ['back', same.filter(function (t) { return t.back && t.card.six && k.six && (full(t) || (back && phone(t))); }), 90]
+        ['six', same.filter(six), 1],
+        ['back', same.filter(function (t) { return t.back && t.card.six && k.six && (full(t) || (back && six(t))); }), 90]
       ];
       for (var i = 0; i < tries.length && !clash; i++) {
         var list = tries[i][1], off = list.reduce(function (n, t) { return Math.min(n, Math.abs(t.day - d)); }, Infinity);
@@ -139,6 +147,15 @@
           undone: !back && near.every(function (t) { return t.back; }),
           val: [show(g('card')) + (full(near[0]) ? '' : ' (Kashier ' + hit[0].pan + ')'), show(g('auth')), money, iso(d) + (i === 2 ? ' (Kashier ' + iso(near[0].day) + ')' : '')].join(' · ') };
       }
+    }
+    /* a refund, by first 6 + amount + date: never one that another row's code points to,
+       and not when the sheet has more such refunds than Kashier does */
+    if (!clash && back && k && k.six && d != null && ix.w) {
+      var key = k.six + '|' + c, all3 = (ix.back.get(key) || []).filter(function (t) { return Math.abs(t.day - d) <= 3; });
+      var free = all3.filter(function (t) { return !t.claimed; }), one = mids(free);
+      if (one.length > 1) clash = true;
+      else if (one.length && all3.length >= ix.w.back.get(key)) return { mid: one[0].mid, store: one[0].store, tx: txOf(free, one[0].mid, back), how: 'refund', check: true,
+        val: [show(g('card')) + ' (Kashier ' + one[0].pan + ')', money, iso(d) + ' (Kashier ' + iso(free[0].day) + ')'].join(' · ') };
     }
     return clash ? { mid: 'CONFLICT' } : none;
   }
