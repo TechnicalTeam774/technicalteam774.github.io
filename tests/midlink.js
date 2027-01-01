@@ -52,6 +52,9 @@ const CARDS = csv([KH,
   K(35, 'M6', 20, 340, '41000000****8004', '343434', '').concat('', 'Visa', 'nbe', 'Approved').map((v) => v === 'PAYMENT' ? 'REFUND' : v),
   K(36, 'M7', 5, 350, '41000000****8005', '353535', '').concat('', 'Visa', 'nbe', 'Approved').map((v) => v === 'PAYMENT' ? 'REVERSAL' : v),
   K(37, 'M8', 5, 360, '41000000****8006', '363636', '').concat('', 'Visa', 'nbe', 'Approved'),
+  ...[[40, 'R1', 1, 75, 'MOCK01'], [41, 'R2', 1, 76, '414141'], [42, 'R3', 1, 77, 'MOCK01'], [43, 'R4', 1, 77, 'MOCK01'], [44, 'R5', 9, 78, 'MOCK01'], [45, 'R6', 1, 79, 'MOCK01'], [47, 'R8', 1, 81, 'MOCK01']]
+    .map((x) => K(x[0], x[1], x[2], x[3], '50780978****9462', x[4], '').concat('Apple Pay Digital Wallet', 'MEEZA', 'nbe', 'Approved').map((v) => v === 'PAYMENT' ? 'REFUND' : v)),
+  K(46, 'R7', 1, 80, '50780978****9462', '464646', '').concat('', 'MEEZA', 'nbe', 'Approved'),
   K(9, 'G9', 1, 900, '40000099****0009', '999999', '634100000009')]);
 const LH = ['Breakdown Date', 'Vendor', 'Loan Number', 'Settled amount', 'Branch', 'MID', 'Merchant Name'];
 const loan = (n, amt) => [D(1), 'Vendor A', n, amt, 'Retail', 'Missing MID', 'Missing MID'];
@@ -65,7 +68,7 @@ const N = (card, d, auth, amt) => ['BANK SHOP', 'MER001', card, nd(d), auth, amt
 const NBE = book([['Sheet1', sheet([NH,
   N('400000******0001', 1, 12345, 100),                 // all four; Excel dropped the code's leading zero
   N('400000******0002', 1, 'KA12B9', '200.00 CR'),      // a refund, code with letters
-  N('400000******9999', 1, 333333, 300),                // another card
+  N('499999******9999', 1, 333333, 300),                // another card
   N('400000******0004', 1, 444444, 401),                // another amount
   N('400000******0005', 2, 555555, 500),                // one day later
   N('400000******0006', 4, 666666, 600),                // three days later
@@ -75,7 +78,7 @@ const APPLE = book([['Sheet1', sheet([NH,
   N('500000******1001', 1, 202020, 210),                // Apple Pay, the bank's own last 4
   N('599999******1002', 1, 212121, 220),                // Apple Pay, another first 6
   N('500000******1003', 1, 222222, 230),                // Apple Pay, two merchants fit
-  N('500000******1005', 1, 242424, 240),                // not Apple Pay
+  N('500000******1005', 1, 242424, 240),                // not Apple Pay: the last 4 still do not matter
   N('500000******1001', 1, 202020, 211)], (r) => r ? 2 : 1)]]);   // another amount
 const POS = book([['Sheet1', sheet([NH.concat('Bank'),
   N('507809******1001', 1, 303030, 310),                // Meeza on a phone, POS: no holder name
@@ -85,6 +88,15 @@ const POS = book([['Sheet1', sheet([NH.concat('Bank'),
   N('410000******8005', 1, 353535, 350),                // paid by the bank, reversed at Kashier
   N('410000******8006', 1, 363636, 360),                // a payment 4 days apart
   N('507809******1001', 1, 303030, 311)].map((x, i) => i ? x.concat('nbe') : x), (r) => r ? 2 : 1)]]);   // another amount
+const REF = book([['Sheet1', sheet([NH,
+  N('507809******0599', 1, 900001, -75),                // the code differs at Kashier
+  N('507809******0598', 1, 414141, -76),                // the code agrees …
+  N('507809******0597', 1, 900002, -76),                // … so this one cannot take the same transaction
+  N('507809******0596', 1, 900003, -77),                // two merchants
+  N('507809******0595', 1, 900004, -78),                // 8 days apart
+  N('507809******0594', 1, 900005, 79),                 // a payment, not a refund
+  N('507809******0593', 1, 900006, -80),                // Kashier has a payment only
+  N('507809******0592', 1, 900007, -81), N('507809******0591', 1, 900008, -81)], (r) => r ? 2 : 1)]]);   // two bank refunds, one at Kashier
 const BM = csv([['Merchant Name', 'Card Number', 'Authorization Code', 'RRN', 'Transaction Amount', 'Transaction Date'],
   ['BANK SHOP', '512345******1111', '000001', '634100000009', 900, iso(1)], ['BANK SHOP', '400000******0001', '012345', '634100000777', 100, iso(1)]]);
 
@@ -167,8 +179,8 @@ const BM = csv([['Merchant Name', 'Card Number', 'Authorization Code', 'RRN', 'T
     console.log('Apple Pay: the bank prints another last 4 for the same card');
     o = await run(CARDS, 'NBE Apple.xlsx', APPLE);
     const ap = o.rows.Sheet1.map((r) => r[6]);
-    check('code + amount + date + first 6 → MID, store and transaction, and the row says how', JSON.stringify(o.rows.Sheet1[1].slice(6)) === JSON.stringify(['MID-100-20', 'Shop 20', 'TX-A1', 'Meeza / Apple Pay: Authorization Code + Amount + Date + Card First 6', '500000******1001 (Kashier 50000020****7001) · 202020 · 210.00 · ' + iso(1)]), o.rows.Sheet1[1]);
-    check('another first 6, two merchants, a card that is not Apple Pay, another amount → missing', ap.slice(2).join() === Array(4).fill('Missing MID').join(), ap);
+    check('code + amount + date + first 6 → MID, store and transaction, and the row says how', JSON.stringify(o.rows.Sheet1[1].slice(6)) === JSON.stringify(['MID-100-20', 'Shop 20', 'TX-A1', 'Authorization Code + Amount + Date + Card First 6', '500000******1001 (Kashier 50000020****7001) · 202020 · 210.00 · ' + iso(1)]), o.rows.Sheet1[1]);
+    check('another first 6, two merchants, another amount → missing; any card type matches', ap.slice(2).join() === 'Missing MID,Missing MID,MID-100-24,Missing MID', ap);
 
     console.log('POS: Meeza, refunds, declined and other banks');
     o = await run(CARDS, 'NBE POS.xlsx', POS);
@@ -179,6 +191,13 @@ const BM = csv([['Merchant Name', 'Card Number', 'Authorization Code', 'RRN', 'T
     check('paid by the bank but reversed at Kashier → MID, and the page says so', ps[5] === 'MID-100-36' && /Reversal/.test(o.warns), [ps, o.warns]);
     check('a payment on another date, or another amount → missing', ps[6] === 'Missing MID' && ps[7] === 'Missing MID', ps);
     check('a complete file is not reported as cut', !/65,536/.test(o.warns), o.warns);
+
+    console.log('Refunds whose code differs');
+    o = await run(CARDS, 'NBE refunds.xlsx', REF);
+    const rf = o.rows.Sheet1.map((r) => r[6]);
+    check('first 6 + amount + date → MID, store and transaction, and the page asks to check it', JSON.stringify(o.rows.Sheet1[1].slice(6, 10)) === JSON.stringify(['MID-100-40', 'Shop 40', 'TX-R1', 'Refund: Card First 6 + Amount + Date (authorization code differs)']) && /1.{0,10}ريفاند/.test(o.warns), [o.rows.Sheet1[1], o.warns]);
+    check('a refund whose code agrees keeps its transaction; another row cannot take it', rf[2] === 'MID-100-41' && rf[3] === 'Missing MID', rf);
+    check('two merchants, 8 days apart, a payment, a payment at Kashier, more bank refunds than Kashier has → missing', rf.slice(4).join() === Array(6).fill('Missing MID').join(), rf);
 
     const cut = await ctx.newPage(); await cut.goto('https://portal.test/midlink/'); await cut.waitForFunction(() => window.KEEP && window.MBANK);
     const xls = Buffer.from(await cut.evaluate((h) => {                          // an .xls filled to its last row
